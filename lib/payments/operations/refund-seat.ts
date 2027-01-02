@@ -4,7 +4,9 @@
  */
 
 import { RefundStatus, type Prisma } from "@prisma/client";
+import { z } from "zod";
 
+import { idSchema } from "@/schemas/common/id";
 import {
   refundMetadataSchema,
   type SeatIntent,
@@ -19,6 +21,7 @@ import {
   disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
 } from "@/lib/payments/refundable-balance";
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
 export type SeatPolicy = {
@@ -60,6 +63,27 @@ export function storedSeatIntent(
   return parsed.success ? parsed.data.seatIntent : undefined;
 }
 
+const STORED_INITIATOR = z.object({ initiatedByUserId: idSchema });
+
+/**
+ * Who a seat's end is recorded against: the caller's actor when given, else the person the refund row says asked
+ * for it, while that account exists (the history's actor is a foreign key, so a removed one would fail the settle).
+ */
+async function seatActorOf(
+  tx: Tx,
+  metadata: Prisma.JsonValue | null,
+  given: string | null | undefined,
+): Promise<string | null> {
+  if (given !== undefined) return given;
+  const parsed = STORED_INITIATOR.safeParse(metadata);
+  if (!parsed.success) return null;
+  const user = await tx.user.findUnique({
+    where: { id: parsed.data.initiatedByUserId },
+    select: { id: true },
+  });
+  return user?.id ?? null;
+}
+
 /** The history row of an event learner seat a refund ends; a 1:1 seat gets none. */
 export const refundedSeat = (actorUserId: string | null | undefined) => ({
   history: { reason: "refunded" as const, actorUserId: actorUserId ?? null },
@@ -97,6 +121,8 @@ export async function settleRefundSeatTx(
       endsSeat: true,
       payment: {
         select: {
+          id: true,
+          paymentIntent: true,
           amountPaise: true,
           userId: true,
           appointmentId: true,
@@ -112,7 +138,7 @@ export async function settleRefundSeatTx(
   const intent = stored ?? opts.fallbackIntent;
   // A refund no booking door asked for (a dashboard refund, a capture auto-refund) leaves the seat alone.
   if (!intent) return KEEP_SEAT;
-  const { payment } = row;
+  const [payment] = await atSessionPrice(tx, [row.payment]);
   const returnedPaise =
     payment.refunds
       .filter((r) => r.status === RefundStatus.SUCCEEDED)
@@ -127,16 +153,17 @@ export async function settleRefundSeatTx(
     throw new Error(`Refund ${refundRowId} left SUCCEEDED while settling`);
   }
   if (!endsSeat) return KEEP_SEAT;
+  const actorUserId = await seatActorOf(tx, row.metadata, opts.actorUserId);
   await transitionParticipant(
     tx,
     { paymentId: row.paymentId },
     "REFUNDED",
-    refundedSeat(opts.actorUserId),
+    refundedSeat(actorUserId),
   );
   let bookingOver = false;
   if (payment.appointmentId) {
     await syncExtraSeats(tx, payment.appointmentId);
-    const ending = { at: new Date(), actorUserId: opts.actorUserId };
+    const ending = { at: new Date(), actorUserId };
     await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
     // Replaying a refund from before its intent was stored settles the seat, never the booking.
     if (stored)

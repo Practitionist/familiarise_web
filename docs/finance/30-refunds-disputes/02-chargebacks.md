@@ -116,7 +116,7 @@ sequenceDiagram
 
 **Decided** 1 December 2026 by the owner. **Enforced by** `settleDisputeVerdict` returning before `settleLostDispute`, and `fillUnrecordedDeduction`'s compare-and-set on the missing figure.
 
-A loss with no `amount_deducted` could be a partial one, and reversing the whole sale then cannot be undone. So nothing is booked: no earnings reversal, journal, credit note, tax or referral change, the holds stay, and the booking stays frozen. Refunds meanwhile still count the whole disputed amount, so none can be too large. An owed refund on the payment waits whole and the figure nets it. Booking the whole disputed amount, and treating a closure with no figure as won, are both superseded.
+A loss with no `amount_deducted` could be a partial one, and reversing the whole sale then cannot be undone. So nothing is booked: no earnings reversal, journal, credit note, tax or referral change, the holds stay, and the booking stays frozen. Refunds meanwhile still count the whole disputed amount, so none can be too large. An owed refund on the payment waits whole and the figure nets it.
 
 | Considered                              | Why not                                   |
 | --------------------------------------- | ----------------------------------------- |
@@ -162,13 +162,28 @@ Goodwill given earlier does not shield the shares: ₹500.00 of goodwill and the
 | Organisation wallet, invoice or licence | The funding organisation; shares are still reversed, but a paid share makes no expert receivable                                    |
 | A host organisation's paid share        | The host organisation, as a payout clawback                                                                                         |
 
+### A member's own payment beside a booking
+
+A member can pay for a session past their sponsor's limit, or for a whole booking, on a card payment of their own. It carries no earnings; the booking's payment does. So a dispute on it reaches the booking's pay (`paymentsBehindPay`, `takePayOfMemberLoss`):
+
+| The bank disputes the member's                     | While open                | Lost: the expert gives back       |
+| -------------------------------------------------- | ------------------------- | --------------------------------- |
+| ₹1,319.24 for a whole ₹1,000.00 session            | ₹800.00 held              | ₹800.00                           |
+| ₹3,354.00 for one of a mentorship's four ₹3,000.00 | All ₹9,600.00 of pay held | ₹2,400.00, the pay of one session |
+| ₹1,677.00, half of it                              | The same                  | ₹1,200.00                         |
+
+- Pay is held by whole rows, as for a charge not paid yet, so the sponsor's sessions wait too. Nothing of the sponsor's money moves; the plan is not paused.
+- What went back once counts once. If we refund the session later, or refunded it before, its pay is not taken twice (`memberLossOf`).
+- **A whole class or webinar seat they paid ends**, and sessions not held leave the sponsor's limit. Half of a ₹5,276.96 class taken with 1 of 4 held: the bank gave ₹2,638.48, we send ₹1,319.24, and the expert keeps one session's pay. A single session, a mentorship and a seat the sponsor paid in part stay.
+- A refund we owe them waits for the bank's figure, then sends what is left.
+
 ### The booking follows the money
 
-In the same transaction (`applyDisputeVerdictToBooking`):
+In the same transaction (`applyDisputeVerdictToBooking`). What we still owe back on any booking comes off by the bank's return (an incident's does not): ₹590.00 owed and ₹590.00 taken is ₹590.00 back.
 
 - **Won.** A paused plan resumes with its end moved out by the pause; a plan never paused is not extended.
 - **Lost on a plan.** Placed sessions, an open proposal and free extra sessions ahead go back, the plan ends now and the plan-end pass refunds only what is undelivered and still held.
-- **Lost on a class or webinar seat.** A refund already owed on the payment comes off by the bank's return first (an incident's is left alone), then the seat ends, the waitlist hears, and what is still owed for undelivered sessions is stamped. How that share is sized is in [released seats](04-released-seats-and-owed-refunds.md#3-a-released-seats-share).
+- **Lost on a class or webinar seat.** The seat ends, whatever part is lost, the learner and the waitlist hear, and what is owed for undelivered sessions is stamped. Recordings of held sessions stay. Its size: [released seats](04-released-seats-and-owed-refunds.md#3-a-released-seats-share).
 
 ### Worked example
 
@@ -183,25 +198,25 @@ Charlotte Brown paid ₹1,180.00 (118,000 paise) for Hannah Anderson's consultat
 
 A consumer credit note for ₹590.00 is minted. Had Hannah already been paid, the ₹400.00, less tax given back, would be a receivable netted from her next payout.
 
-A dispute past its first round can also carry a bank fee, booked apart from the loss ([the bank's fee](06-organisation-disputes-and-bank-fees.md#the-banks-fee)), and a verdict retries the top-up holds it was in the way of ([holds](06-organisation-disputes-and-bank-fees.md#holds-a-dispute-was-in-the-way-of)).
+A dispute past its first round can also carry a bank fee, booked apart from the loss ([the bank's fee](06-organisation-disputes-and-bank-fees.md#the-banks-fee)), and a verdict retries the top-up holds it blocked ([holds](06-organisation-disputes-and-bank-fees.md#holds-a-dispute-was-in-the-way-of)).
 
 ## 6. If a webhook is missed
 
-`reconcile-disputes` (hourly, fail-closed lock) first polls Razorpay for disputes still open in our database: those due within seven days, with a third of the run kept for ones untouched for 24 hours, taken in turn. A changed status is adopted and settled in one transaction; a dispute it cannot link or map is flagged in `evidence` without moving. The poll stops starting disputes at half the run's start budget, so the discovery walk still runs.
+`reconcile-disputes` (hourly, fail-closed lock) first polls Razorpay for disputes open in our database: those due within seven days, with a third of the run kept for ones untouched for 24 hours. A changed status is adopted and settled in one transaction; a dispute it cannot link or map is flagged in `evidence` without moving. The poll starts none after half the run's start budget, so the walk still runs.
 
-The walk (`discoverGatewayDisputes`) covers what the poll cannot: a `created` event that never arrived, and a decided dispute that changed. It pages Razorpay's whole list (100 a page, 3 pages a run) from a checkpoint, because the list takes no time filter and a dispute has no update time, so past 300 disputes a new one is found when the walk next reaches it. A rate-limited list is retried twice, as for [refunds](./01-refunds.md#refunds-the-database-never-heard-of), and a failed run stores its last five reasons in `result.summary.errors`, or in `errorLog` if it threw.
+The walk (`discoverGatewayDisputes`) covers what the poll cannot: a `created` event that never arrived, and a decided dispute that changed. It pages Razorpay's whole list (100 a page, 3 pages a run) from a checkpoint, because the list has no time filter and a dispute no update time; past 300 disputes, a new one is found when the walk reaches it. A rate-limited list is retried twice, as for [refunds](./01-refunds.md#refunds-the-database-never-heard-of), and a failed run stores its last five reasons in `result.summary.errors` (`errorLog` if it threw).
 
-| Listed dispute                                | What the walk does                                                                      |
-| --------------------------------------------- | --------------------------------------------------------------------------------------- |
-| No row                                        | Calls the created handler once, which records, holds and, if decided, settles           |
-| A row in another status                       | Calls the updated handler, the webhook's own compare-and-swap                           |
-| Listed `open`, stored `UNDER_REVIEW`          | Left alone: the list may be older than the row; a real re-open comes by webhook or poll |
-| Decided row, another status or a later phase  | Records the one `ERROR` event and changes nothing                                       |
-| Same status, row holds no figure the list has | Fills the figure                                                                        |
-| A fee, or its return, the books do not hold   | Books it                                                                                |
-| No payment row, or one still `PENDING`        | Nothing is written; reported by id (`reconcile-disputes:discovery-unknown-payment`)     |
+| Listed dispute                                | What the walk does                                                                  |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| No row                                        | Calls the created handler once, which records, holds and, if decided, settles       |
+| A row in another status                       | Calls the updated handler, the webhook's own compare-and-swap                       |
+| Listed `open`, stored `UNDER_REVIEW`          | Left alone: the list may be older; a real re-open comes by webhook or poll          |
+| Decided row, another status or a later phase  | Records the one `ERROR` event and changes nothing                                   |
+| Same status, row holds no figure the list has | Fills the figure                                                                    |
+| A fee, or its return, the books do not hold   | Books it                                                                            |
+| No payment row, or one still `PENDING`        | Nothing is written; reported by id (`reconcile-disputes:discovery-unknown-payment`) |
 
-A dispute closed with a deduction settles like a loss, but its row stays `CLOSED`. The walk writes through the two handlers only. A hand-over that costs a gateway read and ends deferred waits 6 hours, at most 5 a run and 100 remembered, forgotten after 7 days untried (`…-not-attempted` lists what a run skipped). A hand-over that throws is retried up to 3 times, then reported under `…-discovery-failing` and retried after about 7 days (`…-failing-unremembered` when 100 ids are already held). Two cut runs in a row raise a finding.
+A dispute closed with a deduction settles like a loss, but its row stays `CLOSED`. The walk writes only through the two handlers. A hand-over that reads the gateway and ends deferred waits 6 hours: at most 5 a run, 100 remembered, forgotten after 7 days untried (`…-not-attempted`). With 100 remembered, one turn a run is kept for a new one. One that throws is retried 3 times, reported (`…-discovery-failing`), then retried after about 7 days (`…-failing-unremembered` when 100 are held). Two cut runs in a row raise a finding; an uncut run resets the count. One a webhook stored first in another status counts as not adopted.
 
 ## 7. Invariants
 
@@ -232,4 +247,4 @@ A dispute closed with a deduction settles like a loss, but its row stays `CLOSED
 
 ## Deprecated & Superseded Approaches
 
-Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, documents a response by a `comments` field Razorpay does not send, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won. A figure once netted only refunds recorded during the figure wait, and a released seat's share was once measured without a session's still-owed marker, so a ban during an open dispute could return too much; one share function and the netting of every held top-up replaced both.
+Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won.

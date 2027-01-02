@@ -50,7 +50,12 @@ vi.mock("../../lib/stream/access-revocation", () => ({
   revokeRefundedSeatAccess: (i: unknown, g: unknown) => mockRevokeSeat(i, g),
 }));
 
-type Spent = { id: string; paymentId: string; amountPaise: number };
+type Spent = {
+  id: string;
+  paymentId: string;
+  amountPaise: number;
+  metadata?: Record<string, unknown>;
+};
 const mockStore = vi.hoisted(() => ({
   spent: null as (Spent & { dedupeKey: string }) | null,
   /** Key lookups that still find the spent refund before it fails and frees its key; null is every one. */
@@ -322,6 +327,60 @@ it("the credits door refuses another payment's key with 422", async () => {
 
   expect(res.status).toBe(422);
   expect(await res.json()).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
+});
+
+describe("the credits door's key and its session count", () => {
+  const creditsFor = (sessions: number) =>
+    post(credits, "https://x.test/api/admin/refunds/credits", {
+      paymentId: "pay-C",
+      sessions,
+    });
+  const spendReturnOf = (sessions: number) =>
+    spend(`ops:credits:${KEY}`, {
+      id: "ref-C",
+      paymentId: "pay-C",
+      amountPaise: 0,
+      metadata: { source: "free-credit-partial", sessions, restoredPaise: 0 },
+    });
+
+  it.each([1, 3])(
+    "refuses a retry of a 2-session return that asks for %i with 422 and ends no seat",
+    async (sessions) => {
+      spendReturnOf(2);
+
+      const res = await creditsFor(sessions);
+
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({
+        code: "IDEMPOTENCY_KEY_REUSED",
+        error: expect.stringContaining("number of sessions"),
+      });
+      noSeatEnded();
+    },
+  );
+
+  it("replays a retry that asks for the same 2 sessions", async () => {
+    spendReturnOf(2);
+
+    const res = await creditsFor(2);
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).result).toMatchObject({ refundId: "ref-C" });
+    noSeatEnded();
+  });
+
+  it("refuses a session count against a stored refund that names none", async () => {
+    spend(`ops:credits:${KEY}`, {
+      id: "ref-C",
+      paymentId: "pay-C",
+      amountPaise: 0,
+    });
+
+    const res = await creditsFor(2);
+
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
+  });
 });
 
 it.each(["pay-B", "pay-C"])(

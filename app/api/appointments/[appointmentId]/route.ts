@@ -20,6 +20,7 @@ import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const DETAIL_ROUTE = "appointments.detail";
 
@@ -44,7 +45,7 @@ export async function GET(
         appointmentId,
       });
     }
-    return NextResponse.json({ data: auth.detail });
+    return NextResponse.json(withAmountCurrency({ data: auth.detail }));
   } catch (cause) {
     return supportError({
       status: 500,

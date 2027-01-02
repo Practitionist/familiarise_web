@@ -27,6 +27,8 @@ import { BACKUP_INTEREST_CAP } from "@/lib/booking/interest/backup-interest-list
 import {
   leadMsFor,
   MAX_BOOKING_HORIZON_DAYS,
+  PAID_UNALLOCATED_HOURS,
+  PLAN_START_HORIZON_DAYS,
   RESCHEDULE_MIN_LEAD_HOURS,
   UNPAID_APPROVAL_LEAD_TIME_MS,
 } from "@/lib/booking/lead-time";
@@ -53,9 +55,13 @@ import {
   RETURN_NOTICE_HOURS,
 } from "@/lib/booking/session-return-rules";
 import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
+import {
+  ENDING_FROM_DAYS,
+  REVIEW_FROM_DAYS,
+  REVIEW_UNTIL_DAYS,
+} from "@/lib/booking/learner-follow-ups";
 import { WEEK_NUDGE_DAYS } from "@/lib/booking/week-nudge";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
-import { PLAN_START_HORIZON_DAYS } from "@/lib/payments/checkout/renewal";
 import {
   APPROVAL_PAYMENT_EXPIRATION_HOURS,
   APPROVAL_PAYMENT_REMINDER_MS,
@@ -88,7 +94,6 @@ import { MAX_ACTIVE_PLAN_CLIENTS_RANGE } from "@/schemas/plan-clients";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
 import {
   MENTORSHIP_NUDGE_HOURS,
-  PAID_UNALLOCATED_HOURS,
   PENDING_CONSULTATION_EXPIRATION_HOURS,
 } from "@/scripts/appointments/expire-stale-requests";
 import { REMINDER_WINDOWS } from "@/scripts/appointments/send-appointment-reminders";
@@ -173,6 +178,9 @@ const NUMBERS: Record<string, string> = {
   M11: `${FREE_DROPS} per plan`,
   M12: `${RETURN_EXTENSION_MS / DAY} days`,
   M15: `${HOLD.MENTORSHIP / 24} days`,
+  M19: `${ENDING_FROM_DAYS} days ahead`,
+  A16: `${REVIEW_FROM_DAYS} to ${REVIEW_UNTIL_DAYS} days after the end`,
+  M18: `Up to ${PLAN_START_HORIZON_DAYS} days ahead`,
   W1: `${MAX_GROUP_SESSION_PARTICIPANTS}`,
   W2: hours(sittingDurationInHoursSchema),
   W3: spoken(EVENT_SCHEDULE_LEAD_MS),
@@ -201,6 +209,7 @@ const NUMBERS: Record<string, string> = {
   E2: `${RESCHEDULE_MIN_LEAD_HOURS} hours`,
   E3: `${EXTRA_SESSION_WINDOW_DAYS} days`,
   O3: `Up to ${MAX_POLICY_TIERS} steps`,
+  O19: `After ${OUTCOME_REPORT_WINDOW_HOURS} hours, or once a report is settled`,
 };
 
 const page = readFileSync(

@@ -12,6 +12,7 @@ import {
   resolveOrgScope,
 } from "@/lib/api/scope/parse";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const EMPTY_COLLABORATIONS = {
   webinarCollaborations: [],
@@ -46,13 +47,15 @@ async function orgHostedView(
     );
   }
   const hosted = await getOrgHostedCollaborations(orgId);
-  return NextResponse.json({
-    data: {
-      ...EMPTY_COLLABORATIONS,
-      hostedWebinarPlans: hosted.webinarPlans,
-      hostedClassPlans: hosted.classPlans,
-    },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: {
+        ...EMPTY_COLLABORATIONS,
+        hostedWebinarPlans: hosted.webinarPlans,
+        hostedClassPlans: hosted.classPlans,
+      },
+    }),
+  );
 }
 
 export async function GET(request: NextRequest) {
@@ -107,17 +110,19 @@ export async function GET(request: NextRequest) {
       getHostedCollaborations(expertProfile.id, scopeResolution.scope),
     ]);
 
-    return NextResponse.json({
-      data: {
-        ...collaborations,
-        hostedWebinarPlans: hosted.webinarPlans,
-        hostedClassPlans: hosted.classPlans,
-        hostUser: {
-          name: session.user.name ?? null,
-          image: session.user.image ?? null,
+    return NextResponse.json(
+      withAmountCurrency({
+        data: {
+          ...collaborations,
+          hostedWebinarPlans: hosted.webinarPlans,
+          hostedClassPlans: hosted.classPlans,
+          hostUser: {
+            name: session.user.name ?? null,
+            image: session.user.image ?? null,
+          },
         },
-      },
-    });
+      }),
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "collaborators",

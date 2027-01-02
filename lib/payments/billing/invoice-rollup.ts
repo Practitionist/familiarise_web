@@ -14,6 +14,7 @@
  * org pays the invoice (see `handleOrgPaymentSuccess`). Overage CHARGE_ORG
  * rollup is added once the overage writer lands (#715).
  */
+import { addIstDays } from "@/lib/compliance/ist-period";
 import prisma from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
@@ -47,6 +48,7 @@ import {
   orgInvoiceGst,
   snapshotInvoiceParties,
 } from "@/lib/payments/billing/invoice-parties";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { prorate } from "@/lib/payments/utils/money";
 
 export interface RollupResult {
@@ -184,6 +186,8 @@ export async function rollupOrgInvoiceAccruals(params: {
                 source: { in: ["INVOICE_ACCRUAL", "OVERAGE_INVOICE_ACCRUAL"] },
               },
             },
+            // Once the moment is set, a practice booking not billed yet is never billed.
+            ...realPaymentWhere(),
           },
           select: {
             id: true,
@@ -285,8 +289,7 @@ export async function rollupOrgInvoiceAccruals(params: {
           );
         }
 
-        const dueDate = new Date(issuedAt);
-        dueDate.setDate(dueDate.getDate() + (org.paymentTermsDays ?? 60));
+        const dueDate = addIstDays(issuedAt, org.paymentTermsDays ?? 60);
 
         const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
           tx,

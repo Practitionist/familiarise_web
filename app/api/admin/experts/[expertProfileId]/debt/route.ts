@@ -14,6 +14,7 @@ import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
 import { reportSentryError } from "@/lib/observability/report";
 import { refusalResponse } from "@/lib/backoffice/ops-refusal";
 import { parseExpertDebtParams } from "@/lib/payments/payouts/expert-debt";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -58,23 +59,25 @@ export async function GET(
       orderBy: [{ failedAt: "desc" }, { id: "desc" }],
       select: { id: true, failureClass: true, failureCode: true },
     });
-    return NextResponse.json({
-      owedPaise: debt.owedPaise,
-      lines: debt.lines,
-      openRetries: openRetries.map((p) => ({
-        payoutId: p.id,
-        attempt: p.attempt,
-        failedAt: p.failedAt,
-        failureCode: p.failureCode,
-      })),
-      lastFailure: lastFailure
-        ? {
-            payoutId: lastFailure.id,
-            failureClass: lastFailure.failureClass,
-            failureCode: lastFailure.failureCode,
-          }
-        : null,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        owedPaise: debt.owedPaise,
+        lines: debt.lines,
+        openRetries: openRetries.map((p) => ({
+          payoutId: p.id,
+          attempt: p.attempt,
+          failedAt: p.failedAt,
+          failureCode: p.failureCode,
+        })),
+        lastFailure: lastFailure
+          ? {
+              payoutId: lastFailure.id,
+              failureClass: lastFailure.failureClass,
+              failureCode: lastFailure.failureCode,
+            }
+          : null,
+      }),
+    );
   } catch (error) {
     reportSentryError(error, { subsystem: "admin", op: "expert-debt.read" });
     return NextResponse.json(

@@ -61,6 +61,7 @@ import {
   createWeeklyCoverage,
   partitionWeeklyRows,
 } from "@/utils/schedule/weekly-projection";
+import { seatsSaidYesTo } from "@/lib/booking/seat-clash";
 import { reportIncompleteWeeklyRows } from "@/lib/scheduling/incomplete-weekly-rows";
 
 // AE-5/RV-6 — every slot is uniformly 30 minutes. The old slotDurationMinutes
@@ -194,20 +195,18 @@ export class ScheduleValidationService {
    *
    * USE CASE: Re-validation inside distributed lock after acquisition
    * This ensures the slot is still available before creating the booking.
+   * It reads the expert's side; the buyer's own calendar is `findLearnerClashes`.
    */
   async checkSlotAvailability(
     slots: Date[],
     expertUserId: string,
     expertProfileId?: string,
-    // B-P1-06 — the requesting learner, so their own overlap on
-    // another expert is a conflict here as it is in revalidateConflicts.
-    learnerUserId?: string,
   ): Promise<ValidationResult> {
     return await this.validateNoConflicts(
       slots,
       expertUserId,
       undefined,
-      learnerUserId,
+      undefined,
       undefined,
       expertProfileId,
     );
@@ -302,12 +301,15 @@ export class ScheduleValidationService {
       ownAppointmentIds?: string[];
       /** How far ahead every slot must start (`leadMsFor`); 15 min by default. */
       leadTimeMs?: number;
+      /** The clock a search picked the slots by; a hand-picked slot is judged now. */
+      now?: Date;
     },
   ): Promise<ValidationResult> {
     // Universal validations (apply to all event types)
     const futureCheck = this.validateSlotsInFuture(
       slots,
       options?.leadTimeMs ?? MINIMUM_BOOKING_LEAD_TIME_MS,
+      options?.now ?? new Date(),
     );
     // Too soon never hides a conflict or an availability gap: the rest runs
     // regardless and both sets of findings come back.
@@ -736,8 +738,9 @@ export class ScheduleValidationService {
   private validateSlotsInFuture(
     slots: Date[],
     leadTimeMs: number,
+    now: Date,
   ): ValidationResult {
-    const cutoff = Date.now() + leadTimeMs;
+    const cutoff = now.getTime() + leadTimeMs;
     const tooSoon = slots.filter((slot) => slot.getTime() <= cutoff);
     return {
       isValid: tooSoon.length === 0,
@@ -945,17 +948,32 @@ export class ScheduleValidationService {
     const liveAppointments = conflictingAppointments.filter((appt) =>
       isOccupiedByLiveAppointment(appt, now),
     );
+    // A time the learner asked for over a seat of theirs, and said yes to.
+    const saidYes = await seatsSaidYesTo(this.prismaClient, {
+      learnerUserId,
+      eventIds: liveAppointments
+        .filter((a) => a.webinar ?? a.class)
+        .map((a) => a.id),
+      ownAppointmentIds: excludeAppointmentIds,
+      expertOccupancy: buildExpertOccupancyWhere(
+        expertProfileId,
+        expertUserId,
+        now,
+      ),
+    });
     const clashes: { slot: Date; appointment: (typeof liveAppointments)[0] }[] =
       [];
     for (const slot of slots) {
       const slotEnd = new Date(slot.getTime() + SCHEDULING_INTERVAL_MS);
 
-      const existingAppointment = liveAppointments.find((appt) =>
-        appt.occurrences.some(
-          (existingSlot) =>
-            new Date(existingSlot.startsAt) < slotEnd &&
-            heldUntil(existingSlot) > slot,
-        ),
+      const existingAppointment = liveAppointments.find(
+        (appt) =>
+          !saidYes(appt.id, slot) &&
+          appt.occurrences.some(
+            (existingSlot) =>
+              new Date(existingSlot.startsAt) < slotEnd &&
+              heldUntil(existingSlot) > slot,
+          ),
       );
 
       if (existingAppointment) {

@@ -50,7 +50,9 @@ import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import { SLOT_JUST_TAKEN_MESSAGE } from "@/lib/errors/mapping/payment-error-toast-map";
 
-const GRID = "/explore/experts/cp1?conflict=1&plan=plan1";
+/** The plan's grid, on the refused time's day. */
+const gridOn = (startsAt: string) =>
+  `/explore/experts/cp1?conflict=1&plan=plan1&day=${encodeURIComponent(startsAt)}`;
 
 const future = (minutes: number) =>
   new Date(
@@ -194,10 +196,13 @@ describe("a refused time sends the buyer back to the plan's grid", () => {
     },
   ])("$name", async ({ status, body, title }) => {
     checkoutAnswer = { status, body };
-    renderCheckout(future(48 * 60));
+    const startsAt = future(48 * 60);
+    renderCheckout(startsAt);
     await pressPay();
 
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(GRID));
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(gridOn(startsAt)),
+    );
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
         title,
@@ -251,7 +256,8 @@ describe("a refusal the same time can survive stays on the page", () => {
 
 describe("a time that is gone when the page loads", () => {
   it("offers one action back to the plan's grid instead of the pay form", async () => {
-    renderCheckout(new Date(Date.now() + 5 * 60_000).toISOString());
+    const startsAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    renderCheckout(startsAt);
 
     expect(
       await screen.findByText(
@@ -262,7 +268,7 @@ describe("a time that is gone when the page loads", () => {
     ).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Choose another time" }),
-    ).toHaveAttribute("href", GRID);
+    ).toHaveAttribute("href", gridOn(startsAt));
     expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Pay/ })).toBeNull();
     expect(mockPush).not.toHaveBeenCalled();

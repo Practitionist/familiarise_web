@@ -249,7 +249,7 @@ describe("expert absent on a consultation, refunded at once", () => {
     const booking = await endedConsultation(LIMIT);
     expect(await preview(booking.occurrenceId, "HOST_ABSENT")).toEqual({
       status: 200,
-      body: { refundPaise: LIMIT, refusal: null },
+      body: { refundPaise: LIMIT, refusal: null, currency: "INR" },
     });
 
     expect((await setOutcome(booking.occurrenceId, "HOST_ABSENT")).status).toBe(
@@ -525,7 +525,7 @@ describe("a void whose refund a later job sends", () => {
     const events = await prisma.systemEvent.count();
     expect(
       (await preview(cls.occurrenceIds[0], "PLATFORM_OUTAGE")).body,
-    ).toEqual({ refundPaise: LIMIT, refusal: null });
+    ).toEqual({ refundPaise: LIMIT, refusal: null, currency: "INR" });
     expect(await prisma.systemEvent.count()).toBe(events);
 
     expect(
@@ -679,6 +679,7 @@ describe("cancelling one class session", () => {
     expect((await preview(third, "CANCEL_SESSION")).body).toEqual({
       refundPaise: 200_000,
       refusal: null,
+      currency: "INR",
     });
     for (const id of [third, fourth]) {
       expect((await cancelSession(cls.classId, id)).status).toBe(200);

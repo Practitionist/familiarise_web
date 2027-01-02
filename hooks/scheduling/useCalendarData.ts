@@ -24,14 +24,21 @@ import {
   FRESHNESS_TICK_MS,
   type AvailabilityFreshnessState,
 } from "@/lib/labels/availability-freshness";
+import { isPublishedCell } from "@/lib/scheduling/booking-windows";
 import type { GridQuota } from "@/lib/scheduling/grid-quota";
+import type { ProposedTime } from "@/lib/scheduling/proposed-times";
 import type {
   OverlapDetail,
   ServerCell,
 } from "@/lib/scheduling/week-grid-model";
+import { intervalStartsOf } from "@/lib/appointments/occurrences";
 import { dayRangeBounds } from "@/lib/time/grid-zone";
 import { gridTimeZone } from "@/lib/scheduling/time-picker-focus";
 import type { BookableInterval } from "@/utils/scheduling-engine/types";
+import {
+  withMovingSessionsGivenUp,
+  type OpenMove,
+} from "@/lib/appointments/open-move";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 
@@ -66,6 +73,10 @@ export interface UseCalendarDataOptions {
   releasingOccurrenceIds?: readonly string[];
   /** The writer the grid is drawn for; its lead time decides "too soon". */
   lead?: GridLead;
+  /** Also read the times this expert has proposed for a move; only the expert's own grid asks. */
+  showProposals?: boolean;
+  /** Also read what the event's co-hosts have closed beyond the host's hours, for a grid that may place there. */
+  showCoHostClosed?: boolean;
 }
 
 export type { BookableInterval, OverlapDetail, ServerCell };
@@ -148,6 +159,8 @@ interface Appointment {
   id: string;
   appointmentType: string;
   occurrences?: AppointmentSlotRaw[];
+  /** The booking's open move, when it has one. */
+  rescheduleRequests?: OpenMove[];
   consultation?: AppointmentConsultation;
   mentorship?: AppointmentMentorship;
   webinar?: AppointmentWebinar;
@@ -200,10 +213,14 @@ export interface RawSlotData {
   outsideCoHostHoursOf?: string[];
   beyondHorizon?: boolean;
   outsidePublishedHours?: boolean;
+  availabilityWindowId?: string;
+  hostClosed?: boolean;
   onHold?: boolean;
 }
 
 const NO_OVERLAPS: OverlapDetail[] = [];
+const NO_PROPOSALS: readonly ProposedTime[] = [];
+const NO_STARTS: ReadonlySet<number> = new Set();
 const ATOM = 30 * 60 * 1000;
 
 /** Plain copy only; the raw cause goes to the console and Sentry, never the screen. */
@@ -214,11 +231,15 @@ interface CalendarData {
   expertDetails: ExpertData | null;
   /** Server cells by start ms; identity changes only when the data does. */
   serverCells: ReadonlyMap<number, ServerCell>;
+  /** Half-hours outside the host's hours that a co-host has closed too; empty unless asked for. */
+  coHostClosedStarts: ReadonlySet<number>;
   availableSlots: BookableInterval[];
   eventSlots: BookableInterval[];
   /** This event's own sessions released for a reschedule ("Being moved"). */
   eventTentativeSlots: BookableInterval[];
   eventOccurrences: EventOccurrence[];
+  /** Times proposed for a move and not answered yet, in the loaded window. */
+  proposals: readonly ProposedTime[];
   mentorshipMeta: MentorshipMeta | null;
   /** The plan's weekly/day limit for the mentorship being booked, if any. */
   quota: GridQuota | null;
@@ -251,6 +272,21 @@ function isValidRawSlot(slot: RawSlotData | null | undefined): boolean {
   return Boolean(slot?.startsAt && slot.endsAt);
 }
 
+/** Each half-hour of the runs the route names as closed by a co-host outside the host's hours. */
+function closedByCoHost(
+  runs: readonly Pick<RawSlotData, "startsAt" | "endsAt">[],
+): ReadonlySet<number> {
+  if (runs.length === 0) return NO_STARTS;
+  return new Set(
+    runs.flatMap((run) =>
+      intervalStartsOf({
+        startsAt: new Date(run.startsAt),
+        endsAt: new Date(run.endsAt),
+      }).map((start) => start.getTime()),
+    ),
+  );
+}
+
 export function useCalendarData(
   options: UseCalendarDataOptions,
 ): UseCalendarDataReturn {
@@ -266,6 +302,8 @@ export function useCalendarData(
     weekStartsOn = 0,
     releasingOccurrenceIds,
     lead,
+    showProposals = false,
+    showCoHostClosed = false,
   } = options;
   const leadPurpose = lead?.purpose;
   const leadUnpaid = lead?.unpaid === true;
@@ -276,6 +314,10 @@ export function useCalendarData(
 
   const [expertDetails, setExpertDetails] = useState<ExpertData | null>(null);
   const [rawSlots, setRawSlots] = useState<RawSlotData[]>([]);
+  const [coHostClosedStarts, setCoHostClosedStarts] =
+    useState<ReadonlySet<number>>(NO_STARTS);
+  const [proposals, setProposals] =
+    useState<readonly ProposedTime[]>(NO_PROPOSALS);
   const [quota, setQuota] = useState<GridQuota | null>(null);
   const [leadMs, setLeadMs] = useState<number | null>(null);
   const [cellsWindow, setCellsWindow] = useState<{
@@ -366,6 +408,7 @@ export function useCalendarData(
         outsideCoHostHoursOf: slot.outsideCoHostHoursOf,
         beyondHorizon: slot.beyondHorizon === true,
         outsidePublishedHours: slot.outsidePublishedHours === true,
+        published: isPublishedCell(slot),
         onHold: slot.onHold === true,
       });
     }
@@ -445,6 +488,8 @@ export function useCalendarData(
             classId: eventType === "class" ? eventId : undefined,
             mentorshipId: eventType === "mentorship" ? eventId : undefined,
             releasing,
+            proposals: showProposals,
+            coHostClosed: showCoHostClosed,
             lead: leadPurpose
               ? { purpose: leadPurpose, unpaid: leadUnpaid }
               : undefined,
@@ -475,11 +520,13 @@ export function useCalendarData(
         availabilityFailedPollsRef.current = 0;
         lastSuccessAtRef.current = Date.now();
         setRawSlots(validated);
+        setCoHostClosedStarts(closedByCoHost(data.coHostClosed ?? []));
         setCellsWindow({
           startMs: startDate.getTime(),
           endMs: endDate.getTime(),
         });
         setQuota(data.quota ?? null);
+        setProposals(data.proposals?.length ? data.proposals : NO_PROPOSALS);
         setLeadMs(data.leadMs ?? null);
         setAvailabilityError(null);
         return { changed: true };
@@ -532,6 +579,8 @@ export function useCalendarData(
       releasing,
       leadPurpose,
       leadUnpaid,
+      showProposals,
+      showCoHostClosed,
     ],
   );
 
@@ -576,14 +625,15 @@ export function useCalendarData(
             return true;
           })
         : [];
+      const placing = activeData.map((appt) => withMovingSessionsGivenUp(appt));
 
       // Confirmed sessions (and a fresh request's own holds) paint "This
-      // booking"; only genuine reschedule releases paint "Being moved". Each
+      // booking"; only the sessions of an open move paint "Being moved". Each
       // session paints every atom it touches, so an off-grid start still
       // lines up with the server's 30-minute cells.
       const confirmedSlots: BookableInterval[] = [];
       const tentativeSlots: BookableInterval[] = [];
-      for (const appointment of activeData) {
+      for (const appointment of placing) {
         for (const slot of appointment.occurrences ?? []) {
           // A returned or cancelled session no longer holds its time.
           if (slot.deletedAt || slot.completionStatus === "CANCELLED") continue;
@@ -610,7 +660,7 @@ export function useCalendarData(
       setEventSlots(confirmedSlots);
       setEventTentativeSlots(tentativeSlots);
       setEventOccurrences(
-        activeData.flatMap((appointment) =>
+        placing.flatMap((appointment) =>
           (appointment.occurrences ?? []).map((slot) => ({
             id: slot.id ?? undefined,
             startsAt: slot.startsAt,
@@ -729,10 +779,12 @@ export function useCalendarData(
   return {
     expertDetails,
     serverCells,
+    coHostClosedStarts,
     availableSlots,
     eventSlots,
     eventTentativeSlots,
     eventOccurrences,
+    proposals,
     mentorshipMeta,
     quota,
     leadMs,

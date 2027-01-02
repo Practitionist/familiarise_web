@@ -464,6 +464,38 @@ describe("a warning that did not arrive", () => {
   });
 });
 
+it("keeps the mailed link working while money still moving puts the erasure off", async () => {
+  const domain = await prisma.expertiseDomain.create({
+    data: { name: `db-tier-${randomUUID()}` },
+  });
+  const { id: expertProfileId } = await prisma.expertProfile.create({
+    data: { userId, domainId: domain.id, scheduleType: "WEEKLY" },
+  });
+  await prisma.expertPayout.create({
+    data: {
+      expertProfileId,
+      provider: "RAZORPAY",
+      amountPaise: BigInt(100_000),
+      status: "PENDING",
+      method: "BANK_TRANSFER",
+      idempotencyKey: `payout_dbtier_${randomUUID()}`,
+    },
+  });
+  await runAt(NOW);
+  await runAt(later(14));
+
+  const request = await requestOf(userId);
+  expect(request).toMatchObject({
+    status: "PENDING",
+    notes: "Not erased: money is still moving",
+    processAfter: later(21),
+  });
+  const [link] = await prisma.verification.findMany({
+    where: { value: `${userId}:${request!.id}` },
+  });
+  expect(link.expiresAt).toEqual(later(21));
+});
+
 describe("beside the 30-day rule", () => {
   const leaveOrganisation = () =>
     prisma.orgMembership.deleteMany({ where: { userId } });

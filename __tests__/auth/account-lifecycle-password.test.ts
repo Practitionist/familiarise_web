@@ -29,11 +29,11 @@ vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
 import { scheduleAfter } from "../../lib/api/after-safe";
 import {
-  emailOtpVerificationIdentifiers,
   onPasswordChanged,
   provisionNewUser,
   welcomeVerifiedUser,
 } from "../../lib/auth/account-lifecycle";
+import { emailOtpVerificationIdentifiers } from "../../lib/auth/verification-rows";
 
 const user = { id: "u1", email: "Asha@Example.com", name: "Asha Rao" };
 
@@ -66,7 +66,7 @@ describe("onPasswordChanged", () => {
     expect(mockVerificationDeleteMany).toHaveBeenCalledWith({
       where: {
         OR: [
-          { value: "u1" },
+          { value: { in: ["u1"] } },
           {
             identifier: {
               in: emailOtpVerificationIdentifiers("asha@example.com"),

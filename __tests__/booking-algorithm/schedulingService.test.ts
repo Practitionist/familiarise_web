@@ -137,6 +137,8 @@ function makeMockTx() {
       findMany: vi.fn().mockResolvedValue([]),
     },
     appointmentOccurrence: {
+      // No session on the move still holds its time.
+      findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
       updateMany: vi.fn(),
       deleteMany: vi.fn(),
@@ -1225,7 +1227,7 @@ describe("Requested slot allocation", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.appointments).toBe(existingApts);
+    expect(result.appointments).toEqual(existingApts);
   });
 });
 
@@ -1873,7 +1875,7 @@ describe("fetchEventData - config extraction", () => {
   it("ignores a reversed stored period: the window is derived (#1766)", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeMentorshipEvent({
-        schedulingPeriodStartsAt: new Date("2025-02-01T00:00:00Z"),
+        schedulingPeriodStartsAt: new Date("2025-01-05T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2025-01-01T00:00:00Z"), // before start!
       }),
     );
@@ -2558,6 +2560,8 @@ describe("deleteExistingAppointments", () => {
         isTentative: true,
         completionStatus: "RESCHEDULED",
         deletedAt: null,
+        meeting: { is: null },
+        incidentRemedies: { none: {} },
       },
     });
   });
@@ -2602,6 +2606,8 @@ describe("deleteExistingAppointments", () => {
         isTentative: true,
         completionStatus: "RESCHEDULED",
         deletedAt: null,
+        meeting: { is: null },
+        incidentRemedies: { none: {} },
       },
     });
     // The wrapper survives: the fresh hold still lives on it.

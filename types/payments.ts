@@ -6,6 +6,7 @@
 import type { AppointmentsType } from "@prisma/client";
 
 import type { BookingRef } from "@/lib/data/booking-title";
+import type { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 import type { RefundPurposeChoice } from "@/schemas/refund-purpose";
 
 // ─── Payment, refund and dispute lists ─────────────────────────────
@@ -105,6 +106,14 @@ export interface PaymentDetail {
   } | null;
   /** The booking's plan title, beside its id and kind. */
   booking: BookingRef | null;
+  /** On a booking of ₹0 whose member pays its price: their own payment, which a refund by hand is taken from. */
+  memberPays?:
+    | (Parameters<typeof refundableBalancePaise>[1] & {
+        amountPaise: number;
+        paymentIntent: string;
+        awaitsMember: boolean;
+      })
+    | null;
   discountCode: {
     code: string;
     discountType: string;

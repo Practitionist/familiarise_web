@@ -47,6 +47,7 @@ import {
 } from "@/lib/payments/constants";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import {
+  isLockTimeout,
   isQueryReadTimeout,
   isRolledBackTransaction,
 } from "@/lib/db/pg-errors";
@@ -83,13 +84,12 @@ import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import { assertShownTotalStillHolds } from "@/lib/payments/checkout/shown-total";
 import { revalidateInsideLock } from "@/lib/payments/checkout/revalidate";
 import {
-  assertWithinInvoiceCreditLimit,
   fundingSourceChangedError,
-  readInvoiceExposurePaise,
   resolveOrgFunding,
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
 import { assertNewSaleStands } from "@/lib/payments/checkout/new-sale";
+import { acceptRoomOnResume } from "@/lib/payments/checkout/mentorship-demand";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -141,7 +141,10 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "DISCOUNT_EXHAUSTED",
     "DISCOUNT_CODE_INVALID",
     "MENTORSHIP_ALREADY_ACTIVE",
-    "NOT_PLACEABLE",
+    "ROOM_UNCONFIRMED",
+    "PLAN_START_MOVED",
+    "EXPERT_NO_FREE_TIME",
+    "PLAN_TERMS_CHANGED",
     "PLAN_CLIENTS_FULL",
     "NOT_ACCEPTING_BOOKINGS",
     "ACCOUNT_CLOSING",
@@ -156,6 +159,17 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "SEAT_REBUY_UNSUPPORTED",
     "ALREADY_REGISTERED",
   ]);
+
+/** Sentry grouping key for a lock race inside the checkout commit. */
+export const CHECKOUT_LOCK_RACE = "checkout-lock-race";
+
+/** A lock wait that timed out, or a checkout hold that lapsed to another buyer mid-commit. */
+function isCheckoutLockRace(error: unknown): boolean {
+  return (
+    isLockTimeout(error) ||
+    (error instanceof Error && error.message.includes("already in progress"))
+  );
+}
 
 /**
  * Production checkout flow (real payments)
@@ -210,7 +224,7 @@ export async function handleCheckout(
     callerMembershipId,
     referralCreditsDropped,
   } = orgFunding;
-  let { billingAccountId, fundingSource, creditEffectiveLimit } = orgFunding;
+  let { billingAccountId, fundingSource } = orgFunding;
 
   // The rail cannot change under the lock (revalidateInsideLock refuses), so this gate holds.
   if (fundingSource && fundingSource !== "PERSONAL") {
@@ -261,19 +275,6 @@ export async function handleCheckout(
       hasBilledSupply(amount, creditsApplied)
     ) {
       consumerBuyerStateSchema.parse(validatedData);
-    }
-
-    // INVOICE fundingSource: fast-fail on the credit limit before any lock is
-    // taken. #1744 row 4 — the booking itself counts: `exposure >= limit` let
-    // one booking of any size through at ₹1 under the limit, so the predicate
-    // is `exposure + this booking > limit` here and inside the tx alike.
-    if (
-      fundingSource === "INVOICE" &&
-      creditEffectiveLimit !== null &&
-      organizationId
-    ) {
-      const exposure = await readInvoiceExposurePaise(prisma, organizationId);
-      assertWithinInvoiceCreditLimit(exposure, amount, creditEffectiveLimit);
     }
 
     // Get plan data for expert ID (needed for lock acquisition)
@@ -401,7 +402,6 @@ export async function handleCheckout(
       }
       fundingSource = freshOrgFunding.fundingSource;
       billingAccountId = freshOrgFunding.billingAccountId;
-      creditEffectiveLimit = freshOrgFunding.creditEffectiveLimit;
     }
 
     console.log(
@@ -502,6 +502,13 @@ export async function handleCheckout(
       );
     }
     if (reusableOrder) {
+      if (reusableOrder.mentorship) {
+        await acceptRoomOnResume(prisma, {
+          data: validatedData,
+          userId,
+          mentorshipId: reusableOrder.mentorship.id,
+        });
+      }
       // The buyer's lock is held, so two tabs cannot both write it.
       if (validatedData.acceptSeatClash) {
         await keepSeatClashConfirmation(prisma, {
@@ -770,7 +777,6 @@ export async function handleCheckout(
         fundingSource,
         programAssignmentId,
         callerMembershipId,
-        creditEffectiveLimit,
         isOrgWalletPayment,
         isOrgInvoicedPayment,
         isOrgLicensedPayment,
@@ -1032,9 +1038,14 @@ export async function handleCheckout(
         dbError,
       );
       if (!rolledBack) {
+        // Two checkouts racing for a lock keep one event, at warning level and grouped as one issue.
+        const isLockRace = !isModelledOutcome && isCheckoutLockRace(dbError);
         reportSentryError(dbError, {
           subsystem: "payments",
           expected: isModelledOutcome,
+          ...(isLockRace
+            ? { level: "warning" as const, fingerprint: [CHECKOUT_LOCK_RACE] }
+            : {}),
         });
       }
 

@@ -35,6 +35,7 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
+import { refundPaidByMember } from "./member-paid-refund";
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
@@ -97,7 +98,10 @@ import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
-import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
+import {
+  GST_CUTOFF_SELECT,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
 import {
   attemptTrigger,
   notifyRefundProcessed,
@@ -262,6 +266,8 @@ export type BookingRefundResult = {
   status?: "SUCCEEDED" | "PENDING";
   /** The owed refund this hand refund settled and cleared. */
   settledOwed?: HandSettledOwed;
+  /** The key already had its refund, which this answers: the call moved no money. */
+  replayed?: true;
 };
 
 export async function refundBookingPayment(
@@ -393,11 +399,30 @@ async function refundBookingPaymentOnRail(
         rail: "GATEWAY",
         ...(r.status ? { status: r.status } : {}),
         ...(r.settledOwed ? { settledOwed: r.settledOwed } : {}),
+        ...(r.replayed ? { replayed: r.replayed } : {}),
       },
       revocation: endedFor(
         r.revocationGeneration ?? legacy?.revocationGeneration,
       ),
     };
+  }
+
+  if (payment.amountPaise === 0) {
+    const back = await refundPaidByMember(input);
+    if (back) {
+      return {
+        result: {
+          refundId: back.refundId,
+          amountRefundedPaise: back.memberPaise,
+          // It goes to the card the member paid with, once their own payment's refund is sent.
+          rail: "GATEWAY",
+          status: back.status,
+          ...(back.settledOwed ? { settledOwed: back.settledOwed } : {}),
+          ...(back.replayed ? { replayed: back.replayed } : {}),
+        },
+        revocation: endedFor(back.seat?.revocationGeneration),
+      };
+    }
   }
 
   let decided = null as SeatDecision | null;
@@ -427,6 +452,8 @@ async function withDedupe(
   input: {
     paymentId: string;
     amountPaise?: number;
+    /** A credit return's sessions: a replay must name the same count. */
+    sessions?: number;
     dedupeKey?: string;
     replayOnly?: boolean;
   },
@@ -448,6 +475,7 @@ async function withDedupe(
             amountRefundedPaise: prior.amountRefundedPaise,
             rail,
             ...(prior.status ? { status: prior.status } : {}),
+            replayed: true as const,
           },
           ...(prior.legacySeat ? { legacySeat: true as const } : {}),
         }
@@ -1165,9 +1193,9 @@ async function reverseFreeCreditSettlement(
     where: { id: input.paymentId },
     select: {
       id: true,
+      ...GST_CUTOFF_SELECT,
       originalAmountPaise: true,
       taxAmountPaise: true,
-      createdAt: true,
       legs: { select: { source: true, amountPaise: true } },
       earnings: {
         select: {
@@ -1420,7 +1448,7 @@ async function reverseFreeCreditSettlement(
   );
   const taxPaise = payment.taxAmountPaise ?? 0;
   const gstRev =
-    taxPaise > 0 && isPastGstCreditNoteCutoff(payment.createdAt)
+    taxPaise > 0 && (await isPastConsumerGstCutoff(tx, payment))
       ? 0
       : stage(taxPaise, basis.gstReversedPaise);
   // PLATFORM_FEE is the residual plug (cascade Step 9 convention): positive →

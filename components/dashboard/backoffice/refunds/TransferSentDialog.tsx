@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { TextField } from "@/components/dashboard/form/fields";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import {
   BANK_REFERENCE,
@@ -29,7 +30,8 @@ export function TransferSentDialog({
   const { toast } = useToast();
   const [reference, setReference] = useState("");
   const [sentOn, setSentOn] = useState("");
-  const { name, amountPaise, door, payee } = transfer;
+  const [payerAsked, setPayerAsked] = useState(false);
+  const { name, amountPaise, door, payee, payerAsks } = transfer;
   const amount = formatCurrencyAmount(amountPaise, "INR");
   return (
     <ConfirmDialog
@@ -38,7 +40,11 @@ export function TransferSentDialog({
       title={`Did you send ${name} ${amount}?`}
       description="Send it from our bank account first. This only records it, and tells them."
       confirmLabel={`I sent ${amount}`}
-      canConfirm={BANK_REFERENCE.test(reference.trim()) && sentOn !== ""}
+      canConfirm={
+        BANK_REFERENCE.test(reference.trim()) &&
+        sentOn !== "" &&
+        (!payerAsks || payerAsked)
+      }
       requireReason={{}}
       requireTyped={typedWordFor(TYPED_CONFIRM_WORDS.pay, amountPaise)}
       confirmFor={`${Object.values(payee).join(":")}:${amountPaise}`}
@@ -52,6 +58,7 @@ export function TransferSentDialog({
           sentOn,
           reason,
           ...(typed ? { confirm: typed } : {}),
+          ...(payerAsks ? { payerAsked } : {}),
         }).finally(onSettled);
         toast({ title: "Recorded" });
         onClose();
@@ -72,6 +79,20 @@ export function TransferSentDialog({
           value={sentOn}
           onChange={setSentOn}
         />
+        {payerAsks && (
+          <div className="flex items-start gap-2 text-sm">
+            <Checkbox
+              id="transfer-payer-asked"
+              checked={payerAsked}
+              onCheckedChange={(next) => setPayerAsked(next === true)}
+              className="mt-0.5"
+            />
+            <label htmlFor="transfer-payer-asked">
+              They asked for this, and the account or UPI ID is in their own
+              name. Don’t write its number here.
+            </label>
+          </div>
+        )}
       </div>
     </ConfirmDialog>
   );

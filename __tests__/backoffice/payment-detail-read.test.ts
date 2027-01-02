@@ -87,6 +87,7 @@ it("names each earning's expert and keeps the booking's title", async () => {
   mockFindUnique.mockResolvedValue({
     id: "0193a8b2-0000-7000-8000-0000000000b1",
     amountPaise: 118_000,
+    user: { id: "user-1", name: "Asha Rao", email: "a@example.test" },
     refunds: [],
     disputes: [],
     appointment: {
@@ -130,6 +131,7 @@ it("names each earning's expert and keeps the booking's title", async () => {
       expertProfileId: "profile-1",
       expertSharePaise: 80_000,
       platformFeePaise: 20_000,
+      currency: "INR",
       status: "PAID",
       expert: { id: "user-2", name: "Vikram Shah", email: "v@example.test" },
       payout: { id: "payout-1", status: "COMPLETED" },

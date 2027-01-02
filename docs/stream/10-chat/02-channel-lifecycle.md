@@ -58,6 +58,7 @@ After its commit a door calls `scheduleChatPass`, which never throws. A pool tim
 1. **Fold.** It reads up to 200 marks, works out which channels each names, creates missing rows, bumps each row's `revision`, marks it due, and deletes exactly the marks it read. A mark written meanwhile survives.
 2. **Reconcile.** It takes up to 30 due rows, changed ones first. It reads the wanted state from Postgres for the whole batch, reads the batch from Stream, then creates, adds, removes, corrects roles and sets or clears read-only.
 3. **Settle.** It writes the result only if the `revision` and the delete columns are still what it read. Otherwise it runs that row once more, then leaves it due.
+4. **Check the open rooms.** For up to 30 open webinar and class rooms with an ended learner seat (the next 30 on each run when there are more), it asks Stream which of those learners are still members and writes each a `SEAT_ACCESS_REVOKE` ([revocation](03-access-revocation.md)). It removes nobody itself, and it asks about nobody else. A cancelled event's room belongs to the cancellation (`lib/stream/open-room-seats.ts`).
 
 | Limit or guard           | Value                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------- |

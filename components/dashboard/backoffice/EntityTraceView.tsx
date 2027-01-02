@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import {
@@ -19,6 +20,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
+import { useViewCase } from "@/hooks/usePaymentView";
 import {
   traceHref,
   type EntityTrace,
@@ -26,6 +28,7 @@ import {
   type TraceKind,
 } from "@/lib/backoffice/entity-trace-types";
 import type { LookupResult } from "@/lib/backoffice/lookup-query";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -35,13 +38,21 @@ export type TraceMatch = LookupResult & {
   trace: NonNullable<LookupResult["trace"]>;
 };
 
+/** Where a trace link goes, with the support case this page was opened for. */
+type TraceLink = (kind: TraceKind, id: string) => string;
+
 export type EntityTraceViewProps =
   | { mode: "lookup"; invalid: boolean; query?: string }
   | { mode: "missing"; kind: TraceKind; id: string }
   | { mode: "nothing"; query: string }
   | { mode: "matches"; query: string; matches: TraceMatch[] }
-  | { mode: "user"; candidates: TraceCandidates; query?: string }
-  | { mode: "trace"; trace: EntityTrace; query?: string };
+  | {
+      mode: "user";
+      candidates: TraceCandidates;
+      query?: string;
+      openId?: string;
+    }
+  | { mode: "trace"; trace: EntityTrace; query?: string; openId?: string };
 
 /** What the lookup box shows: the text typed, or the id the page is tracing now. */
 export function lookupText(props: EntityTraceViewProps): string {
@@ -135,9 +146,9 @@ const CANDIDATE_BOOKING_COLUMNS: ResponsiveColumn<CandidateBooking>[] = [
 ];
 
 function UserPicker({
-  basePath,
+  linkTo,
   candidates,
-}: Readonly<{ basePath: string; candidates: TraceCandidates }>) {
+}: Readonly<{ linkTo: TraceLink; candidates: TraceCandidates }>) {
   return (
     <>
       <Section
@@ -148,7 +159,7 @@ function UserPicker({
           columns={CANDIDATE_PAYMENT_COLUMNS}
           rows={candidates.payments}
           getRowId={(p) => p.id}
-          getRowHref={(p) => traceHref(basePath, "payment", p.id)}
+          getRowHref={(p) => linkTo("payment", p.id)}
           empty={<TraceEmpty>No payments.</TraceEmpty>}
         />
       </Section>
@@ -160,7 +171,7 @@ function UserPicker({
           columns={CANDIDATE_BOOKING_COLUMNS}
           rows={candidates.appointments}
           getRowId={(a) => a.id}
-          getRowHref={(a) => traceHref(basePath, "appointment", a.id)}
+          getRowHref={(a) => linkTo("appointment", a.id)}
           empty={<TraceEmpty>No bookings.</TraceEmpty>}
         />
       </Section>
@@ -176,22 +187,22 @@ const MATCH_COLUMNS: ResponsiveColumn<TraceMatch>[] = [
 
 /** Several records answer the text: each opens its own trace. */
 function MatchPicker({
-  basePath,
+  linkTo,
   matches,
-}: Readonly<{ basePath: string; matches: TraceMatch[] }>) {
+}: Readonly<{ linkTo: TraceLink; matches: TraceMatch[] }>) {
   return (
     <Section title="Several records match" description="Pick the one to trace.">
       <ResponsiveTable
         columns={MATCH_COLUMNS}
         rows={matches}
         getRowId={(m) => `${m.kind}:${m.id}`}
-        getRowHref={(m) => traceHref(basePath, m.trace.kind, m.trace.id)}
+        getRowHref={(m) => linkTo(m.trace.kind, m.trace.id)}
       />
     </Section>
   );
 }
 
-function traceBody(props: EntityTraceViewProps, basePath: string): ReactNode {
+function traceBody(props: EntityTraceViewProps, linkTo: TraceLink): ReactNode {
   switch (props.mode) {
     case "missing":
       return (
@@ -206,9 +217,9 @@ function traceBody(props: EntityTraceViewProps, basePath: string): ReactNode {
         </TraceEmpty>
       );
     case "matches":
-      return <MatchPicker basePath={basePath} matches={props.matches} />;
+      return <MatchPicker linkTo={linkTo} matches={props.matches} />;
     case "user":
-      return <UserPicker basePath={basePath} candidates={props.candidates} />;
+      return <UserPicker linkTo={linkTo} candidates={props.candidates} />;
     case "trace":
       return <TraceTimeline trace={props.trace} />;
     case "lookup":
@@ -216,12 +227,28 @@ function traceBody(props: EntityTraceViewProps, basePath: string): ReactNode {
   }
 }
 
+/** The opens this browser tab has shown. */
+const shownOpens = new Set<string>();
+
+/** Going back can show a trace from the router's own copy, which no server read logged; then it is read again. */
+function ReadEachOpen({ openId }: Readonly<{ openId: string }>) {
+  const router = useRouter();
+  useEffect(() => {
+    if (shownOpens.has(openId)) router.refresh();
+    shownOpens.add(openId);
+  }, [openId, router]);
+  return null;
+}
+
 /** The read-only entity trace: one payment's or booking's life as a timeline. */
 export function EntityTraceView(props: Readonly<EntityTraceViewProps>) {
   const { basePath } = useBackofficeCapability();
+  const caseId = useViewCase();
+  const openId = "openId" in props ? props.openId : undefined;
   const text = lookupText(props);
   return (
     <>
+      {openId && <ReadEachOpen openId={openId} />}
       <PageHeader title="Trace" />
       <DashboardContent>
         <LookupForm
@@ -231,7 +258,9 @@ export function EntityTraceView(props: Readonly<EntityTraceViewProps>) {
           invalid={props.mode === "lookup" && props.invalid}
           text={text}
         />
-        {traceBody(props, basePath)}
+        {traceBody(props, (kind, id) =>
+          forCase(traceHref(basePath, kind, id), caseId),
+        )}
       </DashboardContent>
     </>
   );

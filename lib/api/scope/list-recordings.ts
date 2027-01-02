@@ -8,6 +8,7 @@
 
 import prisma from "@/lib/prisma";
 import type { Prisma, RecordingStatus } from "@prisma/client";
+import { visibleRecordingWhere } from "@/lib/booking/payer-attendance";
 import { playbackAccess } from "@/lib/stream/recording-slots";
 import {
   NOT_COLLABORATOR_ROW,
@@ -208,7 +209,26 @@ export async function listRecordingsScoped(
 ): Promise<ListRecordingsResult> {
   const page = Math.max(1, params.page ?? 1);
   const perPage = Math.min(100, Math.max(1, params.perPage ?? 20));
-  const where = buildWhere(params);
+  const { scope } = params;
+  const where: Prisma.RecordingWhereInput =
+    scope.kind === "org"
+      ? {
+          AND: [
+            buildWhere(params),
+            // A recording tells that its session was held, so a payer's waits for the verdict.
+            {
+              meeting: {
+                occurrence: await visibleRecordingWhere(
+                  prisma,
+                  scope.orgId,
+                  orgOwnedAppointmentWhere(scope.orgId),
+                  new Date(),
+                ),
+              },
+            },
+          ],
+        }
+      : buildWhere(params);
 
   // `personal` and `orgMember` are the arms whose `where` pins the caller as a
   // participant on the appointment. Only those get the media. `org` sees the

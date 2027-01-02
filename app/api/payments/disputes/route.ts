@@ -32,7 +32,10 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth-server";
 import type { Session } from "@/lib/auth";
 import * as Sentry from "@sentry/nextjs";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  SETTLEMENT_CURRENCY,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 // ============================================================================
 // GET /api/payments/disputes - List Disputes
 // ============================================================================
@@ -129,27 +132,29 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({
-      disputes: disputes.map((d) => ({
-        id: d.id,
-        disputeId: d.disputeId,
-        amount: d.amountPaise,
-        currency: SETTLEMENT_CURRENCY,
-        status: d.status,
-        reason: d.reason,
-        gateway: d.paymentGateway,
-        dueAt: d.dueAt,
-        isChargeRefundable: d.isChargeRefundable,
-        createdAt: d.createdAt,
-        payment: d.payment && {
-          id: d.payment.id,
-          amountPaise: d.payment.amountPaise,
-          user: d.payment.user,
-          appointment: d.payment.appointment,
-        },
-      })),
-      count: disputes.length,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        disputes: disputes.map((d) => ({
+          id: d.id,
+          disputeId: d.disputeId,
+          amount: d.amountPaise,
+          currency: SETTLEMENT_CURRENCY,
+          status: d.status,
+          reason: d.reason,
+          gateway: d.paymentGateway,
+          dueAt: d.dueAt,
+          isChargeRefundable: d.isChargeRefundable,
+          createdAt: d.createdAt,
+          payment: d.payment && {
+            id: d.payment.id,
+            amountPaise: d.payment.amountPaise,
+            user: d.payment.user,
+            appointment: d.payment.appointment,
+          },
+        })),
+        count: disputes.length,
+      }),
+    );
   } catch (error) {
     console.error("Disputes listing error:", error);
     Sentry.captureException(

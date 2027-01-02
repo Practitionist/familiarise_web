@@ -24,9 +24,10 @@ import {
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
 import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
-import { gatewayLabel } from "@/lib/labels/money-labels";
+import { paymentGatewayLabel } from "@/lib/labels/money-labels";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
 import { isDevelopmentMockPayment } from "@/lib/payments/operations/mock";
@@ -83,6 +84,7 @@ function toPaymentListItem(p: PaymentRow): PaymentListItem {
     paymentIntent: p.paymentIntent,
     gatewayPaymentId: p.gatewayPaymentId,
     paymentGateway: p.paymentGateway,
+    paymentMethod: p.paymentMethod,
     paymentStatus: p.paymentStatus,
     isMockPayment: isDevelopmentMockPayment(p),
     createdAt: p.createdAt.toISOString(),
@@ -126,7 +128,7 @@ const PAYMENT_CSV_COLUMNS: CsvColumn<PaymentListItem>[] = [
   { header: "Status", cell: (p) => paymentStatusBadge(p.paymentStatus).label },
   { header: "Refunded", cell: (p) => p.refunded && REFUNDED_CSV[p.refunded] },
   { header: "Disputed", cell: (p) => (p.disputed ? "Yes" : "No") },
-  { header: "Gateway", cell: (p) => gatewayLabel(p.paymentGateway) },
+  { header: "Gateway", cell: paymentGatewayLabel },
   { header: "Mock payment", cell: (p) => (p.isMockPayment ? "Yes" : "No") },
   { header: "Invoice number", cell: (p) => p.consumerInvoice?.invoiceNumber },
   { header: "Order ID", cell: (p) => p.paymentIntent },
@@ -201,6 +203,16 @@ export async function GET(req: NextRequest) {
     ]);
 
     const payments = rows.map(toPaymentListItem);
+    // A search that leaves one person's payments opens that person's history; a list of several people's does not.
+    const buyers = new Set(rows.map((p) => p.user.id));
+    if (query.data.search && buyers.size === 1) {
+      logPaymentView({
+        ...paymentViewOf(req.headers),
+        actorUserId: auth.session.user.id,
+        screen: "search",
+        customerUserIds: [...buyers],
+      });
+    }
 
     return NextResponse.json({
       payments,

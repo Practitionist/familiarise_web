@@ -1,6 +1,7 @@
 // One attendee's add-to-calendar links: a Google template URL and a signed .ics link whose
 // HMAC binds appointment, user and purpose; the route re-checks the paid, unrefunded seat on every read.
 
+import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
@@ -30,7 +31,7 @@ export function calendarSeatWhere(
  * attendee seat whose own payment is not fully refunded (pending or done).
  */
 export async function holdsCalendarSeat(
-  db: Pick<Tx, "appointmentParticipant">,
+  db: Pick<Tx, "appointmentParticipant" | "overageEvent" | "refund">,
   appointmentId: string,
   userId: string,
 ): Promise<boolean> {
@@ -39,6 +40,7 @@ export async function holdsCalendarSeat(
     select: {
       payment: {
         select: {
+          id: true,
           amountPaise: true,
           paymentIntent: true,
           refunds: {
@@ -49,7 +51,8 @@ export async function holdsCalendarSeat(
     },
   });
   if (!seat) return false;
-  return !seat.payment || !isFullyRefundedPurchase([seat.payment]);
+  const payment = await oneAtSessionPrice(db, seat.payment);
+  return !payment || !isFullyRefundedPurchase([payment]);
 }
 
 /**

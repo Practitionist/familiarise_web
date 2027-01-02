@@ -40,7 +40,6 @@ import {
 } from "@/emails/payments/ClawbackNoticeEmail";
 import ReferralBonusEmail, {
   referralBonusSubject,
-  type ReferralBonusEmailKind,
 } from "@/emails/payments/ReferralBonusEmail";
 import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
 import {
@@ -120,6 +119,8 @@ export interface RefundProcessedEmailArgs {
   reason?: string | null;
   /** The refund ended the booking it paid for. */
   bookingOver?: boolean;
+  /** Said instead of what the reason would: where a refund staff paid by bank went. */
+  note?: string;
 }
 
 function refundProcessedSpec(
@@ -143,11 +144,9 @@ function refundProcessedSpec(
         returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
-        note: refundNote(
-          args.reason,
-          Number(args.amountPaise),
-          args.bookingOver,
-        ),
+        note:
+          args.note ??
+          refundNote(args.reason, Number(args.amountPaise), args.bookingOver),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,
@@ -647,8 +646,8 @@ export interface DisputeNoticeEmailArgs {
   amountPaise: Paise;
   currency: string;
   reason?: string | null;
-  outcome?: "WON" | "LOST" | string | null;
-  respondBy?: Date | null;
+  /** How it ended, as the buyer reads it (`disputeOutcomeWords`). */
+  outcome?: string | null;
   dashboardUrl?: string;
 }
 
@@ -661,7 +660,7 @@ function buildDisputeNoticeEmail(args: DisputeNoticeEmailArgs): {
   const subject =
     args.kind === "OPENED"
       ? `Payment dispute opened (${amountText})`
-      : `Payment dispute resolved (${amountText})`;
+      : `Your bank's decision on the dispute of ${amountText}`;
   const resolvedDashboardUrl = absolute(
     args.dashboardUrl ?? goHref("expert", "earnings"),
   );
@@ -683,9 +682,6 @@ function buildDisputeNoticeEmail(args: DisputeNoticeEmailArgs): {
           paymentId: args.paymentId,
           reason: args.reason,
           outcome: args.outcome,
-          respondByText: args.respondBy
-            ? dateText(args.respondBy, r.zone)
-            : null,
           dashboardUrl: resolvedDashboardUrl,
         }),
     },
@@ -716,6 +712,8 @@ export interface OrgBillingEmailArgs {
   receivedPaise?: number;
   /** What credit of earlier invoices paid of this one. */
   creditTaken?: { invoiceNumber: string; amountPaise: number }[];
+  /** Credit notes took off the last of it, so the notice never says that money arrived. */
+  settledByCreditNote?: boolean;
   /** The organisation has no wallet to add money to, so it pays what it owes by bank transfer. */
   paysByTransfer?: boolean;
   /** Where the money of a refund made twice had already gone, after "had already". */
@@ -729,7 +727,11 @@ function orgBillingSubject(
   kind: OrgBillingReceiptKind,
   invLabel: string,
   orgName: string,
+  settledByCreditNote = false,
 ): string {
+  if (settledByCreditNote) {
+    return `Invoice${invLabel} settled by credit note for ${orgName}`;
+  }
   switch (kind) {
     case "INVOICE_ISSUED":
       return `Invoice${invLabel} issued for ${orgName}`;
@@ -763,6 +765,7 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
       : args.kind,
     invLabel,
     args.orgName,
+    args.settledByCreditNote,
   );
   const entityRef = args.invoiceId
     ? `orgInvoice:${args.invoiceId}`
@@ -805,6 +808,12 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
             creditPaise > 0 &&
             (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,
           creditCameBack: creditPaise === 0 && receivedPaise === 0,
+          byCreditNote: args.settledByCreditNote
+            ? {
+                total: money(args.amountPaise, args.currency),
+                received: money(receivedPaise ?? 0, args.currency),
+              }
+            : null,
           paysByTransfer: args.paysByTransfer,
           refundedAfter: args.refundedAfter,
           bankReference: args.bankReference,
@@ -854,6 +863,10 @@ export interface OrgOperationalEmailArgs {
   engagementsUsed?: number;
   cap?: number;
   usedPct?: number;
+  /** What a refused member had used of their limit, and the day the period ends. */
+  used?: string;
+  periodEnd?: string;
+  mentorship?: boolean;
   actionUrl: string;
   entityRef?: string;
 }
@@ -889,6 +902,7 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           orgName: args.orgName,
           programName: args.programName,
           daysUntilRenewal: args.daysUntilRenewal,
+          mentorship: args.mentorship,
         }),
       render: (r: EmailRecipient): ReactElement =>
         OrgDunningEmail({
@@ -910,6 +924,9 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           engagementsUsed: args.engagementsUsed,
           cap: args.cap,
           usedPct: args.usedPct,
+          used: args.used,
+          periodEnd: args.periodEnd,
+          mentorship: args.mentorship,
           actionUrl: absolute(args.actionUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -939,15 +956,27 @@ interface ReferralBonusEmailBase {
   dashboardUrl?: string;
 }
 
-/** A reward is keyed by its referral; a redemption by the payment that used it. */
+/** A reward is keyed by its referral, a redemption by the payment that used it, a removal by its person. */
 export type ReferralBonusEmailArgs = ReferralBonusEmailBase &
   (
     | {
-        kind: Exclude<ReferralBonusEmailKind, "CREDITS_APPLIED">;
+        kind: "BONUS_EARNED" | "WELCOME_BONUS";
         referralId: string;
       }
+    | { kind: "PRACTICE_CREDIT_REMOVED" }
     | { kind: "CREDITS_APPLIED"; paymentId: string }
   );
+
+function referralEmailRef(args: ReferralBonusEmailArgs): string {
+  switch (args.kind) {
+    case "CREDITS_APPLIED":
+      return `payment:${args.paymentId}:referral-credits-applied`;
+    case "PRACTICE_CREDIT_REMOVED":
+      return `user:${args.userId}:practice-credit-removed`;
+    default:
+      return `referral:${args.referralId}:${args.kind.toLowerCase()}`;
+  }
+}
 
 function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
   userIds: string[];
@@ -973,10 +1002,7 @@ function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
       emailType: `REFERRAL_${args.kind}`,
       category: "PAYMENTS",
       from: SENDERS.payments,
-      entityRef:
-        args.kind === "CREDITS_APPLIED"
-          ? `payment:${args.paymentId}:referral-credits-applied`
-          : `referral:${args.referralId}:${args.kind.toLowerCase()}`,
+      entityRef: referralEmailRef(args),
       subject: () => referralBonusSubject({ kind: args.kind, amountText }),
       render: (r: EmailRecipient): ReactElement =>
         ReferralBonusEmail({

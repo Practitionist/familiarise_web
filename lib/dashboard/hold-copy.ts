@@ -22,6 +22,9 @@ export const AWAITING_ORG_LABEL = "Awaiting organisation verification";
 export const AWAITING_ORG_HINT =
   "Earned from sessions an organisation pays for. It moves to Pending once the organisation is verified or pays its first invoice.";
 
+/** What a class pays its expert for, and when that clears; the payout's own day is said where it is known. */
+export const CLASS_PAY_COPY = `each session after it is held and a ${PAYOUT_CONSTANTS.CLASS_SESSION_HOLD_HOURS / 24}-day hold`;
+
 /** Why a new expert's earnings clear later: the extra days last until both the tenure and the share are reached. */
 export function newExpertHoldCopy(): string {
   const {

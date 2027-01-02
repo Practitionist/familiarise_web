@@ -10,6 +10,7 @@ import type { PlanRef } from "@/lib/collaborators/team";
 import {
   withPlanCurrency,
   withSettlementCurrency,
+  withAmountCurrency,
 } from "@/lib/payments/settlement-currency";
 import {
   resolveCollaborationViewer,
@@ -257,7 +258,10 @@ export async function GET(
           },
         }
       : priced;
-    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
+    return NextResponse.json(
+      withAmountCurrency({ data: withPlanCurrency(data) }),
+      { status: 200 },
+    );
   } catch (error) {
     console.error("Error fetching appointment:", error);
     Sentry.captureException(

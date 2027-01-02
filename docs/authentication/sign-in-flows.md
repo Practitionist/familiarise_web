@@ -297,6 +297,7 @@ sequenceDiagram
   A-)M: password changed
 ```
 
+- The `callbackUrl` a visitor came to sign in with goes through the reset: `/auth/forgot-password` asks with it in `redirectTo`, the mail link carries it, and `/auth/reset-password` hands it back to sign-in. Each step keeps only a path on this site (`resetReturnPath()` in `lib/navigation/auth-return.ts`).
 - A completed reset verifies an unverified address, because it proves the inbox, and clears that address's sign-in wait.
 - Because the check runs before the token is consumed, a refused password does not burn the link.
 - An operator's first reset is their invitation: the mail says "set your password" and no "password changed" notice follows.

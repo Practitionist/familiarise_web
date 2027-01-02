@@ -231,6 +231,8 @@ function invoiceWorld(init: {
   const tx = {
     organizationInvoice: {
       findFirst: vi.fn(async () => row()),
+      // No settled invoice here has a credit note on it.
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => row()),
       findUniqueOrThrow: vi.fn(async () => row()),
       updateMany,
@@ -276,6 +278,9 @@ function invoiceWorld(init: {
     creditNote: {
       // No member paid an overage on it.
       findMany: vi.fn(async () => []),
+      aggregate: vi.fn(async () => ({
+        _sum: { totalPaise: BigInt(init.creditedPaise ?? 0) },
+      })),
       groupBy: vi.fn(async () =>
         init.creditedPaise
           ? [

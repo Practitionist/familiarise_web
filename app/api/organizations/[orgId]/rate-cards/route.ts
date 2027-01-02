@@ -11,9 +11,7 @@
  * now()`. This preserves the historical split each earning was settled
  * against — see `OrganizationEarnings.platformBpsApplied`.
  *
- * #1335 — a card scoped to a contract, planType or planId is only selected at
- * settlement when `RATE_CARD_SCOPED_RESOLUTION=on`; off (the default), the org
- * default card settles instead. Creation is unaffected either way.
+ * A card scoped to a contract, planType or planId outranks the org default at settlement.
  *
  * Query params on GET:
  *   scope=current|all           (default current — live cards only)
@@ -33,8 +31,8 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   bumpRateCard,
   DEFAULT_RATE_CARD,
-  isScopedRateCardResolutionEnabled,
 } from "@/lib/api/organizations/rate-card";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
@@ -137,17 +135,17 @@ export async function GET(
     orderBy: [{ effectiveFrom: "desc" }],
   });
 
-  return NextResponse.json({
-    data: rateCards,
-    // What a booking is shared by when no card of the organisation's applies,
-    // and whether a card for one kind of plan is ever chosen.
-    standard: {
-      platformBps: DEFAULT_RATE_CARD.platformBps,
-      orgBps: DEFAULT_RATE_CARD.orgBps,
-      expertBps: DEFAULT_RATE_CARD.expertBps,
-    },
-    scopedInUse: isScopedRateCardResolutionEnabled(),
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: rateCards,
+      // What a booking is shared by when no card of the organisation's applies.
+      standard: {
+        platformBps: DEFAULT_RATE_CARD.platformBps,
+        orgBps: DEFAULT_RATE_CARD.orgBps,
+        expertBps: DEFAULT_RATE_CARD.expertBps,
+      },
+    }),
+  );
 }
 
 export async function POST(
@@ -245,7 +243,9 @@ export async function POST(
       ),
     );
 
-    return NextResponse.json({ rateCard: card }, { status: 201 });
+    return NextResponse.json(withAmountCurrency({ rateCard: card }), {
+      status: 201,
+    });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

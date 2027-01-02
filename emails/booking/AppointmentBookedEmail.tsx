@@ -19,6 +19,8 @@ export interface AppointmentBookedEmailProps {
   startsAtText: string | null;
   /** A mentorship bought before any session, told to its expert. */
   subscribed?: boolean;
+  /** How many of the plan's first sessions fit, and what happens at 48 hours; only when some do not. */
+  shortfallText?: string;
   /** The organisation that paid for the learner's booking. */
   paidBy?: string;
   dashboardUrl: string;
@@ -38,6 +40,7 @@ export default function AppointmentBookedEmail({
   appointmentType,
   startsAtText,
   subscribed,
+  shortfallText,
   paidBy,
   dashboardUrl,
   cancellationWindowText,
@@ -58,6 +61,7 @@ export default function AppointmentBookedEmail({
           {otherPartyName} booked your mentorship <strong>{planTitle}</strong> —
           schedule their sessions.
         </Text>
+        {shortfallText ? <Text style={paragraph}>{shortfallText}</Text> : null}
         <Text style={paragraph}>
           The sessions appear on your dashboard and theirs once you schedule
           them.

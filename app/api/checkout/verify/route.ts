@@ -40,6 +40,7 @@ import {
 import {
   SETTLEMENT_CURRENCY,
   withPlanCurrency,
+  withAmountCurrency,
 } from "@/lib/payments/settlement-currency";
 
 /**
@@ -430,36 +431,38 @@ export async function GET(req: NextRequest) {
       : null;
 
     // Return success response with appointment details
-    return NextResponse.json({
-      paymentId: payment.id,
-      paymentIntent: payment.paymentIntent,
-      appointmentType,
-      status: "SUCCEEDED",
-      ...(derived ?? {}),
-      ...(refundAnswer ?? {}),
-      ...(nextSession
-        ? {
-            title: nextSession.title,
-            startsAt: nextSession.startsAt.toISOString(),
-            calendar: nextSession.calendar,
-          }
-        : {}),
-      message: "Payment verified successfully",
-      appointment: appointment
-        ? {
-            id: appointment.id,
-            type: appointment.appointmentType,
-            slots: appointment.occurrences,
-            consultation: appointment.consultation,
-            mentorship: appointment.mentorship,
-            webinar: appointment.webinar,
-            class: appointment.class,
-          }
-        : null,
-      amountPaise: payment.amountPaise,
-      currency: SETTLEMENT_CURRENCY,
-      createdAt: payment.createdAt,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        paymentId: payment.id,
+        paymentIntent: payment.paymentIntent,
+        appointmentType,
+        status: "SUCCEEDED",
+        ...(derived ?? {}),
+        ...(refundAnswer ?? {}),
+        ...(nextSession
+          ? {
+              title: nextSession.title,
+              startsAt: nextSession.startsAt.toISOString(),
+              calendar: nextSession.calendar,
+            }
+          : {}),
+        message: "Payment verified successfully",
+        appointment: appointment
+          ? {
+              id: appointment.id,
+              type: appointment.appointmentType,
+              slots: appointment.occurrences,
+              consultation: appointment.consultation,
+              mentorship: appointment.mentorship,
+              webinar: appointment.webinar,
+              class: appointment.class,
+            }
+          : null,
+        amountPaise: payment.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
+        createdAt: payment.createdAt,
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

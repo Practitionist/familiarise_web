@@ -28,6 +28,7 @@ import type {
 
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import { readCreditedSettlements } from "@/lib/payments/billing/invoice-balance";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
 import { ORG_CLAWBACK_KEY_FILTER } from "@/lib/payments/payouts/clawback-recovery";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -59,6 +60,8 @@ export interface OrgReceivablePosting {
   invoiceNumber: string | null;
   /** Where that invoice stands, when there is one. */
   invoiceStatus: OrgInvoiceStatus | null;
+  /** Its credit notes settled it and no money came for it. */
+  invoiceSettledByCreditNote: boolean;
   /** A charge whose payment the billing summary counts as "not yet invoiced". */
   awaitingInvoice: boolean;
 }
@@ -200,6 +203,7 @@ export async function getOrgReceivables(
       })
     : [];
   const invoiceById = new Map(invoices.map((i) => [i.id, i]));
+  const credited = await readCreditedSettlements(prisma, invoiceIds);
   const draftsVisible = canSeeDraftInvoices(viewerRole);
 
   return {
@@ -229,6 +233,8 @@ export async function getOrgReceivables(
         invoiceId: hidden ? null : invoiceId,
         invoiceNumber: hidden ? null : (invoice?.invoiceNumber ?? null),
         invoiceStatus: invoice?.status ?? null,
+        invoiceSettledByCreditNote:
+          (invoiceId && credited.get(invoiceId)?.byCreditNote) || false,
         // The billing summary's pending-charges predicate, applied to this row.
         awaitingInvoice:
           entry.direction === "DEBIT" &&

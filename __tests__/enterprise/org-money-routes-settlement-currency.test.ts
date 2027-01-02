@@ -167,6 +167,7 @@ vi.mock("@/lib/payments/payouts/clawback-recovery", () => ({
   clawbackRecoveredPaise: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   readCreditUses: async () => () => ({ taken: [], given: [] }),
   invoiceOutstandingPaise: vi.fn(async () => 0),
   outstandingPaiseByInvoice: vi.fn(async () => new Map()),

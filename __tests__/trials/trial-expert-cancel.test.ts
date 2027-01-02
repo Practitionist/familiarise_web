@@ -270,6 +270,7 @@ describe("the expert cancels a scheduled trial", () => {
     expect((await res.json()).refund).toEqual({
       refundPct: 100,
       amountRefundedPaise: 50_000,
+      currency: "INR",
     });
   });
 

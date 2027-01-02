@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { requireOwnExpertProfile } from "@/lib/api/expert-profile";
 import { apiError } from "@/lib/errors/api-error";
 import { readExpertPayoutSetup } from "@/lib/data/expert-payout-setup";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   try {
@@ -14,7 +15,7 @@ export async function GET() {
     if (error) return error;
     const setup = await readExpertPayoutSetup(profileId);
     // Money-setup truth is never cached (#1675).
-    return NextResponse.json(setup, {
+    return NextResponse.json(withSettlementCurrency(setup), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

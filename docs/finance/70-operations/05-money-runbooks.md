@@ -100,12 +100,11 @@ WHERE status IN ('PENDING', 'FAILED') AND "gatewayPaymentId" IS NOT NULL
 ORDER BY "capturedAt" LIMIT 25;
 ```
 
-**Fix.** `sweep-orphaned-topup-captures` (every 15 minutes) re-runs the idempotent `confirmTopUp` for captures 5 minutes to 30 days old. It credits only a payment Razorpay recorded on the row's order, at the row's amount. Run it by hand to skip the wait.
+**Fix.** `sweep-orphaned-topup-captures` (every 15 minutes) re-runs the idempotent `confirmTopUp` for captures over 5 minutes old, at any age. It credits only a payment Razorpay recorded on the row's order, at the row's amount. Run it by hand to skip the wait.
 
-- **It answers 200**: `recredited` is a count and may be another top-up. Read your row again; it is done when the row is `CONFIRMED` and the wallet balance rose by the amount.
+- **It answers 200**: `recredited` is a count and may be another top-up; `refundedToCard` counts late captures sent back to the card, which are never credited. Read your row again; it is done when the row is `CONFIRMED` and the wallet balance rose by the amount.
 - **A 207** means a top-up is still not credited, or does not match: read `errors`. A late capture whose card refund could not be sent is listed there.
 - **Mismatched order or amount** (named in the sweep's alert): it is never credited. Check the payment in the Razorpay dashboard, refund the captured amount to the card there, and record the refund in the support case. The next sweep reads the payment as refunded, sets `captureRefundedAt` and the row leaves the Backlog.
-- **Older than 30 days** the sweep no longer reads the row, so a refund made later is not seen and it stays listed. Stop and ask.
 
 The abandoned top-up job never deletes a row with `capturedAt` set, so the money is not lost.
 
@@ -153,13 +152,13 @@ ORDER BY "failedAt" DESC LIMIT 5;
 
 A message saying "names a payment the gateway does not know" is this case. **Do not press Issue refund**, it fails the same way. Check `gatewayPaymentId`, and whether test or live keys captured it, in the Razorpay dashboard, and refund in that account. **Stop and ask** if you cannot find the payment.
 
-| What you see                                                                               | Who fixes it, and when to step in                                                                                                      |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `PENDING` refund row                                                                       | `reconcile-refunds` asks Razorpay, and resends a request Razorpay never got within 23 hours. A normal refund takes days                |
-| Owed marker, attempts under 3                                                              | `retry-auto-refunds`: after a failure it waits 1 hour, then 4. Leave it unless the buyer needs the money now                           |
-| Owed marker, attempts 3 (Stuck, "Refunds we owe")                                          | Paged once. Rule out `GATEWAY_NOT_FOUND` above, then send it with **Issue refund**                                                     |
-| Capture refund that gave up (`Auto-refund stuck:`, "Refunds that didn’t go by themselves") | Send it with **Issue refund**                                                                                                          |
-| `SUCCEEDED`, `cascadedAt` empty                                                            | `reconcile-refunds` re-drives the earnings cascade. At 3 `redrive_attempts` it stops: **stop and ask**, the refund itself has gone out |
+| What you see                                                                               | Who fixes it, and when to step in                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PENDING` refund row                                                                       | `reconcile-refunds` asks Razorpay, and resends a request Razorpay never got within 23 hours. After 7 working days it is listed (Stuck, "Refunds Razorpay hasn’t finished"): open a ticket with the numbers shown, and pay nothing by bank meanwhile                                         |
+| Owed marker, attempts under 3                                                              | `retry-auto-refunds`: after a failure it waits 1 hour, then 4. Leave it unless the buyer needs the money now                                                                                                                                                                                |
+| Owed marker, attempts 3 (Stuck, "Refunds we owe")                                          | Paged once. Rule out `GATEWAY_NOT_FOUND` above, then send it with **Issue refund**. Only once Razorpay has refused or failed it **and** the queue offers **I sent it**, whatever the payment's age, [pay it by bank](../30-refunds-disputes/07-refunds-a-person-finishes.md#paying-by-bank) |
+| Capture refund that gave up (`Auto-refund stuck:`, "Refunds that didn’t go by themselves") | Send it with **Issue refund**                                                                                                                                                                                                                                                               |
+| `SUCCEEDED`, `cascadedAt` empty                                                            | `reconcile-refunds` re-drives the earnings cascade. At 3 `redrive_attempts` it stops: **stop and ask**, the refund itself has gone out                                                                                                                                                      |
 
 A third failure comes about 5 hours after the booking ended. A marker still open after 6 hours is also listed daily as a `WARN` event.
 

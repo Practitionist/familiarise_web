@@ -7,6 +7,7 @@ import * as React from "react";
 import {
   EmailReplacedEmail,
   emailReplacedSubject,
+  type EmailReplacedKind,
 } from "@/emails/auth/EmailReplacedEmail";
 import SecurityEventEmail, {
   securityEventSubject,
@@ -115,14 +116,15 @@ export const stageAdminsSecurityNoticeEmail =
  */
 export async function prepareEmailReplacedNotice(
   user: { id: string; email: string; name: string; timezone: string | null },
-  { undone, occurredAt }: { undone: boolean; occurredAt: Date },
+  { kind, occurredAt }: { kind: EmailReplacedKind; occurredAt: Date },
 ): Promise<PreparedRecipientEmails> {
   const rendered = await renderEmail(
     React.createElement(EmailReplacedEmail, {
       recipientName: user.name.trim() || "there",
       occurredAtText: whenText(occurredAt, mailZone(user.timezone)),
       supportEmail: supportEmail(),
-      ...(undone ? {} : { undoUrl: `${getAppUrl()}/auth/email-change/undo` }),
+      kind,
+      undoUrl: `${getAppUrl()}/auth/email-change/undo`,
     }),
   );
   return {
@@ -132,7 +134,7 @@ export async function prepareEmailReplacedNotice(
       {
         from: SENDERS.security,
         to: user.email,
-        subject: emailReplacedSubject(undone),
+        subject: emailReplacedSubject(kind),
         ...rendered,
       },
     ],

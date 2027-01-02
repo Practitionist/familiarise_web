@@ -43,6 +43,7 @@ import {
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import { classSessionCount } from "./class-progress";
 import { planProgressOf } from "./mentorship-progress";
+import { planStandingOf } from "./presentation-input";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -173,7 +174,18 @@ function mapMentorship(
         status,
         occurrences,
         ...bucketFactsOf(
-          { kind: "MENTORSHIP", source: s.bookingSource },
+          {
+            kind: "MENTORSHIP",
+            source: s.bookingSource,
+            plan: planStandingOf(
+              {
+                appointmentType: "MENTORSHIP",
+                mentorship: s,
+                occurrences: target?.occurrences ?? [],
+              },
+              now,
+            ),
+          },
           facts,
           now,
         ),
@@ -219,7 +231,8 @@ function withReleasedSeat(
         id: string;
         participants?: ReadonlyArray<{
           status: string;
-          updatedAt?: Date | string;
+          releasedAt?: Date | string;
+          removedBy?: "HOST" | "OTHER" | null;
         }>;
       }
     | null
@@ -233,7 +246,8 @@ function withReleasedSeat(
       kind: vm.kind,
       status: eventStatus,
       seatStatus: seat?.status,
-      seatReleasedAt: seat?.updatedAt ?? null,
+      seatReleasedAt: seat?.releasedAt ?? null,
+      seatRemovedBy: seat?.removedBy,
       history: vm.history,
       refundOnItsWay: vm.refundOnItsWay,
     },
@@ -248,7 +262,8 @@ function withReleasedSeat(
     // A released seat has no session ahead and one released line, wherever the row is drawn.
     nextAt: null,
     seatStatus: seat?.status,
-    seatReleasedAt: seat?.updatedAt ?? null,
+    seatReleasedAt: seat?.releasedAt ?? null,
+    seatRemovedBy: seat?.removedBy,
     meta: line,
     raw: { ...vm.raw, rawOccurrences: [] },
   };

@@ -6,9 +6,14 @@
  */
 import { vi } from "vitest";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
+vi.mock("next/navigation", async () => {
+  const { detailCalls } = await vi.importActual<
+    typeof import("./detail-page-modules")
+  >("./detail-page-modules");
+  return {
+    useRouter: () => ({ push: vi.fn(), refresh: detailCalls.refresh }),
+  };
+});
 vi.mock("@tanstack/react-query", async () =>
   (
     await vi.importActual<typeof import("./detail-page-modules")>(

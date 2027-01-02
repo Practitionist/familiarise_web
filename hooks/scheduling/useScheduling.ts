@@ -11,6 +11,7 @@ import {
   AllocationResult,
 } from "@/lib/scheduling/allocationAlgorithms";
 import { AllocationService } from "@/lib/scheduling/allocationService";
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import { isRecurringEventType } from "@/utils/scheduling-engine/types";
 import {
   ValidationResult,
@@ -89,7 +90,7 @@ type AllocationFailureAction =
 /** @param result the failed attempt, with the server's `errorCode` when it sent
  * one. The message is deliberately NOT a parameter: it is a sentence, and a
  * sentence must never decide what the UI does. */
-function classifyAllocationFailure(
+export function classifyAllocationFailure(
   result: AllocationResult,
 ): AllocationFailureAction {
   if (result.httpStatus === 429) return "rate-limited";
@@ -181,6 +182,9 @@ export interface UseEventSlotAllocationOptions {
 
   /** Fixed total number of calls for mentorships */
   maxTotalCalls?: number;
+
+  /** The sessions a mentorship was sold; its `maxTotalCalls` covers this week only. */
+  planTotalSessions?: number;
 
   /** Whether slots must be consecutive (required for webinars) */
   requireConsecutive?: boolean;
@@ -338,10 +342,13 @@ export interface UseEventSlotAllocationReturn {
   /** Remove specific slots */
   removeSlots: (slots: CalendarInterval[]) => void;
 
-  /** Allocate using manually selected slots */
-  /** `allowPartial` once the expert confirmed placing fewer sessions than the plan. */
+  /**
+   * Saves the selected slots, or `slots` when given. `allowPartial` once the expert confirmed placing
+   * fewer sessions than the plan.
+   */
   manualAllocate: (allocateOptions?: {
     allowPartial?: boolean;
+    slots?: CalendarInterval[];
   }) => Promise<void>;
 
   /** Auto-allocate using available slots */
@@ -391,6 +398,8 @@ export interface PartialAllocationOffer {
   mode: "auto" | "manual";
   /** The search's own sentence, which says whether a co-host's hours were the limit. */
   reason?: string;
+  /** A class's search: what it found, and the dates it could not fill, with other times for each. */
+  shortPlan?: ShortClassPlan;
 }
 
 // ============================================================================
@@ -721,9 +730,10 @@ export function useEventSlotAllocation(
               taken.map((date) => date.getTime()),
             ),
           );
-          // Closed hours were not taken by anyone: the server's sentence says whose, in this grid's zone.
+          // These two carry the server's own sentence: whose closed hours, or which of the expert's bookings.
           toast(
-            result.errorCode === "COHOST_OUTSIDE_HOURS"
+            result.errorCode === "COHOST_OUTSIDE_HOURS" ||
+              result.errorCode === "SLOT_TAKEN"
               ? allocationFailedWithCode(errorMessage, result.errorCode)
               : timesJustTaken(taken, options.displayZone),
           );
@@ -1112,8 +1122,13 @@ export function useEventSlotAllocation(
    * Allocate using manually selected slots
    */
   const manualAllocate = useCallback(
-    async (allocateOptions?: { allowPartial?: boolean }) => {
-      if (!isValid) {
+    async (allocateOptions?: {
+      allowPartial?: boolean;
+      slots?: CalendarInterval[];
+    }) => {
+      const slotsToSave = allocateOptions?.slots ?? selectedSlots;
+      // The server checked the slots it offered; only hand picks are judged here.
+      if (!allocateOptions?.slots && !isValid) {
         const errorMessage = validationErrors[0] || "Invalid slot selection";
         setAllocationError(errorMessage);
         onError?.(errorMessage);
@@ -1123,6 +1138,8 @@ export function useEventSlotAllocation(
       setIsAllocating(true);
       setAllocationError(null);
       setPartialOffer(null);
+      // The confirmed schedule is the selection from here on, so a failed save leaves it to send again.
+      if (allocateOptions?.slots) setSelectedSlots(allocateOptions.slots);
 
       try {
         const sessionDuration =
@@ -1135,7 +1152,7 @@ export function useEventSlotAllocation(
           computeAttemptFingerprint(
             "manual",
             eventId,
-            selectedSlots,
+            slotsToSave,
             allocateOptions?.allowPartial ? "partial" : undefined,
             // The hook names the intent allowOverride; the fingerprint and the
             // wire call it override — mapped explicitly so the key separates
@@ -1172,7 +1189,7 @@ export function useEventSlotAllocation(
         };
 
         const result = await AllocationAlgorithms.manualAllocate(
-          selectedSlots,
+          slotsToSave,
           allocationOptions,
         );
 
@@ -1187,6 +1204,8 @@ export function useEventSlotAllocation(
               ? partiallyScheduled(
                   result.placedSessions ?? 0,
                   result.requiredSessions ?? 0,
+                  "manual",
+                  options.planTotalSessions,
                 )
               : timingsSaved(result, { zone: options.displayZone }),
           );
@@ -1314,10 +1333,14 @@ export function useEventSlotAllocation(
           setSelectedSlots([]);
           // Says what was placed, or that nothing was and why.
           toast(
-            autoScheduleOutcome(eventType, {
-              ...response,
-              placedSessions: response.placedSessions ?? pickedSlots.length,
-            }),
+            autoScheduleOutcome(
+              eventType,
+              {
+                ...response,
+                placedSessions: response.placedSessions ?? pickedSlots.length,
+              },
+              options.planTotalSessions,
+            ),
           );
           onSuccess?.({
             success: true,
@@ -1342,6 +1365,7 @@ export function useEventSlotAllocation(
               requiredSessions: required,
               mode: "auto",
               reason: response.error,
+              shortPlan: response.shortPlan,
             });
             return;
           }

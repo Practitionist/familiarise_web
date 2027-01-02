@@ -28,6 +28,10 @@ const hosted = vi.hoisted(() =>
   }),
 );
 
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -79,7 +83,10 @@ vi.mock("../../lib/booking/cancellation-scope", () => ({
   readCancelWindowState: async () => "BEFORE",
 }));
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
-  quoteWholeEventRefunds: (...a: unknown[]) => hosted(...a),
+  quoteWholeEventRefunds: async (...a: unknown[]) => ({
+    ...(await hosted(...a)),
+    members: { refundPaise: 0, cancelledPaise: 0 },
+  }),
 }));
 const seatQuote = vi.hoisted(() =>
   vi.fn(async function (..._args: unknown[]) {

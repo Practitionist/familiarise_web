@@ -100,9 +100,11 @@ function Harness({
   lead,
   movingSessions,
   sessionMinutes = 60,
+  showProposals,
 }: Readonly<{
   client: QueryClient;
   sessionMinutes?: number;
+  showProposals?: boolean;
   initial?: DayListPick[];
   timesNeeded?: number;
   onChange?: (next: DayListPick[]) => void;
@@ -132,6 +134,7 @@ function Harness({
         focusAt={focusAt}
         lead={lead}
         movingSessions={movingSessions}
+        showProposals={showProposals}
         value={value}
         onChange={(next) => {
           onChange?.(next);
@@ -505,13 +508,21 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
           atom("2026-11-04T10:00:00Z", { limitReached: true }),
           atom("2026-11-04T10:30:00Z", { limitReached: true }),
         ],
-        { quota: QUOTA },
+        {
+          // Weeks 3 and 4 are full, so week 5 opens when week 4 starts, on 9 Nov.
+          quota: {
+            ...QUOTA,
+            weekNumber: 4,
+            windowStart: "2026-11-09T00:00:00.000Z",
+            windowEnd: "2026-11-16T00:00:00.000Z",
+          },
+        },
       ),
     );
     await mount({ mentorshipId: "sub-1" });
     expect(screen.getByText("Limit reached")).toBeInTheDocument();
     expect(
-      screen.getAllByText(/Week 3 of 26 is set · next opens Mon,? 9 Nov/)
+      screen.getAllByText(/Week 4 of 26 is set · next opens Mon,? 9 Nov/)
         .length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/time is free in these two weeks/)).toBeNull();
@@ -640,4 +651,73 @@ it("keeps a pick on the next page while that page is still loading", async () =>
 
   expect(changes).toEqual([]);
   expect(screen.queryByText(/no longer free/)).toBeNull();
+});
+
+describe("times the expert has proposed", () => {
+  const proposed = (startsAt: string, endsAt: string) => ({
+    startsAt: new Date(startsAt).toISOString(),
+    endsAt: new Date(endsAt).toISOString(),
+    title: "Career chat",
+    with: "Charlotte Reed",
+  });
+
+  beforeEach(() => {
+    fetchMock.mockResolvedValue({
+      ...grid(),
+      json: async () => ({
+        ...(await grid().json()),
+        proposals: [
+          proposed("2026-11-02T09:30:00Z", "2026-11-02T10:30:00Z"),
+          proposed("2026-11-03T06:00:00Z", "2026-11-03T07:00:00Z"),
+        ],
+      }),
+    });
+  });
+
+  it("are named on the expert's list, stay free, and the one outside the open hours is said above", async () => {
+    await mount({ showProposals: true });
+    expect(String(fetchMock.mock.calls[0][0])).toContain("proposals=1");
+    const nine = screen.getByRole("button", { name: /^9:00 am – 10:00 am/ });
+    expect(nine).toHaveTextContent(
+      "Proposed to Charlotte Reed. It isn't held, so you can still pick it.",
+    );
+    expect(nine).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: /^2:00 pm – 3:00 pm/ }),
+    ).not.toHaveTextContent("Proposed");
+    expect(screen.getByTestId("proposed-outside-hours")).toHaveTextContent(
+      "Proposed outside your open hours: Tue, 3 Nov · 6:00 am – 7:00 am to Charlotte Reed. It isn't held.",
+    );
+  });
+
+  it("are named above when a booking outside the open hours covers them", async () => {
+    // The route paints such a booking as a cell of its own, with no published window behind it.
+    const booked = {
+      bookingStatus: "fully-booked",
+      isAllocated: true,
+      availabilityWindowId: "",
+    };
+    fetchMock.mockResolvedValue({
+      ...grid(),
+      json: async () => ({
+        data: {
+          ...(await grid().json()).data,
+          "2026-11-03": [
+            atom("2026-11-03T06:00:00Z", booked),
+            atom("2026-11-03T06:30:00Z", booked),
+          ],
+        },
+        proposals: [proposed("2026-11-03T06:00:00Z", "2026-11-03T07:00:00Z")],
+      }),
+    });
+    await mount({ showProposals: true });
+    expect(screen.getByTestId("proposed-outside-hours")).toHaveTextContent(
+      "Tue, 3 Nov · 6:00 am – 7:00 am to Charlotte Reed",
+    );
+  });
+
+  it("are not asked for on a learner's list", async () => {
+    await mount();
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain("proposals");
+  });
 });

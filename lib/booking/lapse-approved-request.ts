@@ -12,6 +12,7 @@ import {
 } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
+import { knowsRequest, requestGone } from "@/lib/booking/knows-booking";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   UNPAID_CONSULTATION,
@@ -25,6 +26,7 @@ import {
   transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
+import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import {
   expirePendingPaymentsInTx,
   type GatewayCancel,
@@ -169,7 +171,13 @@ export async function lapseApprovedRequest(
   const rel = args.kind === "consultation" ? "consultationId" : "mentorshipId";
   const appointment = await tx.appointment.findFirst({
     where: { [rel]: args.id, deletedAt: null },
-    select: { id: true },
+    select: {
+      id: true,
+      rescheduleRequests: {
+        where: { status: "PENDING_REVIEW" },
+        select: { id: true },
+      },
+    },
   });
   if (!appointment) return { moved: 1, appointmentId: null };
 
@@ -187,6 +195,13 @@ export async function lapseApprovedRequest(
     data: { deletedAt: new Date() },
     allowZero: true,
   });
+  // Nobody is left to answer a move of a booking that is over.
+  if (appointment.rescheduleRequests?.length) {
+    await declineOpenReschedules(tx, appointment.id, {
+      actorUserId: args.actorUserId,
+      reason: args.reason,
+    });
+  }
   // Each still-PENDING order is claimed by CAS and gives back what its checkout
   // consumed. A Razorpay "cancel" only reads the order, so none is called; a late
   // capture on the EXPIRED row is refunded.
@@ -293,21 +308,19 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
     where: { id },
     select: { ...WITHDRAW_SELECT, consultationPlan: WITHDRAW_PLAN_SELECT },
   });
-  if (!row)
-    throw new Refusal({
-      code: "NOT_FOUND",
-      httpStatus: 404,
-      userMessage: "This request no longer exists.",
-    });
+  if (!row) throw requestGone();
   const plan = row.consultationPlan;
   // On an organisation's plan the named expert owns the request only while its active expert.
   const owns = await isNamedExpertOfPlan(prisma, plan, actor.expertProfileId);
-  if (!owns && !actor.privileged)
+  if (!owns && !actor.privileged) {
+    if (!(await knowsRequest(prisma, actor.userId, "consultation", id)))
+      throw requestGone();
     throw new Refusal({
       code: "FORBIDDEN",
       httpStatus: 403,
       userMessage: "Only the expert who approved this request can withdraw it.",
     });
+  }
   return { row, plan };
 }
 

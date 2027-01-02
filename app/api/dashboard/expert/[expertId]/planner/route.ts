@@ -1,4 +1,7 @@
-import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
@@ -500,10 +503,12 @@ export async function GET(
       participantCounts,
     };
 
-    return NextResponse.json({
-      data: plannerData,
-      success: true,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: plannerData,
+        success: true,
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

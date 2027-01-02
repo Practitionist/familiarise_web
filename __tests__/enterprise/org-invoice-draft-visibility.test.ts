@@ -125,6 +125,7 @@ vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: vi.fn(),
 }));
 vi.mock("../../lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   readCreditUses: async () => () => ({ taken: [], given: [] }),
   outstandingPaiseByInvoice: vi.fn(async () => new Map()),
   invoiceOutstandingPaise: vi.fn(async () => 0),

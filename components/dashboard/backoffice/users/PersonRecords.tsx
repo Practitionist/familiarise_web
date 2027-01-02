@@ -22,7 +22,9 @@ import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { PanelLink } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import { bookingHref } from "@/lib/backoffice/booking-href";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import {
   moderationActionBody,
   unbanBody,
@@ -32,7 +34,7 @@ import {
   caseStatus,
   moderationReportStatus,
 } from "@/lib/labels/backoffice-labels";
-import { gatewayLabel } from "@/lib/labels/money-labels";
+import { paymentGatewayLabel } from "@/lib/labels/money-labels";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -148,14 +150,17 @@ export function BookingsPanel({ userId, person }: Readonly<PanelProps>) {
 
 export function PaymentsPanel({ userId, person }: Readonly<PanelProps>) {
   const { basePath, can } = useBackofficeCapability();
-  const payments = useUser360Section(userId, "payments");
+  const view = usePaymentView();
+  const payments = useUser360Section(userId, "payments", { view });
   const canOpen = can("payments.read");
   const rows = payments.data?.rows ?? [];
   return (
     <ListPanel
       title="Payments"
       action={seeAll(
-        canOpen ? paymentsListHref(basePath, person) : null,
+        canOpen
+          ? forCase(paymentsListHref(basePath, person), view.caseId)
+          : null,
         "All payments",
       )}
       loading={payments.isPending}
@@ -167,12 +172,15 @@ export function PaymentsPanel({ userId, person }: Readonly<PanelProps>) {
       {rows.map((p) => (
         <ListRow
           key={p.id}
-          href={canOpen ? `${basePath}/payments/${p.id}` : undefined}
+          href={
+            canOpen
+              ? forCase(`${basePath}/payments/${p.id}`, view.caseId)
+              : undefined
+          }
           title={formatCurrencyAmount(p.amountPaise, SETTLEMENT_CURRENCY)}
           detail={
             <>
-              <OperatorTime value={p.createdAt} /> ·{" "}
-              {gatewayLabel(p.paymentGateway)}
+              <OperatorTime value={p.createdAt} /> · {paymentGatewayLabel(p)}
             </>
           }
           meta={<StatusBadge {...paymentStatusBadge(p.paymentStatus)} />}

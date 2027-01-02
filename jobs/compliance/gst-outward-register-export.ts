@@ -21,7 +21,6 @@
  * a GSTR-1 line needs.
  */
 
-import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import * as Sentry from "@sentry/nextjs";
 import {
@@ -40,6 +39,20 @@ import {
   CONSUMER_INVOICEABLE_PAYMENT_WHERE,
   mintConsumerInvoice,
 } from "@/lib/payments/billing/consumer-invoice";
+import {
+  assertSalesCanBeJudged,
+  dated,
+  saleKindAt,
+  taxablePaymentWhere,
+} from "@/lib/payments/go-live";
+import {
+  hasTestNumber,
+  isTestOrgInvoice,
+} from "@/lib/payments/billing/test-documents";
+import {
+  SUPPLY_DATE_SELECT,
+  supplyDate,
+} from "@/lib/payments/billing/supply-date";
 import { uploadPrivateFinanceObject } from "@/lib/storage/private-finance-object";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
@@ -64,15 +77,45 @@ function resolvePeriod(period?: string): {
   return { periodStart, periodEnd: nextMonthStart(periodStart) };
 }
 
-/** The period's SUCCEEDED consumer payments that have no tax invoice. */
-const withoutInvoiceWhere = (periodStart: Date, periodEnd: Date) =>
-  ({
-    ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
-    paymentStatus: "SUCCEEDED",
-    deletedAt: null,
-    createdAt: { gte: periodStart, lt: periodEnd },
-    consumerInvoice: null,
-  }) satisfies Prisma.PaymentWhereInput;
+/**
+ * The period's SUCCEEDED, real consumer payments that have no tax invoice, oldest first, by {@link supplyDate}. Only an
+ * order that crosses a period edge or the go-live moment before its capture was recorded needs the gateway's own time.
+ */
+async function withoutInvoiceIn(
+  periodStart: Date,
+  periodEnd: Date,
+): Promise<string[]> {
+  const payments = await prisma.payment.findMany({
+    where: {
+      ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+      consumerInvoice: null,
+      createdAt: { lt: periodEnd },
+      AND: [dated({ gte: periodStart }), taxablePaymentWhere()],
+    },
+    select: { id: true, ...SUPPLY_DATE_SELECT },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const inPeriod: string[] = [];
+  for (const payment of payments) {
+    const recordedAt = payment.capturedAt ?? payment.createdAt;
+    const suppliedAt =
+      payment.createdAt >= periodStart &&
+      recordedAt < periodEnd &&
+      saleKindAt(payment.createdAt) === "REAL"
+        ? recordedAt
+        : await supplyDate(prisma, payment);
+    if (
+      suppliedAt >= periodStart &&
+      suppliedAt < periodEnd &&
+      saleKindAt(suppliedAt) === "REAL"
+    ) {
+      inPeriod.push(payment.id);
+    }
+  }
+  return inPeriod;
+}
 
 /**
  * Mint the consumer invoice for up to `limit` SUCCEEDED, non-deleted payments
@@ -86,20 +129,15 @@ async function ensureConsumerInvoicesForPeriod(
   limit: number,
   signal: AbortSignal,
 ): Promise<{ minted: number; skipped: number }> {
-  const candidates = await prisma.payment.findMany({
-    where: withoutInvoiceWhere(periodStart, periodEnd),
-    select: { id: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: limit,
-  });
+  const candidates = await withoutInvoiceIn(periodStart, periodEnd);
 
   let minted = 0;
   let skipped = 0;
-  for (const candidate of candidates) {
+  for (const paymentId of candidates.slice(0, limit)) {
     if (signal.aborted) break;
     try {
       const result = await prisma.$transaction((tx) =>
-        mintConsumerInvoice(tx, { paymentId: candidate.id }),
+        mintConsumerInvoice(tx, { paymentId }),
       );
       if (result.consumerInvoiceId) minted += 1;
       else skipped += 1;
@@ -122,105 +160,148 @@ type ReportedIds = {
 async function collectRows(
   periodStart: Date,
   periodEnd: Date,
-): Promise<{ rows: OutwardRegisterRow[]; ids: ReportedIds }> {
-  const [consumerInvoices, orgInvoices, consumerCreditNotes, orgCreditNotes] =
-    await Promise.all([
-      prisma.consumerInvoice.findMany({
-        where: { issuedAt: { gte: periodStart, lt: periodEnd } },
-        select: {
-          id: true,
-          invoiceNumber: true,
-          issuedAt: true,
-          suppliedAt: true,
-          placeOfSupply: true,
-          taxableValuePaise: true,
-          cgstPaise: true,
-          sgstPaise: true,
-          igstPaise: true,
-          totalPaise: true,
-          sacCode: true,
-          paymentId: true,
-          needsBuyerAddress: true,
-        },
-        orderBy: { issuedAt: "asc" },
-      }),
-      prisma.organizationInvoice.findMany({
-        where: {
-          issuedAt: { gte: periodStart, lt: periodEnd },
-          status: { notIn: [...UNISSUED_ORG_INVOICE_STATUSES] },
-        },
-        select: {
-          id: true,
-          invoiceNumber: true,
-          issuedAt: true,
-          placeOfSupply: true,
-          buyerGstin: true,
-          subtotalPaise: true,
-          cgstPaise: true,
-          sgstPaise: true,
-          igstPaise: true,
-          totalPaise: true,
-          hsnCode: true,
-          paymentId: true,
-        },
-        orderBy: { issuedAt: "asc" },
-      }),
-      prisma.consumerCreditNote.findMany({
-        where: {
-          issuedAt: { gte: periodStart, lt: periodEnd },
-          isCommercial: false,
-        },
-        select: {
-          id: true,
-          creditNoteNumber: true,
-          issuedAt: true,
-          taxableValuePaise: true,
-          cgstPaise: true,
-          sgstPaise: true,
-          igstPaise: true,
-          totalPaise: true,
-          consumerInvoice: {
-            select: {
-              invoiceNumber: true,
-              suppliedAt: true,
-              placeOfSupply: true,
-              sacCode: true,
-              paymentId: true,
-              needsBuyerAddress: true,
-            },
+): Promise<{
+  rows: OutwardRegisterRow[];
+  ids: ReportedIds;
+  /** Numbers of a real series that test sales took; left out of the file and named for the accountant. */
+  practiceDocuments: string[];
+}> {
+  const [issued, orgIssued, consumerNotes, orgNotes] = await Promise.all([
+    prisma.consumerInvoice.findMany({
+      where: { issuedAt: { gte: periodStart, lt: periodEnd } },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        issuedAt: true,
+        suppliedAt: true,
+        placeOfSupply: true,
+        taxableValuePaise: true,
+        cgstPaise: true,
+        sgstPaise: true,
+        igstPaise: true,
+        totalPaise: true,
+        sacCode: true,
+        paymentId: true,
+        needsBuyerAddress: true,
+      },
+      orderBy: { issuedAt: "asc" },
+    }),
+    prisma.organizationInvoice.findMany({
+      where: {
+        issuedAt: { gte: periodStart, lt: periodEnd },
+        status: { notIn: [...UNISSUED_ORG_INVOICE_STATUSES] },
+      },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        issuedAt: true,
+        placeOfSupply: true,
+        buyerGstin: true,
+        subtotalPaise: true,
+        cgstPaise: true,
+        sgstPaise: true,
+        igstPaise: true,
+        totalPaise: true,
+        hsnCode: true,
+        paymentId: true,
+      },
+      orderBy: { issuedAt: "asc" },
+    }),
+    prisma.consumerCreditNote.findMany({
+      where: {
+        issuedAt: { gte: periodStart, lt: periodEnd },
+        isCommercial: false,
+      },
+      select: {
+        id: true,
+        creditNoteNumber: true,
+        issuedAt: true,
+        taxableValuePaise: true,
+        cgstPaise: true,
+        sgstPaise: true,
+        igstPaise: true,
+        totalPaise: true,
+        consumerInvoice: {
+          select: {
+            invoiceNumber: true,
+            suppliedAt: true,
+            placeOfSupply: true,
+            sacCode: true,
+            paymentId: true,
+            needsBuyerAddress: true,
           },
         },
-        orderBy: { issuedAt: "asc" },
-      }),
-      prisma.creditNote.findMany({
-        where: {
-          status: "ISSUED",
-          issuedAt: { gte: periodStart, lt: periodEnd },
-          isCommercial: false,
-        },
-        select: {
-          id: true,
-          creditNoteNumber: true,
-          issuedAt: true,
-          subtotalPaise: true,
-          cgstPaise: true,
-          sgstPaise: true,
-          igstPaise: true,
-          totalPaise: true,
-          invoice: {
-            select: {
-              invoiceNumber: true,
-              issuedAt: true,
-              placeOfSupply: true,
-              buyerGstin: true,
-              hsnCode: true,
-              paymentId: true,
-            },
+      },
+      orderBy: { issuedAt: "asc" },
+    }),
+    prisma.creditNote.findMany({
+      where: {
+        status: "ISSUED",
+        issuedAt: { gte: periodStart, lt: periodEnd },
+        isCommercial: false,
+      },
+      select: {
+        id: true,
+        creditNoteNumber: true,
+        issuedAt: true,
+        subtotalPaise: true,
+        cgstPaise: true,
+        sgstPaise: true,
+        igstPaise: true,
+        totalPaise: true,
+        invoice: {
+          select: {
+            invoiceNumber: true,
+            issuedAt: true,
+            placeOfSupply: true,
+            buyerGstin: true,
+            hsnCode: true,
+            paymentId: true,
           },
         },
-        orderBy: { issuedAt: "asc" },
-      }),
-    ]);
+      },
+      orderBy: { issuedAt: "asc" },
+    }),
+  ]);
+
+  const testNumbers: string[] = [];
+  const real = <T>(
+    docs: T[],
+    numberOf: (doc: T) => string,
+    isTest: (doc: T) => boolean,
+  ) =>
+    docs.filter((doc) => {
+      if (!isTest(doc)) return true;
+      if (!hasTestNumber(numberOf(doc))) testNumbers.push(numberOf(doc));
+      return false;
+    });
+  const consumerInvoices = real(
+    issued,
+    (inv) => inv.invoiceNumber,
+    (inv) => saleKindAt(inv.suppliedAt) !== "REAL",
+  );
+  const orgInvoices = real(
+    orgIssued,
+    (inv) => inv.invoiceNumber,
+    isTestOrgInvoice,
+  );
+  const consumerCreditNotes = real(
+    consumerNotes,
+    (note) => note.creditNoteNumber,
+    (note) => saleKindAt(note.consumerInvoice.suppliedAt) !== "REAL",
+  );
+  const orgCreditNotes = real(
+    orgNotes,
+    (note) => note.creditNoteNumber,
+    (note) =>
+      hasTestNumber(note.creditNoteNumber) ||
+      isTestOrgInvoice(
+        note.invoice ?? {
+          invoiceNumber: note.creditNoteNumber,
+          issuedAt: note.issuedAt,
+        },
+      ),
+  );
 
   const rows: OutwardRegisterRow[] = [];
 
@@ -319,6 +400,7 @@ async function collectRows(
       consumerCreditNotes: idsOf(consumerCreditNotes),
       orgCreditNotes: idsOf(orgCreditNotes),
     },
+    practiceDocuments: testNumbers,
   };
 }
 
@@ -331,6 +413,8 @@ export interface GstOutwardRegisterExportResult {
   /** Payments of the period still without an invoice; once minted, each is on its issue month's register. */
   withoutInvoice: number;
   documentCount: number;
+  /** Numbers of a real series that test sales took before the switch: not in the file, for the accountant to settle. */
+  practiceDocuments: string[];
   warnings: number;
   skipped?: ConfigSkip;
 }
@@ -359,10 +443,12 @@ export async function runGstOutwardRegisterExport(opts: {
       skippedByHealer: 0,
       withoutInvoice: 0,
       documentCount: 0,
+      practiceDocuments: [],
       warnings: 0,
       skipped,
     };
   }
+  assertSalesCanBeJudged();
   // Fail-CLOSED, unlike the read-only compliance drafts. The healer inside
   // allocates numbers from a gapless statutory series, and two concurrent
   // runs would both probe a payment as un-invoiced, both take a number, and
@@ -392,11 +478,20 @@ export async function runGstOutwardRegisterExport(opts: {
         });
       }
 
-      const withoutInvoice = await prisma.payment.count({
-        where: withoutInvoiceWhere(periodStart, periodEnd),
-      });
+      const { length: withoutInvoice } = await withoutInvoiceIn(
+        periodStart,
+        periodEnd,
+      );
 
-      const { rows, ids } = await collectRows(periodStart, periodEnd);
+      const { rows, ids, practiceDocuments } = await collectRows(
+        periodStart,
+        periodEnd,
+      );
+      if (practiceDocuments.length > 0) {
+        console.warn(
+          `[gst-register] WARN ${practiceDocuments.length} document(s) of test sales took a real number and are not in this file; give them to the accountant: ${practiceDocuments.join(", ")}`,
+        );
+      }
       const register = buildOutwardRegister(rows, periodStart, periodEnd);
 
       // Commercial notes reverse no tax, so they are not GSTR-1 documents.
@@ -478,6 +573,7 @@ export async function runGstOutwardRegisterExport(opts: {
           withoutInvoice,
           ...register.totals,
           commercialNotesExcluded: commercialNotes,
+          practiceDocuments: practiceDocuments.length,
           warnings: register.warnings.length,
         }),
       );
@@ -490,6 +586,7 @@ export async function runGstOutwardRegisterExport(opts: {
         skippedByHealer: healed.skipped,
         withoutInvoice,
         documentCount: register.totals.documentCount,
+        practiceDocuments,
         warnings: register.warnings.length,
       };
     },

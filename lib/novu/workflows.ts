@@ -4,6 +4,7 @@
  */
 
 import type { RefundReturnedTo } from "@/lib/payments/funding-rail";
+import type { PlanShortfall } from "@/schemas/plan-feasibility";
 
 // ============================================================================
 // Workflow ID Constants
@@ -66,6 +67,7 @@ export const NOVU_WORKFLOWS = {
   // Mentorships
   MENTORSHIP_STARTED: "mentorship-started",
   MENTORSHIP_RENEWED: "mentorship-renewed",
+  MENTORSHIP_ENDING: "mentorship-ending",
   MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 
   // Expert-specific
@@ -216,9 +218,12 @@ export type EventSeatsSoldPayload = NotificationScope & {
   dashboardUrl: string;
 };
 
-export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
+export type AppointmentBookedPayload = AppointmentPayload &
+  BookedFields & { shortfallText?: string };
 
-export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
+/** `shortfall` is written in the expert's zone, for a `subscribed` plan whose first sessions do not all fit. */
+export type AppointmentBookedInput = AppointmentPayloadInput &
+  BookedFields & { shortfall?: PlanShortfall | null };
 
 export type AppointmentPartiallyScheduledPayload = AppointmentPayload & {
   placedSessions: number;
@@ -301,6 +306,8 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
   reason?: string;
   cancelledBy: "expert" | "learner" | "system";
+  /** An organisation cancelled: the notice names it in place of the platform. */
+  organizationName?: string;
   seatRemoved?: boolean;
   removalNote?: string;
   declined?: boolean;
@@ -323,6 +330,8 @@ export type RescheduleOutcomeFields =
     }
   | {
       outcome: "RELEASED";
+      /** A new time was only asked for: the session stays on at its own until one is set. */
+      keepsTime?: true;
       oldDateTime?: string;
       newDateTime?: never;
       leaveBy?: never;
@@ -364,6 +373,10 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   /** "old → new" per moved session, at most ten, then "and N more". */
   movesText?: string;
   movedCount?: number;
+  /** RELEASED with no one to set a new time (a trial): how the booking ends. */
+  endsText?: string;
+  /** RELEASED: asked for only; the session keeps its time until a new one is set. */
+  keepsTime?: true;
 };
 
 export type PaymentSuccessPayload = NotificationScope & {
@@ -558,6 +571,19 @@ export type MentorshipPayload = Partial<NotificationScope> & {
   nextBatch?: number;
 };
 
+/** A week before a mentorship ends; `dashboardUrl` is the renewal when it can be renewed, else the booking. */
+export type MentorshipEndingPayload = NotificationScope & {
+  planTitle: string;
+  expertName: string;
+  /** The last day, as the reader's words name it. */
+  endsOn: string;
+  /** When the plan ends; the bell is dropped if it could not be sent by then. */
+  endsAtIso: string;
+  unplacedSessions: number;
+  renewable: boolean;
+  dashboardUrl: string;
+};
+
 export type BookingRequestPayload = NotificationScope & {
   /** The consultation or mentorship a personal request bell opens in the expert's inbox. */
   requestId?: string;
@@ -688,7 +714,8 @@ export type DisputePayload = {
   amountPaise: number;
   currency: string;
   reason?: string;
-  status?: string;
+  /** How it ended, as the buyer reads it; only once it is decided. */
+  outcome?: string;
   expertName?: string;
   learnerName?: string;
   dashboardUrl: string;
@@ -863,12 +890,16 @@ export type OrgInvoicePaidPayload = OrgNotificationScope & {
   currency: string;
   paidAt: string;
   paidAtIso?: string;
+  /** Its credit notes took off the last of it; `received` is the money that had come for it. */
+  byCreditNote?: boolean;
+  receivedPaise?: number;
+  received?: string;
   dashboardUrl: string;
 };
 
 export type OrgInvoicePaidInput = Omit<
   OrgInvoicePaidPayload,
-  "total" | "paidAtIso"
+  "total" | "paidAtIso" | "received"
 >;
 
 export type OrgInvoiceOverduePayload = OrgNotificationScope & {
@@ -985,6 +1016,11 @@ export type OrgProgramExhaustedPayload = OrgNotificationScope & {
   orgName: string;
   programName: string;
   assigneeName: string;
+  /** What the refused member had used of their limit, and the day the period ends. */
+  used: string;
+  periodEnd: string;
+  /** Their expert set a session of a mentorship they already have, and it was refused. */
+  mentorship?: boolean;
   dashboardUrl: string;
 };
 

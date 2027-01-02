@@ -1,8 +1,9 @@
 /**
- * The one status a booking or seat shows to every viewer: one of ten words
+ * The one status a booking or seat shows to every viewer: one of these words
  * (Requested, Awaiting payment, Confirmed or Registered, Being moved, Waiting
  * on a decision, Completed, Missed, Cancelled, Refunded, Partly refunded) with
- * one plain reason line. A host's own webinar or class keeps its event words, except Waiting on
+ * one plain reason line. An organisation that only pays for a one-to-one reads
+ * Waiting for confirmation, then Attended or Missed. A host's own webinar or class keeps its event words, except Waiting on
  * a decision and Missed. Prisma-free: lists, the detail page
  * and the back office all call it. It names what the rows say; legality lives
  * in `lib/booking/transitions.ts`.
@@ -10,10 +11,12 @@
 
 import type { BookingHistoryEntity } from "@prisma/client";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import type { PayerAttendance } from "@/lib/booking/payer-attendance";
 import { REQUESTED_AGAIN_REASON } from "@/lib/booking/request-again-rules";
 
 /** Where the booking is in its life; several stages share one word. */
@@ -31,7 +34,7 @@ export const BOOKING_STAGES = [
 ] as const;
 export type BookingStage = (typeof BOOKING_STAGES)[number];
 
-/** The ten words; "Registered" is how a seat says Confirmed. */
+/** Every word; "Registered" is how a seat says Confirmed, and two are only a paying organisation's. */
 export const BOOKING_WORDS = [
   "Requested",
   "Awaiting payment",
@@ -40,6 +43,8 @@ export const BOOKING_WORDS = [
   "Being moved",
   "Waiting on a decision",
   "Completed",
+  "Waiting for confirmation",
+  "Attended",
   "Missed",
   "Cancelled",
   "Refunded",
@@ -60,11 +65,15 @@ export type HistoryEdgeInput = {
 
 /** An open reschedule: who proposed it, the first proposed and the original start. */
 export interface OpenRescheduleInput {
-  by: "EXPERT" | "REQUESTER";
+  by: "EXPERT" | "REQUESTER" | "OPERATOR";
   /** The viewer proposed it; undefined when the read cannot say (then the side decides). */
   mine?: boolean;
+  /** The viewer's side answers it, by accepting, declining or setting the time. */
+  toAnswer?: boolean;
   proposedStartsAt: Date | string | null;
   originalStartsAt: Date | string | null;
+  /** An earlier build gave the time up when the move was asked for, so it may be taken meanwhile. */
+  releasedFirst?: boolean;
   expiresAt: Date | string | null;
 }
 
@@ -79,6 +88,8 @@ export interface BookingStatusFacts {
   seatStatus?: string | null;
   /** When that seat was given back, for its reason line. */
   seatReleasedAt?: Date | string | null;
+  /** Set when that seat was ended by removing its learner: by the host's side, or by our team or nobody we can name. */
+  seatRemovedBy?: "HOST" | "OTHER" | null;
   /** The row is a whole webinar or class (a back-office list), not a seat. */
   eventView?: boolean;
   /** A charge on the booking succeeded. */
@@ -109,6 +120,8 @@ export interface BookingStatusFacts {
   };
   /** Sessions parked for ops (`AWAITING_HUMAN`); the booking settles only once they decide. */
   parkedSessions?: number;
+  /** Set only for an organisation that pays and does not host: what it may read of the attendance. */
+  attendance?: PayerAttendance;
   /** From `missedSessionOf`: a one-session booking whose session was voided. */
   missed?: { outcome: string | null };
   /** A plan's end has passed; until then held sessions never complete the plan. */
@@ -147,6 +160,8 @@ const WORD_TONE: Record<BookingWord, Tone> = {
   "Being moved": "info",
   "Waiting on a decision": "caution",
   Completed: "success",
+  "Waiting for confirmation": "neutral",
+  Attended: "success",
   Missed: "warning",
   Cancelled: "neutral",
   Refunded: "neutral",
@@ -223,6 +238,19 @@ function missedLine(outcome: string | null, viewer: StatusViewer): string {
     ? "The session ended early, so it does not count."
     : "The session does not count.";
 }
+
+/** What a paying organisation reads once the session's time has passed. */
+const PAYER_WORD: Record<
+  NonNullable<PayerAttendance>,
+  { label: BookingWord; line: string }
+> = {
+  WAITING: {
+    label: "Waiting for confirmation",
+    line: "You can see whether it took place once nobody can report a mistake any more: 48 hours after we record it, or when a report is settled.",
+  },
+  ATTENDED: { label: "Attended", line: "" },
+  ABSENT: { label: "Missed", line: "Your member did not join." },
+};
 
 /** Is this a host looking at their own webinar or class? */
 function isHostEvent(f: BookingStatusFacts, viewer: StatusViewer): boolean {
@@ -472,8 +500,10 @@ function reasonOf(
         return f.weekHeld ? `Week done. ${wait}` : wait;
       }
       if (isExpert) {
-        return by
-          ? `Paid. Set times for the first sessions by ${dayTime(by)}.`
+        if (by)
+          return `Paid. Set times for the first sessions by ${dayTime(by)}.`;
+        return f.planWait === "CYCLE_1"
+          ? "Paid. Set times for the first sessions within 48 hours of the payment."
           : "Set times for the sessions.";
       }
       if (f.planWait === "CYCLE_1" && by && by.getTime() <= now.getTime()) {
@@ -494,28 +524,31 @@ function reasonOf(
         r.mine ??
         ((r.by === "EXPERT" && isExpert) ||
           (r.by === "REQUESTER" && isLearner));
-      const who = cap(mine ? "you" : r.by === "EXPERT" ? expert : payer);
+      const opener =
+        r.by === "OPERATOR" ? SUPPORT_NAME : r.by === "EXPERT" ? expert : payer;
+      const who = cap(mine ? "you" : opener);
       const proposed = asDate(r.proposedStartsAt);
       const original = asDate(r.originalStartsAt);
       const asked = proposed
         ? `${who} proposed ${dayTime(proposed)}`
         : `${who} asked for a new time`;
-      const line = original
-        ? `${asked}; originally ${dayTime(original)}.`
-        : `${asked}.`;
+      const until = proposed ? "that is accepted" : "one is set";
+      const place = r.releasedFirst
+        ? `originally ${original && dayTime(original)}`
+        : `it stays on ${original && dayTime(original)} until ${until}`;
+      const line = original ? `${asked}; ${place}.` : `${asked}.`;
       const by = asDate(r.expiresAt);
       if (!by) return line;
       const answerer = r.by === "EXPERT" ? payer : expert;
-      const answersHere = !mine && (isExpert || isLearner);
+      const answersHere =
+        !mine && (isExpert || (isLearner && r.by !== "OPERATOR"));
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
         : `${cap(answerer)} has until ${dayTime(by)} to answer.`;
-      // A move opened inside 24 hours lapses before the join window and the original stands.
-      const otherwise =
-        original && isShortNotice(original.getTime(), now.getTime())
-          ? "If nobody answers by then, the original time stands."
-          : "If nobody answers by then, the original time stands where it is still free.";
-      return `${line} ${ask} ${otherwise}`;
+      const kept =
+        !r.releasedFirst ||
+        (original && isShortNotice(original.getTime(), now.getTime()));
+      return `${line} ${ask} If nobody answers by then, the original time stands${kept ? "" : " where it is still free"}.`;
     }
     case "CONFIRMED":
       if (f.paid && f.sessions?.allTentative) {
@@ -572,9 +605,13 @@ function endedReason(
         ? "You withdrew this request."
         : `${cap(payer)} withdrew this request.`;
     case "SEAT_RELEASED": {
-      // The seat row does not record whether the learner left or was removed.
       const at = asDate(f.seatReleasedAt);
-      return `Your place on this event was released${at ? ` on ${day(at)}` : ""}.`;
+      const when = at ? ` on ${day(at)}` : "";
+      if (f.seatRemovedBy === "HOST")
+        return `The host removed you from this event${when}.`;
+      return f.seatRemovedBy === "OTHER"
+        ? `You were removed from this event${when}.`
+        : `Your place on this event was released${when}.`;
     }
     case "APPROVAL_WITHDRAWN":
       return isExpert
@@ -615,6 +652,10 @@ export function bookingStatus(
   const zone = zoneOf(options.zone);
   const { stage, cause } = stageOf(f, now);
   const status = upper(f.status);
+  if (f.attendance && (stage === "COMPLETED" || stage === "CONFIRMED")) {
+    const { label, line } = PAYER_WORD[f.attendance];
+    return { stage, label, tone: WORD_TONE[label], line };
+  }
   // A voided session reads Missed to every viewer, whatever status is stored.
   if (f.missed && (stage === "COMPLETED" || stage === "CONFIRMED")) {
     return {

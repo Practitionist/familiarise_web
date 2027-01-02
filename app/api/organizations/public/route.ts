@@ -15,6 +15,7 @@ import { getOrganisationsPage } from "@/lib/data/explore-organisations";
 import { ORGANISATIONS_PER_PAGE } from "@/lib/explore/organisation-types";
 import { orgFiltersFromSearchParams } from "@/lib/explore/organisation-filters";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const LIST_CACHE_HEADERS = publicCacheHeaders({
   sMaxAge: 60,
@@ -39,7 +40,9 @@ export async function GET(req: NextRequest) {
       limitSchema.parse(searchParams.get("limit") ?? ORGANISATIONS_PER_PAGE),
     );
 
-    return NextResponse.json(result, { headers: LIST_CACHE_HEADERS });
+    return NextResponse.json(withAmountCurrency(result), {
+      headers: LIST_CACHE_HEADERS,
+    });
   } catch (error) {
     return apiError({
       tag: "[Organizations.Public.GET]",

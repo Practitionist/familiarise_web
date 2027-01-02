@@ -86,7 +86,7 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 2. In the second page, B2 books the same time with Mock Pay.
 3. B1 clicks Mock Pay.
 
-**Expect:** B1 gets 409 `SLOT_TAKEN` and "That time was just taken — pick another." and is returned to a refetched list without 09:00. No `Payment` for B1 (or one marked failed/expired; record). R-05 zero rows.
+**Expect:** B1 gets 409 `SLOT_TAKEN` and "That time was just taken — pick another." and is returned to a refetched list without 09:00, on the refused day (not the first free one), with the taken list open. No `Payment` for B1 (or one marked failed/expired; record). R-05 zero rows.
 
 **Probe further:** truly parallel submits are 09's. Does B1's chosen plan and date survive the bounce, or does B1 start over?
 
@@ -162,12 +162,15 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 2. On checkout press Pay without ticking the box. Then tick it and pay.
 3. Call `POST /api/checkout` with the same body and no `acceptSeatClash`.
 4. Repeat 1 and 2 for a trial with another expert, and for a time at which B1 has a 1:1.
+5. Ask an expert who approves each request for 11:00. Press "Request this time", then "Ask anyway". As that expert approve it, then pay.
+6. As that expert try to place another request of B1's over the webinar instead.
 
 **Expect:**
 
 - UI: "You have a seat in a class or webinar during this time", a link to it and the box "Book this session as well. I know the two overlap." Pay without the tick shows "Confirm the overlap first" and opens no payment.
 - After paying: the consultation is confirmed, the webinar seat stays, and no refund starts.
 - Step 3: 409 `SEAT_CLASH_UNCONFIRMED`, no rows. Step 4: the trial asks the same way; over a 1:1 the time is not offered and the server refuses even with `acceptSeatClash: true`.
+- Step 5: "You already have a webinar at 11:00 am. Ask anyway?" first, then "Request sent"; approved and paid with no refund. Step 6: refused, the learner is busy.
 
 ## CO-09 — The learner can't allocate their own booking
 

@@ -367,7 +367,10 @@ describe("the member pays after all", () => {
       notes: [[invoiceId, BASE]],
       receivablePaise: CARVED,
     });
-    await voidToRebill(seat, invoiceId!);
+    // Its note settled it, so there is nothing to void and nothing to bill again.
+    await expect(voidToRebill(seat, invoiceId!)).rejects.toMatchObject({
+      code: "INVOICE_PAID_USE_REFUND",
+    });
     expect((await bill(seat)).invoiceId).toBeNull();
   });
 

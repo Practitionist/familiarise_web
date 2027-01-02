@@ -61,8 +61,9 @@ const WEEK_OF_PERIOD_END = new Date(2026, 2, 16, 12, 0, 0, 0);
 /** The week AFTER the period closes: the one that used to blank entirely. */
 const WEEK_AFTER_PERIOD = new Date(2026, 2, 23, 12, 0, 0, 0);
 
+let seen: ReturnType<typeof useCalendarData> | null = null;
 function Probe({ options }: { options: UseCalendarDataOptions }) {
-  useCalendarData(options);
+  seen = useCalendarData(options);
   return null;
 }
 
@@ -174,4 +175,41 @@ describe("calendar availability window — the period never narrows the view", (
       new Date(endOfWeek(WEEK_OF_PERIOD_END).getTime() + 1),
     );
   });
+});
+
+it("keeps a co-host's closed time beyond the host's hours apart from the host's cells", async () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 2, 16, hour));
+  fetchAvailabilitySlots.mockResolvedValue({
+    weekly: [
+      {
+        slotId: "s",
+        availabilityWindowId: "w",
+        startsAt: at(9).toISOString(),
+        endsAt: new Date(at(9).getTime() + 30 * 60_000).toISOString(),
+        bookingStatus: "available",
+        type: "WEEKLY",
+      },
+    ],
+    custom: [],
+    // The route answers one unbroken run, not half-hours.
+    coHostClosed: [
+      { startsAt: at(12).toISOString(), endsAt: at(13).toISOString() },
+    ],
+  });
+  await renderHookWith({
+    ...allocateOptions(WEEK_OF_PERIOD_END),
+    eventType: "class",
+    eventId: "class-1",
+    showCoHostClosed: true,
+  });
+
+  expect(fetchAvailabilitySlots.mock.calls.at(-1)?.[8]).toMatchObject({
+    classId: "class-1",
+    coHostClosed: true,
+  });
+  expect([...(seen?.serverCells.keys() ?? [])]).toEqual([at(9).getTime()]);
+  expect([...(seen?.coHostClosedStarts ?? [])]).toEqual([
+    at(12).getTime(),
+    at(12).getTime() + 30 * 60_000,
+  ]);
 });

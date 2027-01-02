@@ -21,5 +21,5 @@ export const POST = withOpsAction(
       };
     },
   },
-  { stepUp: true, strictBody: true },
+  { stepUp: true, reasonWithoutEmail: true, strictBody: true },
 );

@@ -28,9 +28,12 @@ import {
   isLearnerCalendarBusy,
   isModeledOutcome,
 } from "@/lib/booking/allocation/classify";
+import { SponsorLimitError } from "@/lib/booking/booking-rule-error";
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
+import { ownClashSentence } from "@/lib/booking/allocation/own-clash";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
@@ -96,10 +99,18 @@ export async function allocate(
           : {}),
       },
     });
+    if (error instanceof SponsorLimitError) {
+      await tellSponsor(request, error);
+    }
+    const ownClash = await ownClashSentence(error, {
+      userId: request.actorUserId,
+      zone: request.viewer,
+    });
     return {
       success: false,
-      error: allocationFailureCopy(error, errorCode, httpStatus),
-      errorCode,
+      error: ownClash ?? allocationFailureCopy(error, errorCode, httpStatus),
+      // The code tells the grid to show this sentence, not its own list of times.
+      errorCode: ownClash ? "SLOT_TAKEN" : errorCode,
       httpStatus,
       // #1206 — a shortage refusal carries the count the client needs to
       // offer "allocate N now, the rest when availability opens".
@@ -107,6 +118,7 @@ export async function allocate(
         ? {
             placeableSessions: error.placeableSessions,
             requiredSessions: error.requiredSessions,
+            shortPlan: error.shortPlan,
           }
         : {}),
       ...(error instanceof SlotsTakenError ||
@@ -179,6 +191,20 @@ export async function allocate(
     }
   }
   return result;
+}
+
+/** The sponsor hears that its used-up limit stopped a save someone asked for. It never changes the answer. */
+async function tellSponsor(
+  request: Pick<AllocationRequest, "checkOnly" | "automatic">,
+  { limitUsedUp, programAssignmentId }: SponsorLimitError,
+): Promise<void> {
+  if (!limitUsedUp || request.checkOnly || request.automatic) return;
+  await scheduleAfter(async () => {
+    // Loaded on demand, so the email stack stays out of the allocator's graph.
+    const { tellSponsorLimitRefused } =
+      await import("@/lib/payments/checkout/limit-refused-notice");
+    await tellSponsorLimitRefused(programAssignmentId, "MENTORSHIP_SESSION");
+  }, "scheduling.allocate.limit-refused");
 }
 
 /**
@@ -290,12 +316,7 @@ async function underAppointmentLock<T>(
     : underWrapper();
 }
 
-/**
- * What the event had before this run, read on the server so the recorded
- * scheduling choice never trusts a client flag: whether a confirmed session
- * ever existed (a returned, cancelled or tombstoned one still counts, so the
- * plan's first choice is durable), and released sessions awaiting a new time.
- */
+/** Sessions this run may replace, on the move before it: read on the server so the recorded choice trusts no client flag. */
 function releasedBefore(request: AllocationRequest): Promise<number> {
   const relation = `${request.eventType}Id`;
   return prisma.appointmentOccurrence.count({
@@ -305,8 +326,20 @@ function releasedBefore(request: AllocationRequest): Promise<number> {
         deletedAt: null,
       } as Prisma.AppointmentWhereInput,
       deletedAt: null,
-      isTentative: true,
-      completionStatus: "RESCHEDULED",
+      OR: [
+        { isTentative: true, completionStatus: "RESCHEDULED" },
+        {
+          completionStatus: "SCHEDULED",
+          appointment: {
+            rescheduleRequests: {
+              some: {
+                status: { in: RESCHEDULE_OPEN_STATUSES },
+                expiresAt: { gt: new Date() },
+              },
+            },
+          },
+        },
+      ],
     },
   });
 }

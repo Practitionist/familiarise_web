@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { bookingStatus } from "@/lib/appointments/booking-status";
+import { moveSide } from "@/lib/appointments/move-side";
 import {
   deriveBookingPresentation,
   type BookingPresentationInput,
@@ -131,6 +132,33 @@ describe("a cancelled booking's reason line", () => {
     ).toBe("Cancelled by Daniel Brown on 12 Nov.");
   });
 });
+
+it.each([
+  ["EXPERT", "Answer by"],
+  ["LEARNER", "Lauren Anderson has until"],
+] as const)(
+  "a move support opened names support, and asks only the expert (%s)",
+  (viewer, ask) => {
+    const { line } = bookingStatus(
+      {
+        kind: "CONSULTATION",
+        status: "PENDING",
+        reschedule: {
+          by: moveSide("OPERATOR"),
+          proposedStartsAt: null,
+          originalStartsAt: new Date("2026-11-24T10:00:00Z"),
+          expiresAt: new Date("2026-11-21T10:00:00Z"),
+        },
+        names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
+      },
+      viewer,
+      { now: NOW, zone: "UTC" },
+    );
+    expect(line).toMatch(/^Familiarise support asked for a new time/);
+    expect(line).toContain("the original time stands");
+    expect(line).toContain(ask);
+  },
+);
 
 describe("a refunded booking's reason line", () => {
   const refunded = (

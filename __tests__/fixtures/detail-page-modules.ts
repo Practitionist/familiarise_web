@@ -14,6 +14,9 @@ export const detailWorld: { stored: Row; detail: unknown; viewerId: string } = {
   viewerId: "u-e",
 };
 
+/** What the page asked of its router and its query cache. */
+export const detailCalls = { refresh: vi.fn(), invalidateQueries: vi.fn() };
+
 /** `lib/prisma`: the detail query's one read, projected through its select. */
 export async function detailPrismaModule(): Promise<object> {
   const { projectRow } = (await vi.importActual<
@@ -41,7 +44,9 @@ export function detailQueryModule(): object {
   });
   return {
     useQuery: answered,
-    useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+    useQueryClient: () => ({
+      invalidateQueries: detailCalls.invalidateQueries,
+    }),
     useMutation: () => ({ mutate: vi.fn(), isPending: false }),
   };
 }

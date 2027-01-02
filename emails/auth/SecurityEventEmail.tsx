@@ -27,6 +27,7 @@ export type SecurityEvent =
   | { kind: "payout-account-changed"; freezeUrl: string }
   | { kind: "sso-identity-unlinked" }
   | { kind: "email-changed" }
+  | { kind: "email-moved-by-support" }
   | {
       kind: "email-change-undone";
       /** What became of a request to erase the account that was opened since the change. */
@@ -72,6 +73,8 @@ export function securityEventSubject(event: SecurityEvent): string {
       return "Your company sign-in was removed from your Familiarise account";
     case "email-changed":
       return "This is now the email of your Familiarise account";
+    case "email-moved-by-support":
+      return "Your Familiarise account moved to this address";
     case "email-change-undone":
       return "The change of your Familiarise email was undone";
   }
@@ -154,6 +157,11 @@ function eventLines(
     case "email-changed":
       return [
         `Your account's email was changed to this address on ${when}, and every device was signed out. Sign in with this address from now on.`,
+      ];
+    case "email-moved-by-support":
+      return [
+        `Our support team moved your account to this address on ${when}, as you asked on the call. Every device was signed out, and the password and connected sign-ins were removed.`,
+        'Choose a new password with "Forgot password?" on the sign-in page.',
       ];
     case "email-change-undone":
       return [

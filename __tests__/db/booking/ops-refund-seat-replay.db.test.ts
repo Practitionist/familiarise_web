@@ -83,6 +83,7 @@ vi.mock("../../../lib/stream/revocation-intents", async () => {
   };
 });
 
+import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 
 beforeAll(async () => {
@@ -167,6 +168,15 @@ it("resending a ₹100 partial refund's key with no amount replays it and keeps 
   ]);
   expect(mockCreateRefund).toHaveBeenCalledTimes(1);
   expect(mockRevokeSeat).not.toHaveBeenCalled();
+  // Each press is logged; the one that moved no money says so.
+  const logged = await prisma.opsActionLog.findMany({
+    where: { targetId: payment.id, action: "refund.issue" },
+    orderBy: { createdAt: "asc" },
+    select: { after: true },
+  });
+  expect(
+    logged.map((row) => (row.after as { replayed?: boolean }).replayed),
+  ).toEqual([undefined, true]);
   expect(
     await prisma.appointmentParticipant.findFirstOrThrow({
       where: { appointmentId: webinar.appointmentId, userId: buyer.userId },
@@ -362,6 +372,47 @@ it("a full refund whose gateway call timed out ends the seat when the webhook se
   expect(await revocationIntents(reservation.id)).toBe(1);
 });
 
+/** Who the seat's REFUNDED history row names. */
+const endedBy = async (appointmentId: string) =>
+  (
+    await prisma.bookingStatusHistory.findFirstOrThrow({
+      where: { appointmentId, entity: "SEAT", toStatus: "REFUNDED" },
+      select: { actorUserId: true },
+    })
+  ).actorUserId;
+
+it.each([
+  ["the operator who asked for it", false],
+  ["no one once that operator's account is gone, and still settles", true],
+])("a seat the refund webhook ends names %s", async (_case, accountGone) => {
+  const { webinar, buyer, payment } = await paidSeat();
+  const gatewayId = `rfnd_dbtier_${randomUUID()}`;
+  gatewayPending(gatewayId);
+  await issue({ paymentId: payment.id, idempotencyKey: randomUUID() });
+  const pending = await rowOf(payment.id, 50_000);
+  expect(pending.metadata).toMatchObject({ initiatedByUserId: opsAdmin.id });
+  if (accountGone) {
+    const gone = (await seedUser("ADMIN")).userId;
+    await prisma.$executeRaw`UPDATE "Refund" SET metadata = jsonb_set(metadata::jsonb, '{initiatedByUserId}', to_jsonb(${gone}::text)) WHERE id = ${pending.id}::uuid`;
+    await prisma.user.delete({ where: { id: gone } });
+  }
+
+  await handleRefundCreated(
+    gatewayId,
+    payment.paymentIntent,
+    50_000,
+    "INR",
+    "processed",
+  );
+
+  expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
+    status: "REFUNDED",
+  });
+  expect(await endedBy(webinar.appointmentId)).toBe(
+    accountGone ? null : opsAdmin.id,
+  );
+});
+
 it("a settle whose revocation intent fails rolls the SUCCEEDED flip back, and the next settle decides", async () => {
   const { webinar, buyer, payment } = await paidSeat();
   const gatewayId = `rfnd_dbtier_${randomUUID()}`;
@@ -426,6 +477,7 @@ it("a webhook row that settled before the live bind inherits the reservation's i
     paymentId: payment.id,
     amountPaise: 25_000,
     reason: "cancellation",
+    initiatedByUserId: buyer.userId,
     dedupeKey: `cancel:${randomUUID()}`,
   });
 
@@ -444,6 +496,7 @@ it("a webhook row that settled before the live bind inherits the reservation's i
     status: "REFUNDED",
   });
   expect(await revocationIntents(rows[0]?.id ?? "")).toBe(1);
+  expect(await endedBy(webinar.appointmentId)).toBe(buyer.userId);
 });
 
 /** A webinar seat paid at `pricePaise`, with a ₹10,000 refund of it still PENDING at the gateway. */
@@ -523,3 +576,48 @@ it("with two ADMIN rows, the full ₹30,000 left on a ₹40,000 seat with ₹10,
     expect.objectContaining({ amount: 3_000_000 }),
   );
 });
+
+it.each([
+  ["the issue dialog", issue],
+  [
+    "the refunds page",
+    (body: Record<string, unknown>) =>
+      adminRefund(
+        new NextRequest("https://x.test/api/admin/refunds", {
+          method: "POST",
+          headers: { "Idempotency-Key": String(body.idempotencyKey) },
+          body: JSON.stringify({
+            paymentId: body.paymentId,
+            amountPaise: body.amountPaise,
+            reason: "goodwill for a late start",
+            confirm: "REFUND",
+          }),
+        }),
+        { params: Promise.resolve({}) },
+      ),
+  ],
+])(
+  "marks a press from %s whose key another press used a moment earlier: it moved no money",
+  async (_door, press) => {
+    const { payment } = await paidSeat();
+    const write = refundDoor.refundBookingPayment.getMockImplementation()!;
+    // The other press's refund lands after this one looked for it and before its own write.
+    refundDoor.refundBookingPayment.mockImplementationOnce(async (input) => {
+      await write(input);
+      return write(input);
+    });
+
+    const res = await press({
+      paymentId: payment.id,
+      idempotencyKey: randomUUID(),
+      amountPaise: 10_000,
+    });
+    expect(res.status).toBe(200);
+    expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+    const logged = await prisma.opsActionLog.findFirstOrThrow({
+      where: { targetId: payment.id, action: "refund.issue" },
+      select: { after: true },
+    });
+    expect(logged.after).toMatchObject({ replayed: true });
+  },
+);

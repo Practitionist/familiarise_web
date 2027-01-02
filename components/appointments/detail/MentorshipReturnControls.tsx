@@ -32,6 +32,12 @@ import type { SessionRowAction } from "./SessionSchedule";
  * reason under it; the confirm states the rule before anything moves, and
  * the footnote names the rule and how many returns are left.
  */
+/** What the plan's later end did to the learner's renewal of it. */
+const RENEWAL_AFTER_RETURN = {
+  moved: " Your renewal starts after that.",
+  extended: " The sessions set in your renewal stay, and it ends later too.",
+};
+
 export function useMentorshipReturnActions({
   appointmentId,
   sessions,
@@ -60,12 +66,14 @@ export function useMentorshipReturnActions({
       postPlanSession(
         planSessionRequest(appointmentId, occurrenceId, "return", {}),
       ),
-    onSuccess: (data) => {
+    onSuccess: ({ planEndsAt, renewal }) => {
+      const told = "Your expert has been told, so a new time can be booked.";
+      const after = renewal ? RENEWAL_AFTER_RETURN[renewal.kind] : "";
       toast({
         title: "Session returned to your plan",
-        description: data.planEndsAt
-          ? `Your plan now runs until ${formatForViewer(lastInstantBefore(new Date(data.planEndsAt)), viewer, "EEE d MMM")}. Your expert has been told, so a new time can be booked.`
-          : "Your expert has been told, so a new time can be booked.",
+        description: planEndsAt
+          ? `Your plan now runs until ${formatForViewer(lastInstantBefore(new Date(planEndsAt)), viewer, "EEE d MMM")}.${after} ${told}`
+          : told,
       });
       onChanged();
     },

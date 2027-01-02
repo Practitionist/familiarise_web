@@ -6,6 +6,7 @@ import { fetchWithReauth } from "@/lib/auth/reauth-client";
 const doorAnswerSchema = z.object({
   error: z.string().optional(),
   href: z.string().optional(),
+  waitsUntil: z.string().optional(),
 });
 
 /** Posts one audited action, asking for a fresh sign-in when the door needs one; a refusal throws with the route's own copy. */

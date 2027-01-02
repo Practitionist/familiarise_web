@@ -15,6 +15,8 @@ export interface NotifyMeButtonProps {
   signedIn: boolean;
   /** What the learner waits for: a seat (the default), or a class's dates. */
   until?: "seat" | "dates";
+  /** The event costs nothing, so a freed seat goes to the first to register, not to pay. */
+  isFree?: boolean;
   /** A small inline button for a batch card instead of a full-width one. */
   compact?: boolean;
 }
@@ -31,8 +33,7 @@ function signInLabel(
 
 /**
  * "Notify me" on a sold-out webinar or class, or on a class whose dates are
- * not set. Notify-only: nothing is held, so the copy says the first to pay gets
- * the seat.
+ * not set. Notify-only: nothing is held, so the copy says who gets the seat.
  */
 export function NotifyMeButton({
   kind,
@@ -40,6 +41,7 @@ export function NotifyMeButton({
   waiting,
   signedIn,
   until = "seat",
+  isFree = false,
   compact = false,
 }: Readonly<NotifyMeButtonProps>) {
   const router = useRouter();
@@ -63,8 +65,7 @@ export function NotifyMeButton({
           until === "dates"
             ? "We'll tell you when the dates are set"
             : "We'll tell you the moment a seat opens",
-        description:
-          "Nothing is held for you. We tell everyone waiting at once, at any hour, and the first to pay gets the seat.",
+        description: `Nothing is held for you. We tell everyone waiting at once, at any hour, and the first to ${isFree ? "register" : "pay"} gets the seat.`,
       }}
       leaveTitle="You left the waitlist"
       request={async (leaving) => {

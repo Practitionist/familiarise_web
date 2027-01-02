@@ -194,12 +194,39 @@ describe("the next invoice takes the credit", () => {
     await payByCard(org, third);
     await credit(third, 100_000);
     await credit(second, 300_000);
+    // The second invoice's first credit is spent; what it has now is newer than the third's.
     const fourth = await issue(org, SMALL);
     expect((await usesOf(fourth)).taken).toMatchObject([
-      { invoiceId: second, amountPaise: 300_000 },
       { invoiceId: third, amountPaise: 100_000 },
+      { invoiceId: second, amountPaise: 300_000 },
     ]);
     expect((await standing(fourth)).toPay).toBe(100_000);
+  });
+
+  it("takes an invoice's old credit, then another's, before the newer credit of the first", async () => {
+    const second = await issue(org, BIG);
+    await payByCard(org, second);
+    const other = await issue(org, BIG);
+    await payByCard(org, other);
+    await credit(second, 100_000);
+    await credit(other, 500_000);
+    await credit(second, 500_000);
+
+    const next = await issue(org, SMALL);
+    expect((await usesOf(next)).taken).toMatchObject([
+      { invoiceId: second, amountPaise: 100_000 },
+      { invoiceId: other, amountPaise: 400_000 },
+    ]);
+    const after = await issue(org, BIG);
+    const rest = [
+      { invoiceId: other, amountPaise: 100_000 },
+      { invoiceId: second, amountPaise: 500_000 },
+    ];
+    expect((await usesOf(after)).taken).toMatchObject(rest);
+    expect(await left(org)).toBe(0);
+    // What a voided invoice gives back is used in the same order again.
+    await voidIt(org, after);
+    expect((await usesOf(await issue(org, BIG))).taken).toMatchObject(rest);
   });
 
   it("nobody is reminded of an invoice credit paid, and a late one names only what is left", async () => {

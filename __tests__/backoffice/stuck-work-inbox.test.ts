@@ -118,6 +118,7 @@ const mockFull = vi.hoisted(
       expertPayout: mockEmpty(),
       organizationPayout: mockEmpty(),
       organizationInvoice: mockEmpty(),
+      refund: mockEmpty(),
       dispute: {
         findMany: mockRows(mockDisputes, "dueAt"),
         count: vi.fn(async () => 2),
@@ -194,8 +195,8 @@ describe("the reader", () => {
     expect(emails?.rows.map((e) => e.id)).toEqual(
       mockEmails.slice(0, 25).map((e) => e.id),
     );
-    // Thirteen tables read once each, and one count for the queue that overflows its page.
-    expect(statements()).toBe(14);
+    // Fourteen tables read once each, and one count for the queue that overflows its page.
+    expect(statements()).toBe(15);
     // Two queues under one page are their own totals.
     expect(queues.find((q) => q.key === "disputesDue")?.items?.total).toBe(2);
   });
@@ -294,9 +295,41 @@ describe("the reader", () => {
     );
   });
 
+  it("says a payout waiting for a person is waiting for one, not only that it is processing", async () => {
+    const payout = (id: string, needsReconciliationAt: Date | null) => ({
+      id,
+      status: "PROCESSING",
+      updatedAt: new Date(mockNow.getTime() - 30 * HOUR),
+      retryCount: 3,
+      failureReason: null,
+      needsReconciliationAt,
+    });
+    mockDb = {
+      ...mockFull(),
+      expertPayout: {
+        findMany: mockRows(
+          [payout("xp-parked", mockNow), payout("xp-sending", null)],
+          "updatedAt",
+        ),
+        count: vi.fn(async () => 2),
+      },
+    } as unknown as typeof mockDb;
+
+    const queues = await readNeedsAttention(mockNow);
+
+    const rows = queues.find((q) => q.key === "payoutsStuck")?.items?.rows;
+    expect(rows?.map((r) => [r.id, r.state])).toEqual([
+      [
+        "xp-parked",
+        "Expert payout, no clear answer from RazorpayX, waiting for a person",
+      ],
+      ["xp-sending", "Expert payout, processing"],
+    ]);
+  });
+
   it("says what to do for every queue in one phrase, with no internal vocabulary", async () => {
     const queues = await readNeedsAttention(mockNow);
-    expect(queues).toHaveLength(12);
+    expect(queues).toHaveLength(13);
     for (const queue of queues) {
       expect(queue.todo.length).toBeGreaterThan(0);
       expect(queue.todo.length).toBeLessThan(90);

@@ -32,12 +32,12 @@ flowchart LR
 
 The helpers are in `lib/enterprise/system-events.ts`.
 
-| Helper                                         | Use it for                                                                                   |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `recordSystemEvent`                            | A finding. Severity is `INFO` unless you set it                                              |
-| `recordSystemError`                            | A caught error: severity `ERROR`, the message and stack in `context`, and Sentry             |
-| `recordSystemEventSafe`, `…ErrorSafe`          | A call you do not await                                                                      |
-| `recordSystemEventsTx`, `insertSystemEventsTx` | Several rows in your transaction. The second leaves the vendor copy to you, after the commit |
+| Helper                                         | Use it for                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `recordSystemEvent`                            | A finding. Severity is `INFO` unless you set it                                                  |
+| `recordSystemError`                            | A caught error: severity `ERROR`, the message and stack in `context`, and Sentry                 |
+| `recordSystemEventSafe`, `…ErrorSafe`          | A call you do not await                                                                          |
+| `recordSystemEventsTx`, `insertSystemEventsTx` | Several rows in your transaction. The second sends no vendor copy: you send it, after the commit |
 
 - **Outside a transaction a failed insert is swallowed**, so losing this table cannot stop a worker. `strict: true` makes it throw, for a row that is the only record of who opened something.
 - **Inside a transaction pass `db: tx`.** A failed insert then throws, because the transaction is already aborted. A global-client write would wait for a second connection, which a pool of one never gives.
@@ -72,6 +72,7 @@ This table is not only a log. Booking, payment and class code reads rows back: a
 Each recorded event is also sent to Better Stack Telemetry when `ENABLE_BETTERSTACK_TELEMETRY` is `true` and `BETTERSTACK_SOURCE_TOKEN` and `BETTERSTACK_INGEST_URL` are set ([required secrets](07-required-secrets.md)). Without them the row is still written and nothing is sent.
 
 - **Only fixed fields leave:** level, message (scrubbed, at most 500 characters), category, organisation, correlation, job run and entity ids. The `context` stays in Postgres.
+- **An event written with `db: tx` is sent after that transaction commits,** and so is its Sentry report. A rolled-back or retried attempt sends nothing, so a payout reversal that runs twice after a serialization conflict shows once. `lib/prisma.ts` gives each `$transaction` a queue (`lib/db/after-commit.ts`), so a call site does nothing more than pass `tx`. If the answer to the commit is lost, nothing is sent, and the row, if it is there, stays the record.
 - **It is not awaited** and gives up after 2 seconds, so a vendor outage never slows a webhook.
 - **Who is paged by which level is set in Better Stack,** not in code. The code only maps the severity to a level.
 

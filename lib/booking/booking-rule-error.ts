@@ -6,6 +6,7 @@ import type {
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
 import { Refusal } from "@/lib/errors/refusal";
+import type { NoFreeTime, PlanRoom } from "@/schemas/plan-feasibility";
 
 /**
  * #1775 / #1780 — the booking-money refusals this train adds. Each is a state
@@ -40,6 +41,10 @@ export type BookingRuleCode =
   | "PLAN_ARCHIVED"
   | "SCHEDULE_CONFLICT"
   | "SEAT_CLASH_UNCONFIRMED"
+  | "ROOM_UNCONFIRMED"
+  | "PLAN_START_MOVED"
+  | "EXPERT_NO_FREE_TIME"
+  | "PLAN_TERMS_CHANGED"
   | "WINDOW_DURATION_MISMATCH"
   | "SEAT_REBUY_UNSUPPORTED"
   | "NOT_ACCEPTING_BOOKINGS"
@@ -107,6 +112,54 @@ export class BookingRuleError extends Error {
   ) {
     super(message);
     this.name = "BookingRuleError";
+  }
+}
+
+/** A plan sale refused until the buyer accepts how many sessions have no open time; it carries the count. */
+export class RoomUnconfirmedError extends BookingRuleError {
+  constructor(
+    readonly room: PlanRoom,
+    message: string,
+  ) {
+    super("ROOM_UNCONFIRMED", message);
+  }
+}
+
+/** A plan sale refused because the expert has no free time on any start in reach. */
+export class NoFreeTimeError extends BookingRuleError {
+  constructor(
+    readonly mentorshipPlanId: string,
+    readonly reach: NoFreeTime,
+    message: string,
+  ) {
+    super("EXPERT_NO_FREE_TIME", message);
+  }
+}
+
+/** A plan sale refused because its first week has no free time; it carries the start the plan gets instead. */
+export class PlanStartMovedError extends BookingRuleError {
+  constructor(
+    readonly nextStartsAt: string,
+    /** The expert's zone, whose calendar day the start is. */
+    readonly zone: string,
+    message: string,
+    /** The start is later because the plan it renews ends later, not because the expert is full. */
+    readonly afterRenewedPlan = false,
+  ) {
+    super("PLAN_START_MOVED", message);
+  }
+}
+
+/** A sponsor's programme has no room for a mentorship session its expert set. Names the place, for the sponsor's notice. */
+export class SponsorLimitError extends BookingRuleError {
+  constructor(
+    message: string,
+    readonly programAssignmentId: string,
+    /** False when only the price of one session is over the programme's cap. */
+    readonly limitUsedUp: boolean,
+  ) {
+    super("PROGRAM_CAP_EXHAUSTED", message, 402);
+    this.name = "SponsorLimitError";
   }
 }
 

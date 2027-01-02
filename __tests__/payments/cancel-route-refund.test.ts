@@ -28,6 +28,9 @@ const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
 const mockRecordSystemError = vi.hoisted(() => vi.fn());
 const mockGetSession = vi.hoisted(() => vi.fn());
 const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
+const mockPayerNameRead = vi.hoisted(() =>
+  vi.fn(async () => ({ name: "Acme Learning" })),
+);
 
 /** The committed request a retried click reads back. */
 const mockConsultationFindUnique = vi.hoisted(() => vi.fn());
@@ -114,6 +117,10 @@ const txStub = await vi.hoisted(async () => {
   };
 });
 
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -161,9 +168,16 @@ vi.mock("../../lib/prisma", () => ({
     consultation: {
       findUnique: (...a: unknown[]) => mockConsultationFindUnique(...a),
     },
+    // No ended session waits for its verdict.
+    appointmentOccurrence: { findMany: vi.fn(async () => []) },
+    supportCase: { findMany: vi.fn(async () => []) },
     // #1166 — what `isOrgAdminOfAppointment` reads.
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
+    },
+    // The paying organisation its cancel notices name.
+    organization: {
+      findUnique: () => mockPayerNameRead(),
     },
   },
 }));
@@ -212,6 +226,7 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 }));
 
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
+  previewEventSeats: vi.fn(async () => ({ plans: new Map() })),
   stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
@@ -226,15 +241,13 @@ vi.mock("../../lib/novu", () => ({
 }));
 
 const mockStageCancelledEmail = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/email/senders/booking", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/email/senders/booking")>(
-    "../../lib/email/senders/booking",
-  )),
-  stageAppointmentCancelledEmail: async (...a: unknown[]) => {
-    mockStageCancelledEmail(...a);
-    return [];
-  },
-}));
+vi.mock("../../lib/email/senders/booking", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-cancel-emails")>(
+      "../fixtures/no-cancel-emails",
+    )
+  ).noCancelEmails(mockStageCancelledEmail),
+);
 
 vi.mock("../../lib/enterprise/system-events", () => {
   return {
@@ -495,6 +508,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
     // than promising a card nobody charged (defect 1).
     expect(body.refund).toEqual({
       amountRefundedPaise: GROSS,
+      currency: "INR",
       refundPct: 100,
       status: "REFUNDED",
       rail: "GATEWAY",
@@ -536,6 +550,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
 
     expect(body.refund).toEqual({
       amountRefundedPaise: 0,
+      currency: "INR",
       refundPct: 0,
       status: "POLICY_ZERO",
     });
@@ -667,9 +682,7 @@ describe("a platform cancellation is not the buyer's choice", () => {
     );
     const [recipients, , opts] = (notifyAppointmentCancelled as Mock).mock
       .calls[0];
-    expect(opts).toEqual({
-      required: { kind: "CANCELLED_BY_STAFF", recipients },
-    });
+    expect(opts.required).toEqual({ kind: "CANCELLED_BY_STAFF", recipients });
     expect(recipients).toEqual(
       expect.arrayContaining([EXPERT_USER, LEARNER_USER]),
     );
@@ -694,9 +707,9 @@ describe("a platform cancellation is not the buyer's choice", () => {
     );
 
     expect(res.status).toBe(200);
-    expect((notifyAppointmentCancelled as Mock).mock.calls[0][2]).toBe(
-      undefined,
-    );
+    expect(
+      (notifyAppointmentCancelled as Mock).mock.calls[0][2].required,
+    ).toBeUndefined();
   });
 
   it("refuses an operator who is not a party unless the audited platform door sent the request", async () => {
@@ -741,6 +754,7 @@ describe("mentorships", () => {
         startsAt: null,
         plan: { kind: "mentorship", title: "Monthly plan", sessions: [next] },
       }),
+      undefined,
     );
     const [, bell] = (notifyAppointmentCancelled as Mock).mock.calls[0];
     expect(bell.planTitle).toBe("Monthly plan");
@@ -1026,7 +1040,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     return { ...consultationAppointment(), organizationId: "org-1" };
   }
 
-  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+  /** The funding org's OWNER cancels a session one hour out. */
+  async function cancelAsFundingOwner() {
     mockGetSession.mockResolvedValue({
       user: {
         id: "org-owner-1",
@@ -1048,11 +1063,14 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [1] }),
     );
-
-    const res = await cancelHandler(
+    return cancelHandler(
       makeRequest({ expectedRefundPaise: 0 }),
       makeParams(APPT),
     );
+  }
+
+  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+    const res = await cancelAsFundingOwner();
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -1065,6 +1083,37 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         action: "APPOINTMENT_CANCELLED_FOR_ORG",
       }),
     });
+  });
+
+  it("the funding org's cancel names the organisation, and the learner hears it whatever their switches say", async () => {
+    const res = await cancelAsFundingOwner();
+
+    expect(res.status).toBe(200);
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      expect.arrayContaining([LEARNER_USER]),
+      expect.objectContaining({
+        cancelledBy: "system",
+        organizationName: "Acme Learning",
+      }),
+      expect.objectContaining({
+        required: {
+          kind: "CANCELLED_BY_ORGANISATION",
+          recipients: [LEARNER_USER],
+        },
+      }),
+    );
+    expect(mockStageCancelledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ cancelledBy: "Acme Learning" }),
+      undefined,
+    );
+  });
+
+  it("cancels nothing when the organisation's name can't be read, so a retry still tells the learner", async () => {
+    mockPayerNameRead.mockRejectedValueOnce(new Error("connection lost"));
+
+    expect((await cancelAsFundingOwner()).status).toBe(500);
+    expect(txCommitted).toBe(false);
   });
 
   it("refuses an EXPERT of the same org", async () => {
@@ -1165,6 +1214,7 @@ describe("failure modes leave the cancellation standing", () => {
     // route says it is pending rather than inferring failure from a zero.
     expect(body.refund).toEqual({
       amountRefundedPaise: 0,
+      currency: "INR",
       refundPct: 100,
       status: "PENDING",
     });
@@ -1197,6 +1247,7 @@ describe("failure modes leave the cancellation standing", () => {
       expect(body.success).toBe(true);
       expect(body.refund).toEqual({
         amountRefundedPaise: 0,
+        currency: "INR",
         refundPct: 100,
         status: "PENDING",
       });
@@ -1359,6 +1410,7 @@ describe("the refund is bound to the click", () => {
         outageRefundPaise: 0,
         memberRefundPaise: 0,
         memberCancelledPaise: 0,
+        currency: "INR",
       });
       expect(txStub.consultation.updateMany).not.toHaveBeenCalled();
       expect(txStub.payment.updateMany).not.toHaveBeenCalled();

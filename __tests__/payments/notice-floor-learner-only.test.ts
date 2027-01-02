@@ -435,7 +435,7 @@ describe("reschedule notice floor on a plan cancel", () => {
     const soon = occurrence("soon", 2, 12, "SCHEDULED");
     const later = occurrence("later", 3, 144, "SCHEDULED");
     const ctx = await planContextOf([later, held, soon], []);
-    expect(ctx.scheduledStarts).toEqual(
+    expect(ctx.scheduledStarts).toMatchObject(
       unmoved(soon.startsAt.getTime(), later.startsAt.getTime()),
     );
     // Held: nothing. Twelve hours out: half. Days out and never placed: full.

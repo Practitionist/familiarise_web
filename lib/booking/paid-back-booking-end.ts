@@ -1,4 +1,5 @@
 /** The end of a 1:1 booking, a mentorship or a trial once all the money paid for it went back. */
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import { planPricing } from "@/lib/payments/billing/plan-payers-read";
 import {
   CancellationReason,
@@ -106,12 +107,19 @@ const PAID_BACK_SELECT = {
   },
 } satisfies Prisma.AppointmentSelect;
 
-const readBooking = (tx: Tx, id: string) =>
-  tx.appointment.findUnique({
+async function readBooking(tx: Tx, id: string) {
+  const booking = await tx.appointment.findUnique({
     where: { id },
     relationLoadStrategy: "join",
     select: PAID_BACK_SELECT,
   });
+  return (
+    booking && {
+      ...booking,
+      payments: await atSessionPrice(tx, booking.payments),
+    }
+  );
+}
 type PaidBackBooking = NonNullable<Awaited<ReturnType<typeof readBooking>>>;
 
 /** Whether some of a payment is still with us, counting only refunds the bank confirmed. */

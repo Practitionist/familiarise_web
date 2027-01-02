@@ -23,6 +23,7 @@ import {
   type OccurrenceLike,
   type OccurrenceVM,
 } from "./view-model";
+import { awaitsFirstTimes } from "./mentorship-progress";
 import { normalizeOccurrences, type AnomalySink } from "./normalize";
 import {
   bookingStatus,
@@ -307,6 +308,11 @@ export const liveOccurrenceWhere = {
   deletedAt: null,
   completionStatus: { notIn: DEAD_COMPLETION_STATUS_LIST },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/** First in the order of a read that takes one row: a moved or cancelled session kept as history never speaks for the booking. */
+export const LIVE_ROW_FIRST = {
+  deletedAt: { sort: "asc", nulls: "first" },
+} as const satisfies Prisma.AppointmentOccurrenceOrderByWithRelationInput;
 
 export function isDeadOccurrence(occurrence: {
   completionStatus?: string | null;
@@ -622,6 +628,7 @@ type ChipVM = Pick<AppointmentVM, "status" | "kind"> &
       | "bookingSource"
       | "seatStatus"
       | "seatReleasedAt"
+      | "seatRemovedBy"
       | "paid"
       | "payDeadline"
       | "payLapsed"
@@ -645,6 +652,7 @@ function rowBookingStatus(vm: ChipVM, role: "learner" | "expert") {
       source: vm.bookingSource,
       seatStatus: vm.seatStatus,
       seatReleasedAt: vm.seatReleasedAt,
+      seatRemovedBy: vm.seatRemovedBy,
       paid: vm.paid,
       payDeadline: vm.payDeadline,
       payLapsed: vm.payLapsed,
@@ -655,6 +663,16 @@ function rowBookingStatus(vm: ChipVM, role: "learner" | "expert") {
       history: vm.history,
       parkedSessions: vm.parkedSessions,
       planEnded: vm.planEnded,
+      planWait:
+        live &&
+        awaitsFirstTimes({
+          kind: vm.kind,
+          status: vm.status,
+          paid: vm.paid,
+          liveSessions: live.length,
+        })
+          ? "CYCLE_1"
+          : null,
       missed: live ? missedSessionOf(vm.kind, live) : undefined,
       sessions:
         vm.occurrences && live ? listSessions(vm.occurrences, live) : undefined,

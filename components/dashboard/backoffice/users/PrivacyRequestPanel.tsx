@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { z } from "zod";
 
 import {
   ListPanel,
@@ -15,15 +16,26 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 import {
   IDENTITY_FACTS,
+  OWN_FACTS,
   type IdentityFact,
 } from "@/lib/compliance/privacy-link";
 
 import { postDoor } from "./post-door";
 
-const FACTS = Object.entries(IDENTITY_FACTS) as [IdentityFact, string][];
+const FACT_KINDS = Object.keys(IDENTITY_FACTS) as IdentityFact[];
+
+/** Whether the account is on a company's address, whether only its own facts count, and which it has. */
+export const addressCheckSchema = z.object({
+  onCompanyAddress: z.boolean(),
+  needsOwnFacts: z.boolean(),
+  ownFacts: z.array(z.enum(FACT_KINDS)),
+  moveObjectedAt: z.string().nullable(),
+});
+type AddressCheck = z.infer<typeof addressCheckSchema>;
+
 const WHY = { label: "Why, without personal details" };
 
-function Check({
+export function Check({
   id,
   label,
   checked,
@@ -48,12 +60,58 @@ function Check({
   );
 }
 
-function OpenErasure({ url, name }: Readonly<{ url: string; name: string }>) {
+/** The facts an admin ticks; `own` leaves only those no organisation can look up. */
+export function FactChecks({
+  idPrefix,
+  own,
+  facts,
+  onChange,
+}: Readonly<{
+  idPrefix: string;
+  own: IdentityFact[] | null;
+  facts: IdentityFact[];
+  onChange: (facts: IdentityFact[]) => void;
+}>) {
+  return (
+    <>
+      <p className="text-sm">
+        Which facts did they get right? At least two. We record only the kind,
+        so don&apos;t write what they said.
+      </p>
+      {own && (
+        <p className="text-sm">
+          Ask only about bookings, payments, sales and payouts without an
+          organisation. Their company can&apos;t look these up, but its mailbox
+          may still hold our receipts. So check the answers against the experts
+          or sessions they name.
+        </p>
+      )}
+      {(own ?? FACT_KINDS).map((kind) => (
+        <Check
+          key={kind}
+          id={`${idPrefix}-${kind}`}
+          label={(own ? OWN_FACTS : IDENTITY_FACTS)[kind]}
+          checked={facts.includes(kind)}
+          onChange={(on) =>
+            onChange(on ? [...facts, kind] : facts.filter((k) => k !== kind))
+          }
+        />
+      ))}
+    </>
+  );
+}
+
+function OpenErasure({
+  url,
+  name,
+  own,
+}: Readonly<{ url: string; name: string; own: IdentityFact[] | null }>) {
   const [identity, setIdentity] = useState("EMAIL_CODE");
   const [code, setCode] = useState("");
   const [facts, setFacts] = useState<IdentityFact[]>([]);
   const [call, setCall] = useState(false);
   const byCode = identity === "EMAIL_CODE";
+  const nothingToAsk = own !== null && own.length < 2;
 
   return (
     <ConfirmDialog
@@ -98,8 +156,16 @@ function OpenErasure({ url, name }: Readonly<{ url: string; name: string }>) {
             </Label>
           </div>
           <div className="flex items-center gap-3">
-            <RadioGroupItem id="identity-call" value="FACTS_AND_CALL" />
-            <Label htmlFor="identity-call">They lost that mailbox</Label>
+            <RadioGroupItem
+              id="identity-call"
+              value="FACTS_AND_CALL"
+              disabled={nothingToAsk}
+            />
+            <Label htmlFor="identity-call">
+              {nothingToAsk
+                ? "They lost that mailbox: not possible, they have no booking, payment or sale without an organisation"
+                : "They lost that mailbox"}
+            </Label>
           </div>
         </RadioGroup>
         {byCode ? (
@@ -115,23 +181,12 @@ function OpenErasure({ url, name }: Readonly<{ url: string; name: string }>) {
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-sm">
-              Which facts did they get right? At least two. We record only the
-              kind, so don&apos;t write what they said.
-            </p>
-            {FACTS.map(([kind, label]) => (
-              <Check
-                key={kind}
-                id={`fact-${kind}`}
-                label={label}
-                checked={facts.includes(kind)}
-                onChange={(on) =>
-                  setFacts((held) =>
-                    on ? [...held, kind] : held.filter((k) => k !== kind),
-                  )
-                }
-              />
-            ))}
+            <FactChecks
+              idPrefix="fact"
+              own={own}
+              facts={facts}
+              onChange={setFacts}
+            />
             <Check
               id="identity-video"
               label="I spoke to them in a video call"
@@ -149,7 +204,8 @@ function OpenErasure({ url, name }: Readonly<{ url: string; name: string }>) {
 export function PrivacyRequestPanel({
   userId,
   name,
-}: Readonly<{ userId: string; name: string }>) {
+  check,
+}: Readonly<{ userId: string; name: string; check: AddressCheck }>) {
   const url = `/api/admin/users/${encodeURIComponent(userId)}/privacy`;
   const [sent, setSent] = useState<string | null>(null);
   const mail = (path: string, done: string) =>
@@ -188,7 +244,13 @@ export function PrivacyRequestPanel({
       <ListRow
         title="Erase their account"
         detail="Opens a request for them. You process it on the Compliance page after 7 days."
-        actions={<OpenErasure url={url} name={name} />}
+        actions={
+          <OpenErasure
+            url={url}
+            name={name}
+            own={check.needsOwnFacts ? check.ownFacts : null}
+          />
+        }
       />
       <ListRow
         title="A copy of their data"

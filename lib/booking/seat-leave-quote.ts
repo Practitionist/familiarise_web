@@ -12,8 +12,15 @@ import {
   type ReleasedSeatShare,
 } from "@/lib/payments/operations/event-refunds";
 import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
+import { quoteMemberPart } from "@/lib/payments/billing/member-charge-return";
+import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
+import { goodwillRoomPaise } from "./plan-advances";
 import type { SeatLeaveClick, SeatSupportReason } from "@/schemas/seat-leave";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
+import {
+  type PaidByMember,
+  shownRefundPaise,
+} from "@/lib/payments/billing/paid-by-member";
 import { seatLedger } from "./class-series";
 import { seatCarriesMoney } from "./pending-void-gate";
 import type { SeatRefundPlan } from "./seat-leave";
@@ -22,10 +29,17 @@ import type { SeatRefundPlan } from "./seat-leave";
 type SeatLeavePayment = Parameters<typeof releasedSeatShareTx>[1]["payment"] &
   NonNullable<Parameters<typeof seatCarriesMoney>[0]> & {
     amountPaise: number;
-  };
+    organizationId: string | null;
+    paidByMember?: PaidByMember;
+  } & Parameters<typeof goodwillRoomPaise>[0];
 
 export type SeatQuoteTerms = {
   refundPaise: number;
+  /** The learner pays the seat whole past their limit: all that goes back is theirs. */
+  paidByMember?: true;
+  /** What the learner paid themselves past their limit and gets back beside it, and what they no longer owe. */
+  memberRefundPaise?: number;
+  memberCancelledPaise?: number;
   refundPct: number;
   creditRestoresInFull: boolean;
   /** A payment carrying money or credit funds the seat. */
@@ -119,13 +133,42 @@ export async function sizeSeatLeaveTx(
     settled: null,
     plan: { amountPaise: refundPaise, sessions },
     terms: {
-      refundPaise,
+      refundPaise: shownRefundPaise(payment, refundPaise),
+      ...(payment.paidByMember && { paidByMember: true as const }),
+      ...(await memberTerms(tx, payment, refundPaise)),
       refundPct: refundPctOf(refundPaise, grossPaise, false),
       creditRestoresInFull: false,
       paid: true,
       supportDecides,
     },
   };
+}
+
+/** Names nothing where the learner has no charge of their own that the refund lowers. */
+async function memberTerms(
+  tx: Tx,
+  payment: SeatLeavePayment,
+  refundPaise: number,
+): Promise<Pick<SeatQuoteTerms, "memberRefundPaise" | "memberCancelledPaise">> {
+  const member = await quoteMemberPart(
+    tx,
+    { mentorshipId: null, organizationId: payment.organizationId },
+    {
+      id: payment.id,
+      refundablePaise: refundableBalancePaise(
+        Number(payment.amountPaise),
+        payment,
+      ),
+      goodwillPaise: goodwillRoomPaise(payment),
+    },
+    { refundPaise, member: { refundPaise: 0, cancelledPaise: 0 } },
+  );
+  return member.refundPaise + member.cancelledPaise > 0
+    ? {
+        memberRefundPaise: member.refundPaise,
+        memberCancelledPaise: member.cancelledPaise,
+      }
+    : {};
 }
 
 /** A seat's sizing: the plan the commit refunds, the terms the click confirms, who decides, and why nothing is refunded when the refund door is not called. */
@@ -257,6 +300,8 @@ export class SeatRefundQuoteError extends Error {
       code: this.code,
       refundPaise: this.terms.refundPaise,
       refundPct: this.terms.refundPct,
+      memberRefundPaise: this.terms.memberRefundPaise,
+      memberCancelledPaise: this.terms.memberCancelledPaise,
       creditRestoresInFull: this.terms.creditRestoresInFull,
       paid: this.terms.paid,
       supportDecides: this.terms.supportDecides,
@@ -293,6 +338,10 @@ export function assertSeatQuoteConfirmed(
     if (!terms.paid) return;
     throw new SeatRefundQuoteError("REFUND_QUOTE_REQUIRED", terms);
   }
+  const memberChanged =
+    (click.expectedMemberRefundPaise ?? 0) !== (terms.memberRefundPaise ?? 0) ||
+    (click.expectedMemberCancelledPaise ?? 0) !==
+      (terms.memberCancelledPaise ?? 0);
   const creditChanged =
     click.expectedCreditRestoresInFull !== undefined &&
     click.expectedCreditRestoresInFull !== terms.creditRestoresInFull;
@@ -302,6 +351,7 @@ export function assertSeatQuoteConfirmed(
     (click.expectedSupportDecides ?? false) !== terms.supportDecides;
   if (
     click.expectedRefundPaise !== terms.refundPaise ||
+    memberChanged ||
     creditChanged ||
     paidChanged ||
     deciderChanged

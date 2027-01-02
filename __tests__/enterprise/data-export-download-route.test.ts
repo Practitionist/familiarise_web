@@ -65,6 +65,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockRequireOrgAccess.mockResolvedValue({
     member: { id: "membership-1", role: "OWNER" },
+    session: { session: { createdAt: new Date() } },
   });
   mockJobFindFirst.mockResolvedValue(readyJob);
   mockArtifactFindUnique.mockResolvedValue(ownedArtifact);

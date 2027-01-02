@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { readUser360Section } from "@/lib/backoffice/user-360";
 import {
   USER_360_SECTIONS,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/backoffice/user-360-schemas";
 import { reportSentryError } from "@/lib/observability/report";
 import { searchId } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const sectionSchema = z.enum(USER_360_SECTIONS);
 
@@ -28,7 +30,7 @@ const notFound = () =>
 
 /** GET /api/admin/users/[userId]/sections/[section] — one User 360 tab, read when it is opened. */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ userId: string; section: string }> },
 ) {
   const raw = await params;
@@ -44,7 +46,15 @@ export async function GET(
   try {
     const body = await readUser360Section(userId, section.data);
     if (!body) return notFound();
-    return NextResponse.json(body, {
+    if (section.data === "payments" && "rows" in body && body.rows.length > 0) {
+      logPaymentView({
+        ...paymentViewOf(req.headers),
+        actorUserId: auth.session.user.id,
+        screen: "person",
+        customerUserIds: [userId],
+      });
+    }
+    return NextResponse.json(withAmountCurrency(body), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

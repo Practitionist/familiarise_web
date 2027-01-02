@@ -36,6 +36,11 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
+import {
+  refundTicketDetails,
+  slowRefundReason,
+  slowRefundWhere,
+} from "@/lib/backoffice/slow-refunds";
 import { capturedAmountText } from "@/lib/payments/captured-amount";
 import {
   consoleRefundStep,
@@ -50,6 +55,7 @@ const LAST_ERROR_MAX_CHARS = 200;
 /** Queues listed with no Better Stack gauge: nothing clears them but an operator, so each is due at once. */
 const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
+  slowRefunds: 0,
   stuckAutoRefunds: 0,
   unappliedCaptures: 0,
   uncreditedTopUps: 0,
@@ -193,6 +199,15 @@ const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
 /** A stored status as lower-case words. */
 const words = (value: string): string => value.replace(/_/g, " ").toLowerCase();
+
+/** A parked payout waits for a person to settle it, so the row says so instead of only "processing". */
+const payoutStuckState = (p: {
+  status: string;
+  needsReconciliationAt: Date | null;
+}): string =>
+  p.needsReconciliationAt
+    ? "no clear answer from RazorpayX, waiting for a person"
+    : words(p.status);
 const sentence = (text: string): string =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -623,6 +638,47 @@ const SOURCES: readonly AttentionSource[] = [
     }),
   },
   {
+    key: "slowRefunds",
+    label: "Refunds Razorpay hasn’t finished",
+    todo: "Open a ticket with Razorpay. Don’t pay by bank meanwhile.",
+    runbook: "3-a-refund-is-not-landing",
+    ...tableQueue({
+      where: (now) => slowRefundWhere(now),
+      count: (where) => prisma.refund.count({ where }),
+      find: (where, skip, take) =>
+        prisma.refund.findMany({
+          where,
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            refundId: true,
+            paymentId: true,
+            createdAt: true,
+            metadata: true,
+            payment: {
+              select: { gatewayPaymentId: true, paymentIntent: true },
+            },
+          },
+        }),
+      item: (r, now) => ({
+        id: r.refundId,
+        state: `The refund ${slowRefundReason(r)}`,
+        ageMs: now.getTime() - r.createdAt.getTime(),
+        attempts: null,
+        lastError: refundTicketDetails(r),
+        links: [
+          {
+            label: "Payment",
+            path: `payments/${encodeURIComponent(r.paymentId)}`,
+          },
+          tracePayment(r.paymentId),
+          { label: "Refunds", path: "money/refunds" },
+        ],
+      }),
+    }),
+  },
+  {
     key: "refundedLiveBookings",
     label: "Refunded, but the booking is still on",
     todo: "End the booking if it shouldn’t go ahead. No more money is due.",
@@ -679,6 +735,7 @@ const SOURCES: readonly AttentionSource[] = [
           updatedAt: true,
           retryCount: true,
           failureReason: true,
+          needsReconciliationAt: true,
         },
       });
       const org = await prisma.organizationPayout.findMany({
@@ -690,6 +747,7 @@ const SOURCES: readonly AttentionSource[] = [
           status: true,
           updatedAt: true,
           failureReason: true,
+          needsReconciliationAt: true,
         },
       });
       const merged: KeyedItem[] = [
@@ -697,7 +755,7 @@ const SOURCES: readonly AttentionSource[] = [
           key: p.updatedAt.getTime(),
           item: {
             id: p.id,
-            state: `Expert payout, ${words(p.status)}`,
+            state: `Expert payout, ${payoutStuckState(p)}`,
             ageMs: now.getTime() - p.updatedAt.getTime(),
             attempts: p.retryCount,
             lastError: lastError(p.failureReason),
@@ -713,7 +771,7 @@ const SOURCES: readonly AttentionSource[] = [
           key: p.updatedAt.getTime(),
           item: {
             id: p.id,
-            state: `Organisation payout, ${words(p.status)}`,
+            state: `Organisation payout, ${payoutStuckState(p)}`,
             ageMs: now.getTime() - p.updatedAt.getTime(),
             attempts: null,
             lastError: lastError(p.failureReason),

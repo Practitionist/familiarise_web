@@ -21,7 +21,10 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
 import { parsePagination } from "@/lib/enterprise/validators";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const QuerySchema = z.object({
   from: z.string().datetime().optional(),
@@ -181,7 +184,7 @@ export async function GET(
   }
 
   return NextResponse.json(
-    {
+    withAmountCurrency({
       items,
       total,
       page: pagination.page,
@@ -194,7 +197,7 @@ export async function GET(
       byMember: Array.from(perMember.values()).sort(
         (a, b) => b.netReimbursablePaise - a.netReimbursablePaise,
       ),
-    },
+    }),
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }

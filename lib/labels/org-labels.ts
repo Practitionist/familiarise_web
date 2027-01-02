@@ -191,6 +191,9 @@ export const ORG_INVOICE_STATUS_LABEL: Record<OrgInvoiceStatus, string> = {
   REFUNDED: "Refunded",
 };
 
+/** A `PAID` invoice no money came for: its credit notes took all of it off. */
+export const SETTLED_BY_CREDIT_NOTE_LABEL = "Settled by credit note";
+
 export const ORG_PAYOUT_STATUS_LABEL: Record<PayoutStatus, string> = {
   PENDING: "Pending approval",
   APPROVED: "Approved",

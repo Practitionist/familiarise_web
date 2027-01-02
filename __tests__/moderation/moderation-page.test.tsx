@@ -265,6 +265,7 @@ describe("dismissing a product report", () => {
     expect(
       await screen.findByText("Open product reports: 2"),
     ).toBeInTheDocument();
+    expect(screen.getByText(/RPT-R1, reported/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss report" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByRole("textbox"), {

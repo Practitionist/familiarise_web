@@ -13,6 +13,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const membership = vi.hoisted(() => ({ role: "MANAGER", status: "ACTIVE" }));
 const activeExpertCount = vi.hoisted(() => vi.fn(async (_args: unknown) => 0));
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -37,11 +41,13 @@ const payerOrgActor = vi.hoisted(() =>
 );
 vi.mock("@/lib/booking/org-actor", () => ({
   resolveOrgActor: () => payerOrgActor(),
+  isOrgFundedByOrg: async () => false,
 }));
 
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 
 const appointment = {
+  id: "appt-1",
   organizationId: "org-host",
   consultation: {
     requestedById: "cee-buyer",
@@ -66,6 +72,8 @@ it("a host-org operator cancels at the expert tier without striking the expert",
   expect(actor.isExpertInitiated).toBe(true);
   expect(actor.isExpertSideCancel).toBe(false);
   expect(actor.forOrganisation).toBe(true);
+  // A host operator's notice reads as the host's, so no paying organisation is named.
+  expect(actor.sponsorOrganizationId).toBeNull();
 });
 
 it("the expert's own cancel still earns the strike", async () => {
@@ -107,6 +115,7 @@ describe("the expert named on a plan", () => {
       requestedBy: { user: { id: "u-buyer" } },
     };
     return {
+      id: `appt-${kind}`,
       organizationId,
       consultationId: kind === "consultation" ? "con-1" : null,
       mentorshipId: kind === "mentorship" ? "men-1" : null,
@@ -197,6 +206,7 @@ describe("the expert named on a plan", () => {
         isExpertInitiated: true,
         isExpertSideCancel: false,
         forOrganisation: true,
+        sponsorOrganizationId: "org-host",
       });
     },
   );

@@ -13,6 +13,7 @@ import {
   type CheckoutPreviewResponse,
 } from "@/schemas/organizations";
 import { isId, NO_ROW_ID } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * Advisory pre-checkout overage preview. Any ACTIVE member can ask
@@ -72,8 +73,10 @@ export async function GET(
     parsed.data.planId,
   );
 
-  return NextResponse.json({
-    ...result,
-    fundingRefusal,
-  } satisfies CheckoutPreviewResponse);
+  return NextResponse.json(
+    withAmountCurrency({
+      ...result,
+      fundingRefusal,
+    } satisfies CheckoutPreviewResponse),
+  );
 }

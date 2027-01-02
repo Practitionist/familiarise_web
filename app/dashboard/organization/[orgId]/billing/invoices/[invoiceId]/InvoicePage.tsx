@@ -151,6 +151,9 @@ function Lines({
                 </>
               ),
             })),
+            ...(typeof invoice.receivedPaise === "number"
+              ? [{ label: "Received", value: rupees(invoice.receivedPaise) }]
+              : []),
             ...(invoice.creditSent.length > 0
               ? [
                   {
@@ -314,7 +317,8 @@ export function InvoicePage({
             )}
             {invoice.paidAt && (
               <span>
-                Paid <ZonedDay at={invoice.paidAt} />
+                {invoice.settledByCreditNote ? "Settled" : "Paid"}{" "}
+                <ZonedDay at={invoice.paidAt} />
               </span>
             )}
           </>

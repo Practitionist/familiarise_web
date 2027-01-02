@@ -42,6 +42,7 @@ import {
   sessionLookupFailedResponse,
 } from "@/lib/auth/session-lookup-error";
 import { publishedConsultationWarnings } from "@/lib/api/plans/consultation-warnings";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   request: NextRequest,
@@ -72,7 +73,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { data: planJson(consultationPlan) },
+      withAmountCurrency({ data: planJson(consultationPlan) }),
       { status: 200 },
     );
   } catch (error) {
@@ -201,11 +202,11 @@ export async function PUT(
 
     await purgePlanSurfaces(existingPlan);
     return NextResponse.json(
-      {
+      withAmountCurrency({
         data: planJson(consultationPlan),
         feasibilityWarnings:
           await publishedConsultationWarnings(consultationPlan),
-      },
+      }),
       { status: 200 },
     );
   } catch (error) {
@@ -326,7 +327,7 @@ export async function DELETE(
 
     await purgePlanSurfaces(consultationPlan);
     return NextResponse.json(
-      { data: planJson(consultationPlan) },
+      withAmountCurrency({ data: planJson(consultationPlan) }),
       { status: 200 },
     );
   } catch (error) {

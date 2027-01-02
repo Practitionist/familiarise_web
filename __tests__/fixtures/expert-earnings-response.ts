@@ -33,6 +33,7 @@ export const earning = (
   updatedAt: AT,
   title: `Plan ${id}`,
   sponsorOrgName: null,
+  practice: false,
   payment: {
     id: `pay_${id}`,
     amountPaise: 118_000,
@@ -64,6 +65,7 @@ export const payout = (status: Payout["status"]): Payout => ({
   isInstant: false,
   failureReason: null,
   failureLine: null,
+  earlierAccount: null,
   attempt: 1,
   mustPayByAt: null,
   createdAt: "2026-09-14T20:00:00Z",
@@ -105,6 +107,7 @@ export const data: EarningsResponse = {
   ),
   pagination: { total: 3, limit: 200, offset: 0, hasMore: false },
   rowCounts: { AVAILABLE: 1, PENDING: 1, PAID_OUT: 1, REFUNDED: 0 },
+  classPayPending: false,
   payoutsPaused: false,
   perPayoutCapPaise: null,
   nextBatchTakesPaise: null,

@@ -2,11 +2,16 @@
 
 import type { ComponentProps } from "react";
 import { Flag } from "lucide-react";
+import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { useToast } from "@/hooks/use-toast";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
+
+const receiptSchema = z.object({
+  data: z.object({ reportReference: z.string() }),
+});
 
 type DialogProps = Pick<
   ComponentProps<typeof ConfirmDialog>,
@@ -47,7 +52,15 @@ export function ReportProductDialog({
             ),
           );
         }
-        toast({ title: "Report sent", description: "Thanks for telling us." });
+        const receipt = receiptSchema.safeParse(
+          await res.json().catch(() => null),
+        );
+        toast({
+          title: receipt.success
+            ? `Report ${receipt.data.data.reportReference} received`
+            : "Report received",
+          description: "Thanks for telling us.",
+        });
       }}
     />
   );

@@ -22,6 +22,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { getOrgAnalytics, orgAnalyticsForRole } from "@/lib/data/org-analytics";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -43,5 +44,7 @@ export async function GET(
   }
 
   // #1527 — SUPPORT reads operations, never money; MANAGER no host earnings.
-  return NextResponse.json(orgAnalyticsForRole(analytics, access.member.role));
+  return NextResponse.json(
+    withAmountCurrency(orgAnalyticsForRole(analytics, access.member.role)),
+  );
 }

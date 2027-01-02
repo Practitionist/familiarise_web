@@ -48,6 +48,7 @@ A held time under an instant expert shows as taken with "Notify me", never as a 
 | Window not the plan's length, or too close to the start | 400 `WINDOW_DURATION_MISMATCH`, 409 `REQUEST_TOO_SOON` |
 | Organisation cannot sponsor this member                 | 403, or 409 `SPONSOR_SEAT_ROLE` for a non-learner      |
 | The learner already has 3 requests waiting              | 429 `REQUEST_CAP_REACHED`                              |
+| The learner has a class or webinar seat then            | 409 `SEAT_CLASH_UNCONFIRMED`, until they say yes       |
 | The expert's open cap is full                           | 409 `EXPERT_AT_CAPACITY`                               |
 | Outside the published hours                             | 400 `OUTSIDE_AVAILABILITY`                             |
 | The time or the learner's own calendar is taken         | 409 `SLOT_TAKEN`                                       |
@@ -136,9 +137,15 @@ A dead request stops holding its time by the clock, before any job runs. The swe
 | `APPROVED` plan that never had a session   | 30 days unchanged               | `EXPIRED`, refunded in full               |
 | Unpaid sale, expert rejected by moderation | At once                         | See below                                 |
 
+**Answering in the gap.** A 1:1 request stops holding its time 48 hours after it was made, but its row stays `PENDING` until `expire-stale-requests` ends it, every 15 minutes. In that gap the expert can still approve it if the time is still free: every approving door re-checks it (`assertHeldTimesStillFree` in `lib/booking/approve-recheck.ts`, on the paid and the unpaid branch of the consultation route; "Use requested times" re-validates its conflicts). If another booking has taken the time, the approval is refused. The consultation route says "Another booking now holds this time. Decline this request or propose a new time."; "Use requested times" gives the allocator's own refusal. The owner chose this on 20 November 2026 over refusing every approval once the 48 hours are up.
+
+**Example.** Priya asks on Monday at 10:00 for Thursday at 18:00. On Wednesday at 10:05 her request no longer holds Thursday 18:00, and the job has not run yet. Hannah presses Approve. If the time is still free, the approval goes through and the pay window starts. If Meera booked it at 10:02, Hannah is refused.
+
 A moderation reject ends only unpaid sales: an approved link goes `EXPIRED`, a pending request `REJECTED`, a trial hold `CANCELLED` and a held seat is released. Paid sales are kept (`endUnpaidSalesInTx()`). A request with a live reschedule proposal, or with a released session not yet placed, is left to the move's own rules. A lapse expires the open order and releases the tentative times; a capture that still lands is refunded.
 
 A paid plan's expert is nudged 12, 24 and 36 hours after the capture while no session is placed, so the refund at 48 hours is not a surprise.
+
+**When too few open hours were sold.** The one "New mentorship" notice (bell and email) then adds a line: "4 of the first 6 sessions fit your open hours. Open time for 2 more. If no session is set by Sun, Jan 4, 6:00 PM, the payment is refunded in full. If some are set, the rest is refunded when the plan ends." A free plan is cancelled instead. The count is made when the sale is confirmed, not when the order opened. A checkout that confirms itself uses its own commit's count, and a card payment is counted again from the sold plan as it lands (`readSoldPlanRoom`, `lib/booking/plan-start.ts`). "The payment" covers every payer: the learner, or the sponsor or hybrid that paid for them. **Decided** 1 January 2027 by the owner.
 
 **Example.** Grace pays for Hannah's plan on Monday 11 January 2027 at 09:00 IST. Hannah is nudged at 21:00, then on Tuesday at 09:00 and 21:00. If nothing is placed by Wednesday 09:00, the plan expires on the next run and Grace is refunded.
 
@@ -152,7 +159,7 @@ A learner can also leave: cancel a pending request, or abandon it before payment
 | Expert open cap | Optional (`maxOpenRequests`, off by default): open 1:1 and plan requests, never a booking being moved                                                       | `capacityRefusal()` under the request-cap lock, again in the transaction |
 | Pause           | `isAcceptingRequests` false refuses new 1:1s, mentorship purchases (409 `NOT_ACCEPTING_BOOKINGS`), trials and requests; pay links already sent stay payable | route check and re-check in the transaction                              |
 
-The expert sees their response rate on Home: the share of the last 30 days' answers that landed within 24 hours, from the status history. It changes no ranking. A "You're in demand" banner appears on Home and Requests when open requests reach three quarters of the cap (or 5 with no cap), a request lapses within 12 hours, a paid plan is unplaced for over 24 hours, the next two weeks are at least 80 % booked or a learner is waiting. It offers Pause, Review-first, "Limit plan clients" for unplaced or full weeks and more hours for a waiting learner. A 7-day dismiss ends early when a new kind of signal fires.
+The expert sees their response rate on Home: the share of the last 30 days' answers that landed within 24 hours, from the status history. It changes no ranking. A "You're in demand" banner appears on Home and Requests when open requests reach three quarters of the cap (or 5 with no cap), a request lapses within 12 hours, a paid plan is unplaced for over 24 hours, the next two weeks are at least 80 % booked or a learner is waiting. It offers Pause, Review-first, "Limit plan clients" for unplaced or full weeks and more hours for a waiting learner. A 7-day dismiss ends early when a new kind of signal fires, or when more paid sessions have no time than when it was dismissed (3 short at the dismiss, 9 short now).
 
 ## 7. Decisions
 

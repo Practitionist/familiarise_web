@@ -165,6 +165,7 @@ const SECTIONS: Record<string, unknown> = {
         status: "OVERDUE",
         totalPaise: 1_800_000,
         outstandingPaise: 1_800_000,
+        settledByCreditNote: false,
         creditTaken: [],
         creditSent: [],
         currency: "INR",

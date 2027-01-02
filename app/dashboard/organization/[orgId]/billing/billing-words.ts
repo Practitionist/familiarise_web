@@ -2,6 +2,7 @@
 import type { FundingSource } from "@prisma/client";
 
 import { dayAndMonth, longDay } from "@/lib/dashboard/org-commerce/days";
+import { SETTLED_BY_CREDIT_NOTE_LABEL } from "@/lib/labels/org-labels";
 import { toOperatorWallTime } from "@/lib/time/operator-zone";
 import type { Tone } from "@/lib/ui/tone";
 import type { OrgInvoice, OrgInvoiceStatus } from "./billing-api";
@@ -43,7 +44,11 @@ export const lateText = (days: number) =>
 export function invoiceStatusBadge(inv: {
   status: OrgInvoiceStatus;
   dueDate: string | null;
+  settledByCreditNote: boolean;
 }): { label: string; tone: Tone } {
+  if (inv.settledByCreditNote) {
+    return { label: SETTLED_BY_CREDIT_NOTE_LABEL, tone: "success" };
+  }
   switch (inv.status) {
     case "DRAFT":
       return { label: "Draft", tone: "neutral" };

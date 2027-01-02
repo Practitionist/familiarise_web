@@ -19,6 +19,10 @@
  * issued document, so the org already owes the base on that invoice. See
  * `neutraliseInvoicedOverageBase` for the correction.
  */
+import {
+  captureStamp,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
@@ -28,6 +32,7 @@ import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
+import { warnChargesStillBilled } from "@/lib/payments/billing/overage-accrual-void";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import {
   invoicedBaseOf,
@@ -41,6 +46,7 @@ import {
   recordSystemErrorSafe,
   recordSystemEventSafe,
 } from "@/lib/enterprise/system-events";
+import { settleCreditedInvoices } from "@/lib/payments/billing/org-invoice-settlement";
 import { mintInvoiceRefundCreditNote } from "@/lib/payments/operations/refund";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { mintConsumerInvoiceBestEffort } from "@/lib/payments/billing/consumer-invoice";
@@ -159,7 +165,7 @@ async function resolveInvoicedBaseAfterRecarve(
     db: tx,
     organizationId,
     category: "OVERAGE",
-    summary: `Late capture of overage side-payment ${sideId} after the parent was invoiced — the base credit could not be neutralised (no basePaise / invoice link); manual billing adjustment needed`,
+    summary: `Overage side-payment ${sideId} was paid late or waived after the parent was invoiced — the base credit could not be neutralised (no basePaise / invoice link); manual billing adjustment needed`,
     err: new Error("OVERAGE_RECARVE_AFTER_INVOICE"),
     context: { sidePaymentId: sideId, paymentIntentId },
   });
@@ -218,11 +224,13 @@ async function settleOverageSidePaymentInTx(
   capturedPaise: number | undefined,
   gatewayPaymentId?: string,
   method?: string,
+  captureTime?: CaptureTimeEvidence,
 ): Promise<OverageTxOutcome> {
   const side = await tx.payment.findUnique({
     where: { paymentIntent: paymentIntentId },
     select: {
       id: true,
+      createdAt: true,
       amountPaise: true,
       taxAmountPaise: true,
       organizationId: true,
@@ -251,7 +259,12 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
-        capturedAt: new Date(),
+        capturedAt: await captureStamp(tx, {
+          evidence: captureTime,
+          orderId: paymentIntentId,
+          gatewayPaymentId,
+          payable: side,
+        }),
         description: autoRefundPendingDescription(
           `capture landed on replaced overage order ${paymentIntentId}`,
         ),
@@ -424,6 +437,7 @@ async function settleOverageSidePaymentInTx(
       paymentIntentId,
       ...invoicedBase,
     });
+    await settleCreditedInvoices(tx, side.organizationId);
   }
   return { kind: "settled", sideId: side.id };
 }
@@ -434,6 +448,8 @@ export async function handleOverageMemberSuccess(
   gatewayPaymentId?: string,
   /** Razorpay's `method` for the capture; absent, the side payment keeps its own. */
   method?: string,
+  /** What the door knows of when the gateway took the money. */
+  captureTime?: CaptureTimeEvidence,
 ): Promise<void> {
   if (
     await checkFastPathSettledOverage(
@@ -455,6 +471,7 @@ export async function handleOverageMemberSuccess(
           capturedPaise,
           gatewayPaymentId,
           method,
+          captureTime,
         ),
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -489,12 +506,39 @@ export async function handleOverageMemberSuccess(
   }
 }
 
+/**
+ * Takes the base of a charge its member will not pay off the organisation it went back to; an issued invoice that
+ * bills it is credited. Call only after the charge left FAILED, in the same transaction.
+ */
+export async function takeWaivedBaseOff(
+  tx: Tx,
+  side: { id: string; organizationId: string | null; paymentIntent: string },
+): Promise<void> {
+  const billed = await resolveInvoicedBaseAfterRecarve(
+    tx,
+    side.id,
+    side.organizationId,
+    side.paymentIntent,
+  );
+  if (!billed) return;
+  await neutraliseInvoicedOverageBase(tx, {
+    sidePaymentId: side.id,
+    organizationId: side.organizationId,
+    paymentIntentId: side.paymentIntent,
+    waived: true,
+    ...billed,
+  });
+  await settleCreditedInvoices(tx, side.organizationId);
+}
+
 async function neutraliseInvoicedOverageBase(
   tx: Tx,
   args: InvoicedBase & {
     sidePaymentId: string;
     organizationId: string | null;
     paymentIntentId: string;
+    /** Our team let the member off it; otherwise they paid it late. */
+    waived?: true;
   },
 ): Promise<void> {
   const {
@@ -506,6 +550,7 @@ async function neutraliseInvoicedOverageBase(
     overageEventId,
     supplyPaymentId,
     journalled,
+    waived,
   } = args;
   const key = `overage-recarve-invoice:${sidePaymentId}`;
 
@@ -524,8 +569,8 @@ async function neutraliseInvoicedOverageBase(
     supplyPaymentId,
     untaxedPaise: basePaise,
     reason:
-      `Overage base for side-payment ${sidePaymentId} was paid ` +
-      `directly by the member; credit it back against invoice ` +
+      `Overage base for side-payment ${sidePaymentId} was ` +
+      `${waived ? "waived by our team" : "paid directly by the member"}; credit it back against invoice ` +
       `${invoice?.invoiceNumber ?? invoiceId}`,
   });
 
@@ -536,6 +581,16 @@ async function neutraliseInvoicedOverageBase(
       { supplyPaymentId, invoiceId },
       creditedPaise,
     );
+  }
+  // The note carries no GST, so a base that held its booking's GST stays billed for it: an administrator decides.
+  if (creditedPaise < basePaise && outcome !== "FULLY_CREDITED") {
+    await warnChargesStillBilled(tx, supplyPaymentId, [
+      {
+        paymentId: supplyPaymentId,
+        invoiceId,
+        paise: basePaise - creditedPaise,
+      },
+    ]);
   }
   // On the billed payment, whose DISCOUNT a later refund returns; a journal not posted yet counts the leg itself.
   if (organizationId && creditedPaise > 0 && journalled) {
@@ -573,7 +628,7 @@ async function neutraliseInvoicedOverageBase(
       ? "no note issued — the invoice is already credited in full"
       : "NO credit note (invoice not issued / not found) — manual billing adjustment still needed";
   const summary =
-    `Late capture of overage side-payment ${sidePaymentId} after its ` +
+    `${waived ? "Waiver" : "Late capture"} of overage side-payment ${sidePaymentId} after its ` +
     `parent was invoiced — ${creditedPaise}p of its ${basePaise}p base moved onto ORG_RECEIVABLE by ` +
     `reversal ${key} and credited back on the invoice by ${creditNoteLabel}`;
   const context = {

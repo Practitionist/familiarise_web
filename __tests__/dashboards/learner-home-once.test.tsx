@@ -79,6 +79,24 @@ function consultation(
   } as unknown as TLearnerEventsResponse["consultations"][number];
 }
 
+const mentorship = {
+  id: "m_1",
+  status: "APPROVED",
+  sessionsTotal: 8,
+  sessionsPerWeek: 1,
+  sessionsRefunded: 0,
+  mentorshipPlan: {
+    title: "PM mentorship",
+    expertProfile: { user: { name: "Riya Menon", image: null } },
+  },
+  appointment: {
+    id: "appt_m",
+    organizationId: null,
+    payments: [],
+    occurrences: [occurrence("m1", 24 * 60)],
+  },
+} as unknown as TLearnerEventsResponse["mentorships"][number];
+
 const webinarSeat = {
   id: "w_1",
   status: "SCHEDULED",
@@ -122,6 +140,7 @@ const pending = (over: Partial<PendingPayment>): PendingPayment => ({
 
 interface Scene {
   consultations?: TLearnerEventsResponse["consultations"];
+  mentorships?: TLearnerEventsResponse["mentorships"];
   webinars?: TLearnerEventsResponse["webinars"];
   pendingPayments?: PendingPayment[];
 }
@@ -153,7 +172,7 @@ function renderHome(scene: Scene = {}) {
         viewerZone={{ zone: "Asia/Kolkata", own: true }}
         eventsData={{
           consultations: scene.consultations ?? [],
-          mentorships: [],
+          mentorships: scene.mentorships ?? [],
           webinars: scene.webinars ?? [],
           classes: [],
           trials: [],
@@ -198,6 +217,11 @@ describe("each booking and request shows once", () => {
       "href",
       `${BASE}/appointments/a2`,
     );
+  });
+
+  it("says how many of a mentorship's sessions are done, never booked", () => {
+    renderHome({ mentorships: [mentorship] });
+    expect(nextPanel().textContent).toContain("0 of 8 sessions done");
   });
 
   it("joins the session under way from the black panel", async () => {

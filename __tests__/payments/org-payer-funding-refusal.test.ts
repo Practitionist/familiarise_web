@@ -10,7 +10,11 @@ vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     billingAccount: { findUnique: vi.fn() },
-    programAssignment: { findFirst: vi.fn() },
+    programAssignment: {
+      findFirst: vi.fn(),
+      // No place of theirs starts later.
+      findMany: vi.fn(async () => []),
+    },
     organization: { findUnique: vi.fn() },
     orgMembership: { findUnique: vi.fn() },
   },

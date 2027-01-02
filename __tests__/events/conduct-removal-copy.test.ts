@@ -12,7 +12,7 @@ const SURFACES = [
   "app/(pages)/terms/page.tsx",
   "app/meetings/[id]/components/AttendeeModeration.tsx",
   "components/events/RemoveParticipantDialog.tsx",
-  "app/dashboard/expert/[expertId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
+  "components/events/EventRoster.tsx",
   "lib/support/conduct-removal-case.ts",
 ];
 

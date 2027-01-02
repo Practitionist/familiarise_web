@@ -20,6 +20,10 @@ import {
 import RazorpayCheckout, {
   type ExistingRazorpayOrder,
 } from "@/app/checkout/components/RazorpayCheckout";
+import {
+  gatewayFailureMessage,
+  reportUnmappedGatewayFailure,
+} from "@/lib/payments/gateway-failure-message";
 import { checkoutSuccessPath } from "@/lib/payments/pay-link-href";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -104,11 +108,14 @@ export function PayExistingOrder({
                     router.push(checkoutSuccessPath(order.orderId));
                   }}
                   onPaymentError={(error) => {
+                    if (error.fromGateway) {
+                      reportUnmappedGatewayFailure(error, "pay-link");
+                    }
                     report({
                       title: "Payment not completed",
                       description:
-                        error.description ??
-                        "The payment did not go through. Try again.",
+                        (error.fromGateway ? undefined : error.description) ??
+                        gatewayFailureMessage(error).description,
                       variant: "destructive",
                     });
                   }}

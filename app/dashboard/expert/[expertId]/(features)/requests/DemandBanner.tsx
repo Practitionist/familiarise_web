@@ -9,7 +9,7 @@ import { useDemandNotice } from "./use-demand-notice";
 
 /**
  * "You're in demand" on the Requests page, shown only when a load signal fires.
- * A paused expert sees the paused notice instead.
+ * A paused expert sees only the sessions-short line.
  */
 export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
   const notice = useDemandNotice(expertId);
@@ -17,7 +17,7 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
 
   return (
     <section
-      aria-label="You're in demand"
+      aria-label={notice.title}
       className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/50 dark:bg-amber-950/30 sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
@@ -25,7 +25,7 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
           <TrendingUp className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="min-w-0 space-y-1">
             <p className="text-sm font-semibold text-foreground">
-              You&apos;re in demand
+              {notice.title}
             </p>
             <ul className="space-y-0.5 text-sm text-foreground">
               {notice.lines.map((line) => (
@@ -45,6 +45,11 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
         </Button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        {notice.addHoursHref && (
+          <Button size="sm" variant="outline" asChild>
+            <Link href={notice.addHoursHref}>Add more hours</Link>
+          </Button>
+        )}
         {notice.pause && (
           <Button
             size="sm"
@@ -68,11 +73,6 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
         {notice.planLimitHref && (
           <Button size="sm" variant="outline" asChild>
             <Link href={notice.planLimitHref}>Limit plan clients</Link>
-          </Button>
-        )}
-        {notice.addHoursHref && (
-          <Button size="sm" variant="outline" asChild>
-            <Link href={notice.addHoursHref}>Add more hours</Link>
           </Button>
         )}
       </div>

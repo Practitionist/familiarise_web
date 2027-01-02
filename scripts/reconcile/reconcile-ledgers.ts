@@ -8,6 +8,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
 import { GIVEN_BACK_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
+import { WAIVED_REASONS } from "@/lib/payments/billing/overage-transitions";
 import { readBorneAgain } from "@/lib/payments/payouts/kept-pay";
 import { readTaxGivenBackWithShares } from "@/lib/payments/tax/tds-service";
 import {
@@ -51,6 +52,10 @@ export const RECONCILE_FINDING_KINDS = [
   "CREDIT_POOL_CONSUMED_DRIFT",
   "OVERAGE_COUNT_DRIFT",
   "OVERAGE_CHARGESTATUS_INTEGRITY",
+  // A booking its member pays whole was cancelled and nothing of their charge went back.
+  "MEMBER_CHARGE_AFTER_CANCEL",
+  // A booking gave a programme period back more than that period had counted for it.
+  "PROGRAM_PERIOD_RETURNED_TOO_MUCH",
   "REFUND_BOOKING_COHERENCE",
   "REVERSED_EARNING_WITHOUT_REFUND_TXN",
   "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
@@ -337,6 +342,28 @@ async function stepWalletBalance(ctx: StepCtx): Promise<void> {
   ctx.findings.push(...findings);
 }
 
+/**
+ * The charges whose session still counts as past the limit: all that stand, and one its member was refunded by hand or
+ * let off, for the session was not given back.
+ */
+const COUNTED_OVERAGE = {
+  OR: [
+    { chargeStatus: { not: "REVERSED" } },
+    {
+      chargeStatus: "REVERSED",
+      overageBehavior: "CHARGE_MEMBER",
+      chargeFailureReason: null,
+      payment: { paymentStatus: "SUCCEEDED" },
+      bookingUtilization: { reversedAt: null },
+    },
+    {
+      chargeStatus: "REVERSED",
+      chargeFailureReason: { in: WAIVED_REASONS },
+      bookingUtilization: { reversedAt: null },
+    },
+  ],
+} satisfies Prisma.OverageEventWhereInput;
+
 // --- (E): per ProgramAssignment engagement / credit-pool / overage meters (set-based) ---
 async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
   const liveAssignments = await ctx.db.programAssignment.findMany({
@@ -386,10 +413,7 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
       }),
       ctx.db.overageEvent.groupBy({
         by: ["programAssignmentId"],
-        where: {
-          programAssignmentId: { in: slice },
-          chargeStatus: { notIn: ["REVERSED"] },
-        },
+        where: { programAssignmentId: { in: slice }, ...COUNTED_OVERAGE },
         _count: { _all: true },
       }),
     ]);
@@ -456,6 +480,57 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
         },
       });
     }
+  }
+}
+
+/** Each booking's uses by period, ended ones too: a counter can agree with rows that took a use off the wrong period. */
+async function stepPeriodReturns(ctx: StepCtx): Promise<void> {
+  const periods = await ctx.db.programAssignment.findMany({
+    ...pageOptions(),
+    where: {
+      ...pageWhere(ctx),
+      ...(ctx.opts.organizationId && {
+        program: { contract: { organizationId: ctx.opts.organizationId } },
+      }),
+    },
+    select: {
+      id: true,
+      program: { select: { contract: { select: { organizationId: true } } } },
+    },
+  });
+  recordPage(ctx, periods);
+  if (periods.length === 0) return;
+  const below = await ctx.db.usageLedgerEntry.groupBy({
+    by: ["programAssignmentId", "paymentId"],
+    where: {
+      programAssignmentId: { in: periods.map((p) => p.id) },
+      paymentId: { not: null },
+    },
+    _sum: { engagementsConsumed: true, priceAtBookingPaise: true },
+    having: {
+      OR: [
+        { engagementsConsumed: { _sum: { lt: 0 } } },
+        { priceAtBookingPaise: { _sum: { lt: 0 } } },
+      ],
+    },
+  });
+  for (const row of below) {
+    const uses = row._sum?.engagementsConsumed ?? 0;
+    ctx.findings.push({
+      kind: "PROGRAM_PERIOD_RETURNED_TOO_MUCH",
+      programAssignmentId: row.programAssignmentId ?? undefined,
+      organizationId: periods.find((p) => p.id === row.programAssignmentId)
+        ?.program.contract.organizationId,
+      paymentId: row.paymentId ?? undefined,
+      expectedPaise: 0,
+      actualPaise: uses,
+      deltaPaise: uses,
+      details: {
+        unit: "engagements",
+        pricePaise: sumPaise(row._sum?.priceAtBookingPaise),
+        note: "A payment's UsageLedgerEntry rows for this period come to less than zero, so a use counted in another period was given back to this one. Compare its rows by programAssignmentId; reverseBookingUtilization() gives each use back to the period that counted it.",
+      },
+    });
   }
 }
 
@@ -533,6 +608,90 @@ async function stepOverageIntegrity(ctx: StepCtx): Promise<void> {
         invoiceLineItemId: ev.invoiceLineItemId,
         settledAt: ev.settledAt?.toISOString() ?? null,
         note: "OverageEvent link/state invariant violated: CHARGE_MEMBER pending/failed/charged without a side-Payment, CHARGE_ORG accrued without an InvoiceLineItem, CHARGE_ORG charged with neither an InvoiceLineItem nor a booking Payment carrying the WALLET leg that collected it, or CHARGED without settledAt. Trace the transitionOverage() path that produced this state.",
+      },
+    });
+  }
+}
+
+/** A cancelled booking whose own payment is ₹0 because its member pays it whole, with no refund made or owed for it. */
+async function stepMemberChargeAfterCancel(ctx: StepCtx): Promise<void> {
+  const charges = await ctx.db.overageEvent.findMany({
+    ...pageOptions(),
+    relationLoadStrategy: "join",
+    where: {
+      ...pageWhere(ctx),
+      ...(ctx.opts.organizationId && {
+        programAssignment: {
+          program: { contract: { organizationId: ctx.opts.organizationId } },
+        },
+      }),
+      overageBehavior: "CHARGE_MEMBER",
+      chargeStatus: { in: ["PENDING", "CHARGED"] },
+      basePaise: { gt: 0 },
+      bookingUtilization: {
+        payment: {
+          amountPaise: 0,
+          refundOwedKey: null,
+          refunds: { none: {} },
+          appointment: {
+            occurrences: { none: { completionStatus: "COMPLETED" } },
+            OR: [
+              { consultation: { status: "CANCELLED" } },
+              { webinar: { status: "CANCELLED" } },
+              { class: { status: "CANCELLED" } },
+            ],
+          },
+        },
+      },
+    },
+    select: {
+      id: true,
+      marginalPaise: true,
+      chargeStatus: true,
+      paymentId: true,
+      programAssignmentId: true,
+      programAssignment: {
+        select: {
+          program: {
+            select: { contract: { select: { organizationId: true } } },
+          },
+        },
+      },
+      bookingUtilization: {
+        select: {
+          payment: {
+            select: {
+              id: true,
+              userId: true,
+              appointment: {
+                select: { consultation: { select: { cancelledById: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  recordPage(ctx, charges);
+  for (const charge of charges) {
+    const { payment } = charge.bookingUtilization;
+    // A learner who cancels too late gets nothing back, by the policy.
+    if (payment.appointment?.consultation?.cancelledById === payment.userId) {
+      continue;
+    }
+    ctx.findings.push({
+      kind: "MEMBER_CHARGE_AFTER_CANCEL",
+      programAssignmentId: charge.programAssignmentId,
+      organizationId: charge.programAssignment.program.contract.organizationId,
+      expectedPaise: 0,
+      actualPaise: charge.marginalPaise,
+      deltaPaise: charge.marginalPaise,
+      details: {
+        overageEventId: charge.id,
+        chargeStatus: charge.chargeStatus,
+        bookingPaymentId: payment.id,
+        memberPaymentId: charge.paymentId,
+        note: "The booking was cancelled, its own payment is ₹0 because its member pays for it, and no refund was made or is owed. Once the member has paid, refund the booking's payment and their money goes back. While they have not, wait: the charge lapses after 14 days, and the booking's payment is refunded then.",
       },
     });
   }
@@ -1855,6 +2014,8 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
       );
     },
   ],
+  ["memberChargeAfterCancel", stepMemberChargeAfterCancel],
+  ["periodReturns", stepPeriodReturns],
 ];
 
 const countsSchema = z.object({

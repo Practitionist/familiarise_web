@@ -25,6 +25,10 @@ import {
   vi,
   type Mock,
 } from "vitest";
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -125,6 +129,7 @@ vi.mock("../../lib/cron/with-cron-lock", () => ({
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
   // #1780 D-5 — the per-seat ledgers read before the cancel transaction.
   classSeriesLedgers: vi.fn().mockResolvedValue(new Map()),
+  previewEventSeats: vi.fn(async () => ({ plans: new Map() })),
   stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
@@ -146,6 +151,13 @@ vi.mock("../../lib/stream/access-revocation", () => ({
 import "../fixtures/appointment-route-edges";
 import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
+vi.mock("../../lib/email/senders/booking", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-cancel-emails")>(
+      "../fixtures/no-cancel-emails",
+    )
+  ).noCancelEmails(),
+);
 vi.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
@@ -559,6 +571,17 @@ describe("CancelAppointmentSchema", () => {
 // Reschedule Route Handler — POST
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/** No session leaves its time and no status moves while a move is asked for. */
+function expectNothingReleased(mockTx: ReturnType<typeof cancelRescheduleTx>) {
+  expect(
+    mockTx.appointmentOccurrence.updateManyAndReturn,
+  ).not.toHaveBeenCalled();
+  for (const [call] of mockTx.appointmentOccurrence.updateMany.mock.calls) {
+    expect(call).toMatchObject({ data: { updatedAt: expect.any(Date) } });
+  }
+  expect(mockTx.bookingStatusHistory.create).not.toHaveBeenCalled();
+}
+
 describe("Reschedule Route Handler - POST", () => {
   let mockTx: ReturnType<typeof makeMockTx>;
 
@@ -842,46 +865,24 @@ describe("Reschedule Route Handler - POST", () => {
   // ─── CONSULTATION Reschedule ────────────────────────────────────────────
 
   describe("CONSULTATION", () => {
-    it("should mark all slots as tentative and update status to PENDING", async () => {
-      const appointment = makeConsultationAppointment();
-      mockTx.appointment.findUnique.mockResolvedValue(appointment);
+    it("keeps the session and the booking as they are, and opens the one request", async () => {
+      mockTx.appointment.findUnique.mockResolvedValue(
+        makeConsultationAppointment(),
+      );
 
-      const req = makeRescheduleRequest("apt-1", "CONSULTATION");
-      const res = await rescheduleHandler(req, makeParams("apt-1"));
+      const res = await rescheduleHandler(
+        makeRescheduleRequest("apt-1", "CONSULTATION"),
+        makeParams("apt-1"),
+      );
       const body = await res.json();
 
       expect(res.status).toBe(200);
-      expect(body.success).toBe(true);
       expect(body.rescheduleType).toBe("entire_booking");
       expect(body.slotsAffected).toBe(2);
-
-      // Verify slots marked tentative by appointmentId (non-subscription path)
-      expect(
-        mockTx.appointmentOccurrence.updateManyAndReturn,
-      ).toHaveBeenCalledWith(
-        // objectContaining: `select` is the helper's own business.
-        expect.objectContaining({
-          where: {
-            appointmentId: "apt-1",
-            // #837 — reschedule never resurrects COMPLETED/CANCELLED history
-            completionStatus: { in: ["SCHEDULED"] },
-          },
-          data: { isTentative: true, completionStatus: "RESCHEDULED" },
-        }),
-      );
-
-      // Verify consultation status reverted
-      expect(mockTx.consultation.updateMany).toHaveBeenCalledWith({
-        where: {
-          id: "cons-1",
-          status: { in: ["APPROVED"] },
-        },
-        // E2E-audit P0 — the PENDING flip MUST refresh requestedAt. The
-        // stale-request expiry sweep keys its PENDING cohort on that column,
-        // so a reschedule that left the original timestamp made any booking
-        // older than 48h read as stale: the next hourly run EXPIRED and fully
-        // refunded a live booking whose proposal was still open.
-        data: { status: "PENDING", requestedAt: expect.any(Date) },
+      expectNothingReleased(mockTx);
+      expect(mockTx.consultation.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: "cons-1", status: "APPROVED" },
+        data: { updatedAt: expect.any(Date) },
       });
     });
   });
@@ -1019,78 +1020,36 @@ describe("Reschedule Route Handler - POST", () => {
   // ─── MENTORSHIP Reschedule ────────────────────────────────────────────
 
   describe("MENTORSHIP", () => {
-    it("should mark ALL mentorship slots tentative when no slotIds provided", async () => {
-      // the mentorship is ONE wrapper; every session is a row on it.
-      const appointment = makeMentorshipAppointment();
-      mockTx.appointment.findUnique.mockResolvedValue(appointment);
+    it.each([
+      [undefined, "entire_booking", 2],
+      [["slot-1"], "individual_session", 1],
+    ])(
+      "sessions named %j: %s, and the plan stays as it is",
+      async (slotIds, type, affected) => {
+        mockTx.appointment.findUnique.mockResolvedValue(
+          makeMentorshipAppointment(),
+        );
 
-      const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
-      const res = await rescheduleHandler(req, makeParams("apt-1"));
-      const body = await res.json();
+        const res = await rescheduleHandler(
+          makeRescheduleRequest(
+            "apt-1",
+            "MENTORSHIP",
+            slotIds ? { slotIds } : undefined,
+          ),
+          makeParams("apt-1"),
+        );
+        const body = await res.json();
 
-      expect(res.status).toBe(200);
-      expect(body.success).toBe(true);
-      expect(body.rescheduleType).toBe("entire_booking");
-
-      // Should mark every live row of the one wrapper tentative
-      expect(
-        mockTx.appointmentOccurrence.updateManyAndReturn,
-      ).toHaveBeenCalledWith(
-        // objectContaining: `select` is the helper's own business.
-        expect.objectContaining({
-          where: {
-            appointmentId: "apt-1",
-            completionStatus: { in: ["SCHEDULED"] },
-          },
-          data: { isTentative: true, completionStatus: "RESCHEDULED" },
-        }),
-      );
-
-      // Should update mentorship status
-      expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
-        where: {
-          id: "sub-1",
-          status: { in: ["APPROVED"] },
-        },
-        // E2E-audit P0 — the PENDING flip MUST refresh requestedAt. The
-        // stale-request expiry sweep keys its PENDING cohort on that column,
-        // so a reschedule that left the original timestamp made any booking
-        // older than 48h read as stale: the next hourly run EXPIRED and fully
-        // refunded a live booking whose proposal was still open.
-        data: { status: "PENDING", requestedAt: expect.any(Date) },
-      });
-    });
-
-    it("should mark only specified slots when slotIds provided (individual)", async () => {
-      const appointment = makeMentorshipAppointment();
-      mockTx.appointment.findUnique.mockResolvedValue(appointment);
-
-      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
-        slotIds: ["slot-1"],
-      });
-      const res = await rescheduleHandler(req, makeParams("apt-1"));
-      const body = await res.json();
-
-      expect(res.status).toBe(200);
-      expect(body.rescheduleType).toBe("individual_session");
-      expect(body.slotsAffected).toBe(1);
-
-      // #1554 — one row is one session, so exactly the named rows are
-      // released; releasing by appointment would free the whole programme.
-      expect(
-        mockTx.appointmentOccurrence.updateManyAndReturn,
-      ).toHaveBeenCalledWith(
-        // objectContaining: `select` is the helper's own business.
-        expect.objectContaining({
-          where: {
-            appointmentId: "apt-1",
-            id: { in: ["slot-1"] },
-            completionStatus: { in: ["SCHEDULED"] },
-          },
-          data: { isTentative: true, completionStatus: "RESCHEDULED" },
-        }),
-      );
-    });
+        expect(res.status).toBe(200);
+        expect(body.rescheduleType).toBe(type);
+        expect(body.slotsAffected).toBe(affected);
+        expectNothingReleased(mockTx);
+        expect(mockTx.mentorship.updateMany).toHaveBeenCalledExactlyOnceWith({
+          where: { id: "sub-1", status: "APPROVED" },
+          data: { updatedAt: expect.any(Date) },
+        });
+      },
+    );
 
     it("should return 'multiple_sessions' type when slotIds span multiple sessions", async () => {
       const appointment = makeMentorshipAppointment();
@@ -1110,7 +1069,7 @@ describe("Reschedule Route Handler - POST", () => {
       expect(body.slotsAffected).toBe(2);
     });
 
-    it("answers 409 when the partial path's locking touch matches no live parent", async () => {
+    it("answers 409 when the locking touch matches no live parent", async () => {
       // #1583 A-P0-03 — the touch is an updateMany so the row lock is held
       // to commit; a zero count means a sweep terminalised the parent first.
       const appointment = makeMentorshipAppointment();
@@ -1208,34 +1167,24 @@ describe("Reschedule Route Handler - POST", () => {
 
   // ─── Response Messages ──────────────────────────────────────────────────
 
-  it("should return 'All sessions marked' message for entire_booking", async () => {
+  it("says the session keeps its time until a new one is set", async () => {
     mockTx.appointment.findUnique.mockResolvedValue(
-      makeConsultationAppointment(),
+      makeMentorshipAppointment(),
     );
 
-    const req = makeRescheduleRequest("apt-1", "CONSULTATION");
-    const res = await rescheduleHandler(req, makeParams("apt-1"));
-    const body = await res.json();
+    const res = await rescheduleHandler(
+      makeRescheduleRequest("apt-1", "MENTORSHIP", { slotIds: ["slot-1"] }),
+      makeParams("apt-1"),
+    );
 
-    expect(body.message).toContain("All sessions marked for rescheduling");
-  });
-
-  it("should return session(s) message for partial reschedule", async () => {
-    const appointment = makeMentorshipAppointment();
-    mockTx.appointment.findUnique.mockResolvedValue(appointment);
-
-    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
-      slotIds: ["slot-1"],
-    });
-    const res = await rescheduleHandler(req, makeParams("apt-1"));
-    const body = await res.json();
-
-    expect(body.message).toContain("session(s) marked for rescheduling");
+    expect((await res.json()).message).toContain(
+      "The session keeps its time until a new one is set",
+    );
   });
 
   // ─── Edge Cases ─────────────────────────────────────────────────────────
 
-  it("replays the committed answer for a repeated Idempotency-Key instead of releasing again", async () => {
+  it("replays the committed answer for a repeated Idempotency-Key instead of asking again", async () => {
     mockTx.appointment.findUnique.mockResolvedValue(
       makeConsultationAppointment(),
     );
@@ -1267,7 +1216,7 @@ describe("Reschedule Route Handler - POST", () => {
     expect((prisma.$transaction as Mock).mock.calls.length).toBe(releases);
   });
 
-  it("refuses a malformed session list rather than releasing the whole booking", async () => {
+  it("refuses a malformed session list rather than moving the whole booking", async () => {
     mockTx.appointment.findUnique.mockResolvedValue(
       makeMentorshipAppointment(),
     );
@@ -1302,7 +1251,6 @@ describe("Reschedule Route Handler - POST", () => {
       occurrences: [],
     });
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
-    mockTx.appointmentOccurrence.updateManyAndReturn.mockResolvedValueOnce([]);
 
     const req = makeRescheduleRequest("apt-1", "CONSULTATION");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1312,17 +1260,17 @@ describe("Reschedule Route Handler - POST", () => {
     expect(body.code).toBe("NO_RESCHEDULABLE_SLOTS");
   });
 
-  it("should return 409 NO_RESCHEDULABLE_SLOTS when booking has occurrences but zero live slots moved", async () => {
-    const appointment = makeConsultationAppointment();
-    mockTx.appointment.findUnique.mockResolvedValue(appointment);
-    mockTx.appointmentOccurrence.updateManyAndReturn.mockResolvedValueOnce([]);
+  it("answers 409 when a session ended between the read and the write", async () => {
+    mockTx.appointment.findUnique.mockResolvedValue(
+      makeConsultationAppointment(),
+    );
+    mockTx.appointmentOccurrence.updateMany.mockResolvedValueOnce({ count: 1 });
 
     const req = makeRescheduleRequest("apt-1", "CONSULTATION");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
-    const body = await res.json();
 
     expect(res.status).toBe(409);
-    expect(body.code).toBe("NO_RESCHEDULABLE_SLOTS");
+    expect((await res.json()).code).toBe("NOT_RESCHEDULABLE");
   });
 
   it("refuses a party release of a parked session as nothing to move, not as a 24-hour window", async () => {
@@ -1335,7 +1283,6 @@ describe("Reschedule Route Handler - POST", () => {
       ],
     });
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
-    mockTx.appointmentOccurrence.updateManyAndReturn.mockResolvedValueOnce([]);
 
     const req = makeRescheduleRequest("apt-1", "CONSULTATION");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1345,7 +1292,7 @@ describe("Reschedule Route Handler - POST", () => {
     expect(body.code).toBe("NO_RESCHEDULABLE_SLOTS");
   });
 
-  it("releases only SCHEDULED rows for a party, so a restore never revives a parked one", async () => {
+  it("names only booked sessions, so a move never touches a parked one", async () => {
     mockTx.appointment.findUnique.mockResolvedValue(
       makeConsultationAppointment({
         occurrences: [
@@ -1362,9 +1309,11 @@ describe("Reschedule Route Handler - POST", () => {
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 
     expect(res.status).toBe(200);
-    const flip = mockTx.appointmentOccurrence.updateManyAndReturn.mock
-      .calls[0][0] as { where: { completionStatus: unknown } };
-    expect(flip.where.completionStatus).toEqual({ in: ["SCHEDULED"] });
+    expect(mockTx.rescheduleRequest.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ releasedOccurrenceIds: ["slot-1"] }),
+      }),
+    );
   });
 
   it("should return 500 for unexpected errors", async () => {
@@ -1714,7 +1663,7 @@ describe("Cancel Route Handler - POST", () => {
         appointmentType: "CONSULTATION",
         reason: "OTHER",
       }),
-      undefined,
+      expect.not.objectContaining({ required: expect.anything() }),
     );
   });
 
@@ -1974,7 +1923,9 @@ describe("Cancel Route Handler - POST", () => {
         cancelledBy: "expert",
       }),
       // The host side cancelled: the buyer hears it whatever their switches say.
-      { required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] } },
+      expect.objectContaining({
+        required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] },
+      }),
     );
   });
 
@@ -1999,7 +1950,7 @@ describe("Cancel Route Handler - POST", () => {
       expect.objectContaining({
         cancelledBy: "learner",
       }),
-      undefined,
+      expect.not.objectContaining({ required: expect.anything() }),
     );
   });
 

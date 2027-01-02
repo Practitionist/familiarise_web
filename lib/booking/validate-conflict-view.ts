@@ -63,7 +63,10 @@ export function conflictDetailsBySlot(
 }
 
 import type prisma from "@/lib/prisma";
+import { withMovingSessionsGivenUp } from "@/lib/appointments/open-move";
+import { OPEN_MOVE_READ } from "@/lib/booking/open-move";
 
+/** The event's own unconfirmed sessions and those on the move: a new time may sit on top of them. */
 export async function findTentativeOccurrenceIdsForEvent(
   db: {
     appointment?: Partial<Pick<(typeof prisma)["appointment"], "findMany">>;
@@ -72,19 +75,21 @@ export async function findTentativeOccurrenceIdsForEvent(
 ): Promise<string[]> {
   const rows =
     (await db.appointment?.findMany?.({
-      where: {
-        ...where,
-        occurrences: { some: { isTentative: true, deletedAt: null } },
-      },
+      where,
       select: {
         id: true,
         occurrences: {
-          where: { isTentative: true, deletedAt: null },
-          select: { id: true },
+          where: { deletedAt: null },
+          select: { id: true, isTentative: true, completionStatus: true },
         },
+        rescheduleRequests: OPEN_MOVE_READ,
       },
     })) ?? [];
-  return rows.flatMap((a) => (a.occurrences ?? []).map((o) => o.id));
+  return rows.flatMap((row) =>
+    withMovingSessionsGivenUp(row)
+      .occurrences.filter((o) => o.isTentative)
+      .map((o) => o.id),
+  );
 }
 
 export function categorizeValidationErrors(args: {

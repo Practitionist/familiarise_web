@@ -134,6 +134,7 @@ export const CREDENTIAL_EMAIL_TYPES: readonly string[] = [
   "EMAIL_CHANGE_UNDO",
   "PRIVACY_IDENTITY_CODE",
   "PRIVACY_EXPORT_LINK",
+  "COMPANY_ADDRESS_CODE",
   "ORG_INVITATION",
 ];
 const CREDENTIAL_EMAIL_TYPE_SET: ReadonlySet<string> = new Set(

@@ -65,7 +65,7 @@ describe("sweepAbandonedOverageCharges (#785)", () => {
 
     const r = await sweepAbandonedOverageCharges({ ageDays: 7 });
 
-    expect(r).toMatchObject({ scanned: 2, failed: 2 });
+    expect(r).toEqual({ scanned: 2, writtenOff: 2, failed: 0 });
     const where = mockFindMany.mock.calls[0][0].where;
     expect(where.chargeStatus).toBe("PENDING");
     expect(where.overageBehavior).toBe("CHARGE_MEMBER");
@@ -105,7 +105,7 @@ describe("sweepAbandonedOverageCharges (#785)", () => {
   it("empty scan → no transition", async () => {
     mockFindMany.mockResolvedValue([]);
     const r = await sweepAbandonedOverageCharges();
-    expect(r).toMatchObject({ scanned: 0, failed: 0 });
+    expect(r).toEqual({ scanned: 0, writtenOff: 0, failed: 0 });
     expect(mockTransition).not.toHaveBeenCalled();
   });
 });

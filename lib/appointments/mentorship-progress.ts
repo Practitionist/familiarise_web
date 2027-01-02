@@ -29,15 +29,43 @@ function wasSold(
 
 type SoldTerms = Parameters<typeof schedulableSessionsOf>[0];
 type ProposalCarrier = Parameters<typeof openProposalTarget>[0][number];
+/** A booking's wrapper: its open move, and its payments where the read carries them. */
+type SoldCarrier =
+  | (NonNullable<ProposalCarrier> & {
+      payments?: ReadonlyArray<{ paymentStatus?: string }> | null;
+    })
+  | null
+  | undefined;
 
-/** Whether the plan was sold; a request nobody approved has no total to count against. */
+/**
+ * A paid mentorship with no session yet is stored PENDING, but nobody answers
+ * it: the expert owes its first times.
+ */
+export function awaitsFirstTimes(plan: {
+  kind?: string | null;
+  status: string | null | undefined;
+  paid?: boolean;
+  liveSessions: number;
+}): boolean {
+  return (
+    plan.kind === "MENTORSHIP" &&
+    plan.status?.toUpperCase() === "PENDING" &&
+    plan.paid === true &&
+    plan.liveSessions === 0
+  );
+}
+
+/** Whether the plan was sold: approved, or paid and waiting for its first times. A request neither paid nor approved has no total to count against. */
 export function isSoldPlan(
   status: string,
-  appointments: readonly ProposalCarrier[],
+  appointments: readonly SoldCarrier[],
 ): boolean {
-  return wasSold(
-    status,
-    openProposalTarget(appointments)?.proposal.originStatus,
+  const paid = appointments.some((a) =>
+    a?.payments?.some((p) => p.paymentStatus === "SUCCEEDED"),
+  );
+  return (
+    (status === "PENDING" && paid) ||
+    wasSold(status, openProposalTarget(appointments)?.proposal.originStatus)
   );
 }
 
@@ -45,7 +73,7 @@ export function isSoldPlan(
 function soldPlanTotal(
   mentorship: SoldTerms | null | undefined,
   status: string,
-  appointments: readonly ProposalCarrier[],
+  appointments: readonly SoldCarrier[],
   liveCount: number,
 ): number {
   const sold =
@@ -63,7 +91,7 @@ export function planProgressOf(args: {
   mentorship: SoldTerms | null | undefined;
   /** The mentorship's status, upper-cased. */
   status: string;
-  appointments: readonly ProposalCarrier[];
+  appointments: readonly SoldCarrier[];
   /** The plan's live (not cancelled, released or deleted) sessions. */
   live: ReadonlyArray<{ completionStatus?: string | null; parked?: boolean }>;
 }): { total: number; completed: number } {

@@ -6,6 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { readPayoutReadiness } from "@/lib/data/org-payouts";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -18,5 +19,7 @@ export async function GET(
     canHost: true,
   });
   if (access.error) return access.error;
-  return NextResponse.json(await readPayoutReadiness(orgId));
+  return NextResponse.json(
+    withAmountCurrency(await readPayoutReadiness(orgId)),
+  );
 }

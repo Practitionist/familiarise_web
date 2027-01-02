@@ -10,7 +10,10 @@ import { CancellationReason } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/admin/analytics/cancellations
@@ -205,14 +208,14 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({
-      summary: {
+      summary: withSettlementCurrency({
         totalCancellations,
         cancellationRate: `${cancellationRate}%`,
         totalBookingsInPeriod: totalBookings,
         potentialRefundAmount,
         actualRefundedAmount: sumPaise(refunds._sum?.amountPaise),
         refundCount: refunds._count,
-      },
+      }),
       byReason,
       byType,
       monthlyTrend,

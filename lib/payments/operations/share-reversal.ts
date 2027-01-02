@@ -32,6 +32,7 @@ import {
   sharesGivenBackApart,
   type TakenSessionPay,
 } from "@/lib/payments/payouts/session-pay";
+import { memberLossOf } from "@/lib/payments/billing/member-loss";
 import type { SaleByValue } from "@/lib/payments/billing/plan-payers-read";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { prorate } from "@/lib/payments/utils/money";
@@ -60,7 +61,12 @@ type SharedPayment = Pick<
     { include: typeof PAYMENT_SHARES_INCLUDE },
     "findUniqueOrThrow"
   >,
-  "id" | "amountPaise" | "earnings" | "organizationEarnings"
+  | "id"
+  | "amountPaise"
+  | "organizationId"
+  | "taxAmountPaise"
+  | "earnings"
+  | "organizationEarnings"
 >;
 
 /** What takes the shares back, as the reversal rows, the tax and the clawback journals name it. */
@@ -325,10 +331,41 @@ export async function splitShares(
   return { expert: expert.take, org: org.take, failed, spared };
 }
 
+/** How much of the whole sale is reversed once the booking's payment gave back `reversedPaise`, members' lost payments included. */
+async function saleReversed(
+  tx: Tx,
+  payment: SharedPayment,
+  reversedPaise: number,
+  byValue: SaleByValue | null,
+): Promise<{ salePaise: number; salesReversed: number }> {
+  const own = {
+    salePaise: byValue?.salePaise ?? payment.amountPaise,
+    salesReversed: byValue?.valueOf(reversedPaise) ?? reversedPaise,
+  };
+  const loss = await memberLossOf(
+    tx,
+    payment,
+    byValue && {
+      salePaise: byValue.salePaise,
+      taxPaise: byValue.taxBesideMembers(payment.taxAmountPaise ?? 0),
+    },
+  );
+  if (!loss) return own;
+  const ownPart =
+    own.salePaise > 0
+      ? prorate(loss.salePaise, own.salesReversed, own.salePaise)
+      : 0;
+  return {
+    salePaise: loss.salePaise,
+    salesReversed: Math.min(loss.salePaise, ownPart + loss.lostPaise),
+  };
+}
+
 /**
  * Brings every share of the payment to its floored part of a sale reversed up to `reversedPaise` in all, less what it
  * already gave back or the platform already bears for it, so split reversals round as one. A plan with extra sessions
- * others paid for is measured by its sessions (`saleByValue`).
+ * others paid for is measured by its sessions (`saleByValue`). What the bank took from a member beside the booking is
+ * reversed too, whichever door runs.
  */
 export async function reverseShares(
   tx: Tx,
@@ -336,8 +373,12 @@ export async function reverseShares(
   reversedPaise: number,
   by: ShareReversalBy,
 ) {
-  const salePaise = by.byValue?.salePaise ?? payment.amountPaise;
-  const salesReversed = by.byValue?.valueOf(reversedPaise) ?? reversedPaise;
+  const { salePaise, salesReversed } = await saleReversed(
+    tx,
+    payment,
+    reversedPaise,
+    by.byValue ?? null,
+  );
   const shareReversal = (total: number, reversed: number): number =>
     Math.max(0, prorate(total, salesReversed, salePaise) - reversed);
 

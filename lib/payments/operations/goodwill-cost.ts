@@ -13,7 +13,11 @@ import { KEPT_PAY_FAMILY } from "@/lib/payments/payouts/kept-pay";
 import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
-import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
+import {
+  GST_CUTOFF_SELECT,
+  type InvoicedSale,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
 import { newId } from "@/lib/ids/new-id";
 import type { Tx } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
@@ -24,7 +28,13 @@ import {
 import { GOODWILL_NAME_PREFIX, sessionMissOf } from "./platform-miss";
 import { returnCoveredOrgCharges } from "./refund";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
-import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
+import { settleInvoicesCreditedFor } from "@/lib/payments/billing/org-invoice-settlement";
+import { hasBookingJournal } from "@/lib/payments/billing/overage-base-carve";
+import {
+  saleByValue,
+  type SaleByValue,
+} from "@/lib/payments/billing/plan-payers-read";
+import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
 
 type Taken = Parameters<typeof takenOffPaise>[0];
 type GoodwillPayment = {
@@ -82,12 +92,11 @@ export function sharesAfterRefund(
  * credit-note cutoff as it stands now.
  */
 export async function goodwillCostPaise(
-  tx: Pick<Tx, "ledgerEntry" | "refund">,
-  payment: {
+  tx: Pick<Tx, "ledgerEntry" | "refund" | "webhookEvent">,
+  payment: InvoicedSale & {
     id: string;
     amountPaise: number;
     taxAmountPaise: number | null;
-    createdAt: Date;
   },
   coveredPaise: number,
 ): Promise<number> {
@@ -116,7 +125,7 @@ export async function goodwillCostPaise(
     });
     return prorate(sumPaise(booked._sum.amountPaise), coveredPaise, givenPaise);
   }
-  return isPastGstCreditNoteCutoff(payment.createdAt)
+  return (await isPastConsumerGstCutoff(tx, payment))
     ? coveredPaise
     : coveredPaise -
         prorate(payment.taxAmountPaise ?? 0, coveredPaise, payment.amountPaise);
@@ -163,8 +172,9 @@ export function undeliveredDuePaise(
   return Math.max(0, share - returned);
 }
 
-const COVER_INCLUDE = {
+export const COVER_INCLUDE = {
   ...PAYMENT_SHARES_INCLUDE,
+  consumerInvoice: GST_CUTOFF_SELECT.consumerInvoice,
   appointment: { select: { mentorshipId: true } },
   refunds: {
     select: {
@@ -276,10 +286,11 @@ export async function coverWithGoodwill(
       },
     ].filter((p) => p.amountPaise > 0),
   });
+  await settleInvoicesCreditedFor(tx, payment.id);
 }
 
 /** What each share gave back, off what is payable to it. */
-const shareDebits = (
+export const shareDebits = (
   payment: {
     earnings: readonly { id: string; expertProfileId: string }[];
     organizationEarnings: readonly { id: string; organizationId: string }[];
@@ -305,6 +316,98 @@ const shareDebits = (
       amountPaise: ofOrg.get(o.id) ?? 0,
     })),
   ].filter((p) => p.amountPaise > 0);
+
+/** How a booking its member paid whole is measured: on its price, which its own ₹0 payment does not name. */
+export const wholePriceOf = (pricePaise: number): SaleByValue => ({
+  salePaise: pricePaise,
+  valueOf: (paise) => paise,
+  gstOf: (paise, taxPaise) => prorate(taxPaise, paise, pricePaise),
+  forMembers: { bookedPaise: 0, leftPaise: 0 },
+  taxBesideMembers: () => 0,
+});
+
+/**
+ * The shares of a booking its member paid whole, once `reversedPaise` of its `pricePaise` has gone back: the expert's
+ * pay, the host organisation's, our fee and the GST come off by that part, against the discount that stood in for the
+ * member's money. The member's own payment gives back that money itself.
+ */
+export async function takeSharesPaidByMember(
+  tx: Tx,
+  back: {
+    paymentId: string;
+    refundId: string;
+    /** The refund's own key, which may name one session. */
+    dedupeKey: string | null;
+    paise: number;
+    reversedPaise: number;
+    pricePaise: number;
+    reason: string;
+    initiatedByUserId: string | null;
+  },
+): Promise<void> {
+  const { paymentId, refundId, pricePaise, reversedPaise } = back;
+  await stopPayoutsForRefundTx(tx, paymentId);
+  const payment = await tx.payment.findUniqueOrThrow({
+    relationLoadStrategy: "join",
+    where: { id: paymentId },
+    include: COVER_INCLUDE,
+  });
+  const { appliedByEarning, appliedByOrgEarning } = await reverseShares(
+    tx,
+    payment,
+    reversedPaise,
+    {
+      source: { cause: "REFUND", refundId },
+      refundId,
+      key: refundId,
+      amountPaise: back.paise,
+      reason: back.reason,
+      initiatedByUserId: back.initiatedByUserId,
+      miss: await sessionMissOf(tx, paymentId, back.dedupeKey),
+      byValue: wholePriceOf(pricePaise),
+    },
+  );
+  if (back.paise <= 0 || !(await hasBookingJournal(tx, paymentId))) return;
+  const { gstReversedPaise } = await refundReversalBasis(
+    tx,
+    paymentId,
+    (paise) => paise,
+    false,
+  );
+  const gst = (await isPastConsumerGstCutoff(tx, payment))
+    ? 0
+    : Math.max(
+        0,
+        prorate(payment.taxAmountPaise ?? 0, reversedPaise, pricePaise) -
+          gstReversedPaise,
+      );
+  const shares = shareDebits(payment, appliedByEarning, appliedByOrgEarning);
+  const fee = back.paise - gst - shares.reduce((n, p) => n + p.amountPaise, 0);
+  const postings: Posting[] = [
+    ...shares,
+    {
+      account: { kind: "GST_PAYABLE" },
+      direction: "DEBIT",
+      amountPaise: gst,
+    },
+    {
+      account: { kind: "PLATFORM_FEE" },
+      direction: fee > 0 ? "DEBIT" : "CREDIT",
+      amountPaise: Math.abs(fee),
+    },
+    {
+      account: { kind: "DISCOUNT" },
+      direction: "CREDIT",
+      amountPaise: back.paise,
+    },
+  ];
+  await postLedgerTxn(tx, {
+    idempotencyKey: `refund:${refundId}`,
+    kind: "REFUND",
+    paymentId,
+    postings: postings.filter((p) => p.amountPaise > 0),
+  });
+}
 
 /**
  * A plan closed owing its booking's payer nothing, while its member got their part of a session back: the shares give

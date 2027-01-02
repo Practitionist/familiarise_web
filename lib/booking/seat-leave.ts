@@ -12,11 +12,16 @@
  *     refunded in full outside it; a next session the host moved after the
  *     purchase waives the window;
  *   - a class, before or after its first session, refunds each remaining
- *     session at its own notice on the platform ladder.
+ *     session at its own notice on the ladder the seat was sold under.
  * The refund runs after the commit through the seat front door, keyed
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
 
+import { type UnpaidCharge } from "@/lib/appointments/payment-display";
+import {
+  oneAtSessionPrice,
+  unpaidChargeAfter,
+} from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { Prisma } from "@prisma/client";
 
@@ -24,13 +29,14 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
+  classLeaveRule,
   eventRefundWindowHours,
-  PLATFORM_DEFAULT_TERMS,
   quoteClassSeatRefund,
 } from "@/lib/payments/operations/cancellation-policy";
 import {
   POLICY_TERMS_INCLUDE,
   termsFromPolicyRow,
+  type PolicyRow,
 } from "@/lib/payments/operations/cancellation-policy-store";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -55,8 +61,13 @@ import {
 } from "@/lib/stream/access-revocation";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
-import { notifySeatRemoved } from "./seat-removed-notice";
-import { refundStartedText } from "@/lib/notifications/refund-wording";
+import {
+  bookingIsFrozen,
+  REFUND_WAITS_FOR_DISPUTE_TEXT,
+} from "@/lib/payments/dispute-guard";
+import { cancelMoneyText, paidWithOf } from "./cancel-notice";
+import { stageSeatRemoved } from "./seat-removed-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { BookingRuleError } from "./booking-rule-error";
 import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import { seatLedger, seriesLedger, type SeatLedger } from "./class-series";
@@ -98,6 +109,8 @@ type Seat = {
   sessionsPurchased: number | null;
   /** The class session numbers it was sold; empty on a webinar seat. */
   sessionsSold: number[];
+  /** The ladder a class seat was sold under; null reads the platform ladder. */
+  cancellationPolicy: PolicyRow | null;
 };
 
 const HOUR_MS = 3_600_000;
@@ -150,8 +163,13 @@ async function webinarWindowHours(
  * The seat's paid order on this event, read once per transaction and passed to
  * the rule and the owed marker; a release never changes the payment row.
  */
-function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
-  return tx.payment.findFirst({
+async function seatPayment(
+  tx: Tx,
+  kind: EventKind,
+  eventId: string,
+  userId: string,
+) {
+  const payment = await tx.payment.findFirst({
     orderBy: { createdAt: "asc" },
     // One joined statement where "query" loads refunds, disputes and the policy
     // tiers separately. A free seat is read too: the refund door tells it apart.
@@ -168,10 +186,14 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
       originalAmountPaise: true,
       paymentIntent: true,
       createdAt: true,
-      ...REFUNDABLE_BALANCE_SELECT,
+      organizationId: true,
+      goodwillCoveredPaise: true,
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+      refunds: { select: { amountPaise: true, status: true, purpose: true } },
       appointment: { select: { cancellationPolicy: POLICY_TERMS_INCLUDE } },
     },
   });
+  return oneAtSessionPrice(tx, payment);
 }
 
 type SeatPayment = NonNullable<Awaited<ReturnType<typeof seatPayment>>>;
@@ -198,21 +220,22 @@ const pricedSessions = (ledger: SeatLedger) => ({
 });
 
 /**
- * A class leave from its ledger on the platform ladder, never the booking's own
- * policy. A next session moved on the buyer refunds in full unless the class
- * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead. An
- * outage's make-up refunds in full until it starts.
+ * A class leave from its ledger on the ladder the seat was sold under. A next
+ * session moved on the buyer refunds in full unless the class was re-timed,
+ * whose free leave is bounded by its retimeDeadlineAt instead. An outage's
+ * make-up refunds in full until it starts.
  */
 function classSeatPricing(
   ledger: SeatLedger,
   payment: SeatPayment,
+  seat: Pick<Seat, "cancellationPolicy">,
   joinedAt: Date,
   now: Date,
   movesForgive: boolean,
 ) {
   const next = ledger.remaining[0];
   return quoteClassSeatRefund({
-    policy: PLATFORM_DEFAULT_TERMS,
+    policy: termsFromPolicyRow(seat.cancellationPolicy),
     isExpertInitiated: false,
     ...pricedSessions(ledger),
     movedStartsMs:
@@ -337,7 +360,14 @@ export async function planSelfLeave(
     select: { retimeDeadlineAt: true },
   });
   const movesForgive = !cls?.retimeDeadlineAt;
-  const quote = classSeatPricing(ledger, payment, joinedAt, now, movesForgive);
+  const quote = classSeatPricing(
+    ledger,
+    payment,
+    seat,
+    joinedAt,
+    now,
+    movesForgive,
+  );
   const sessionPrices = shortNoticePrices(ledger, quote.startPricesPaise);
   // A session under way when the attendee leaves is theirs to forfeit, so it
   // counts as delivered and the ladder prices only what has not started.
@@ -412,6 +442,11 @@ export type SeatLeaveQuote =
       refused: boolean;
       message: string | null;
       estimatedRefundPaise: number;
+      /** The learner pays the seat whole past their limit, so all that goes back is theirs. */
+      paidByMember?: true;
+      /** What the learner paid themselves past their limit and gets back beside it, and what they no longer owe. */
+      memberRefundPaise?: number;
+      memberCancelledPaise?: number;
       /** Class sessions the seat gives up; null for a webinar. */
       remainingSessions: number | null;
       currency: string;
@@ -422,6 +457,8 @@ export type SeatLeaveQuote =
       creditRestoresInFull: boolean;
       /** A refund on the payment does not record what it paid for: a person sizes this one. */
       supportDecides: boolean;
+      /** The ladder a class seat was sold under, in one sentence; null for a webinar. */
+      leaveRule: string | null;
     };
 
 /**
@@ -437,6 +474,7 @@ export async function quoteSeatLeave(
   let unknownSeat: string | null = null;
   const quote = await prisma.$transaction(async (tx) => {
     const seat = await tx.appointmentParticipant.findFirst({
+      relationLoadStrategy: "join",
       where: {
         appointment: eventFilter(kind, eventId),
         ...liveParticipant(userId),
@@ -450,6 +488,7 @@ export async function quoteSeatLeave(
         refundWindowHours: true,
         sessionsPurchased: true,
         sessionsSold: true,
+        cancellationPolicy: POLICY_TERMS_INCLUDE,
       },
     });
     if (!seat) return { seated: false } as const;
@@ -466,6 +505,10 @@ export async function quoteSeatLeave(
           listPricePaise: Number(payment.originalAmountPaise),
         }),
       paid: seatCarriesMoney(payment),
+      leaveRule:
+        kind === "class"
+          ? classLeaveRule(termsFromPolicyRow(seat.cancellationPolicy).tiers)
+          : null,
     };
     try {
       const now = new Date();
@@ -489,6 +532,9 @@ export async function quoteSeatLeave(
         refused: false,
         message: null,
         estimatedRefundPaise: terms.refundPaise,
+        paidByMember: terms.paidByMember,
+        memberRefundPaise: terms.memberRefundPaise,
+        memberCancelledPaise: terms.memberCancelledPaise,
         creditRestoresInFull: terms.creditRestoresInFull,
         paid: terms.paid,
         supportDecides: terms.supportDecides,
@@ -552,6 +598,7 @@ export async function leaveEventSeat(args: {
       return prisma.$transaction(
         async (tx) => {
           const seat = await tx.appointmentParticipant.findFirst({
+            relationLoadStrategy: "join",
             where: {
               appointment: filter,
               ...liveParticipant(args.userId),
@@ -566,6 +613,7 @@ export async function leaveEventSeat(args: {
               refundWindowHours: true,
               sessionsPurchased: true,
               sessionsSold: true,
+              cancellationPolicy: POLICY_TERMS_INCLUDE,
             },
           });
           if (!seat) return null;
@@ -680,11 +728,18 @@ export async function leaveEventSeat(args: {
             seat.appointmentId,
             pricedAt,
           );
+          const notices = await stageRemoval(tx, {
+            ...args,
+            appointmentId: eventAppointment.id,
+            payment,
+            owed,
+          });
           return {
             seat,
             plan,
             payment,
             owed,
+            notices,
             seatOpened,
             seatRevocation,
             supportReason,
@@ -709,7 +764,10 @@ export async function leaveEventSeat(args: {
     throw error;
   });
   if (!released) return null;
-  // Scheduled before the refund, so a refund failure cannot drop the notice.
+  // Scheduled before the refund, so a refund failure cannot hold them back.
+  if (released.notices) {
+    await flushNotificationsAfter(released.notices, "seat-leave.removed");
+  }
   await scheduleAfter(
     () => finishSeatOpenedNotices(released.seatOpened),
     "seat-leave.seat-opened",
@@ -744,32 +802,69 @@ export async function leaveEventSeat(args: {
     [args.userId],
     released.seatRevocation,
   );
-  // A free removal, or a refund still settling, has no refund notice yet: tell the attendee here.
-  const pendingRefund =
-    refund?.pending === true && refund.amountRefundedPaise > 0;
-  if (
-    !args.isSelfLeave &&
-    ((!released.owed && !refund?.rail) || pendingRefund)
-  ) {
-    await scheduleAfter(
-      () =>
-        notifySeatRemoved({
-          appointmentId: eventAppointment.id,
-          attendeeUserId: args.userId,
-          ...(pendingRefund && refund
-            ? {
-                refundText: refundStartedText(
-                  refund.amountRefundedPaise,
-                  "INR",
-                ),
-              }
-            : {}),
-        }),
-      "seat-leave.removed-notice",
-    );
-  }
-  return { refund, supportReason: released.supportReason };
+  return {
+    refund: refundAsAnswered(released, refund),
+    supportReason: released.supportReason,
+  };
 }
+
+/** The refund as it is answered, with a charge the learner no longer owes. */
+function refundAsAnswered(
+  released: { payment: SeatPayment | null; owed: RefundOwedMarker | null },
+  refund: SeatRefundAnswer,
+): SeatRefundAnswer {
+  const by = released.payment?.paidByMember;
+  if (!by || !refund || !released.owed) return refund;
+  const unpaidCharge = unpaidChargeAfter(
+    by,
+    released.owed.amountPaise ?? by.leftPaise,
+  );
+  return unpaidCharge.cancelledPaise > 0 ? { ...refund, unpaidCharge } : refund;
+}
+
+/** The removed attendee's notices; a learner who leaves by themselves gets none. */
+async function stageRemoval(
+  tx: Tx,
+  seat: {
+    isSelfLeave: boolean;
+    appointmentId: string;
+    userId: string;
+    actorUserId: string;
+    payment: SeatPayment | null;
+    owed: RefundOwedMarker | null;
+  },
+) {
+  if (seat.isSelfLeave) return null;
+  return stageSeatRemoved(tx, {
+    appointmentId: seat.appointmentId,
+    attendeeUserId: seat.userId,
+    actorUserId: seat.actorUserId,
+    refundText: await removedSeatMoneyText(tx, seat.payment, seat.owed),
+  });
+}
+
+/** What a removed attendee is told of their money while its refund is only owed. */
+async function removedSeatMoneyText(
+  tx: Tx,
+  payment: SeatPayment | null,
+  owed: RefundOwedMarker | null,
+): Promise<string | undefined> {
+  if (!payment || !owed) return undefined;
+  const paidWith = paidWithOf(payment.id, payment.paidByMember);
+  if (await bookingIsFrozen(tx, { id: { in: paidWith } })) {
+    return REFUND_WAITS_FOR_DISPUTE_TEXT;
+  }
+  return cancelMoneyText(
+    owed,
+    { ...payment, paidByMember: payment.paidByMember ?? null },
+    owed.amountPaise ?? (await wholeReturnPaise(tx, payment)),
+  );
+}
+type SeatRefundSummary = NonNullable<
+  Awaited<ReturnType<typeof refundRemovedAttendeeSeat>>
+>;
+type SeatRefundAnswer =
+  (SeatRefundSummary & { unpaidCharge?: UnpaidCharge }) | null;
 
 /** The refund summary for a seat that owes nothing: nothing was paid, or every held session was delivered. */
 function settledRefund(

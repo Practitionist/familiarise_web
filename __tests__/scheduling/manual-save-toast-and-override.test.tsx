@@ -23,7 +23,6 @@ import {
   useEventSlotAllocation,
   type UseEventSlotAllocationReturn,
 } from "@/hooks/scheduling/useScheduling";
-import { partiallyScheduled } from "@/lib/scheduling/allocationMessages";
 
 const ATOM = 30 * 60 * 1000;
 const START = Date.UTC(2030, 5, 12, 4, 30);
@@ -48,6 +47,7 @@ function Probe({
       ? {
           sessionDurationInHours: 1,
           sessionsPerWeek: 2,
+          planTotalSessions: 12,
           startDate: new Date(Date.UTC(2030, 5, 9)),
           endDate: new Date(Date.UTC(2030, 5, 23)),
         }
@@ -63,7 +63,7 @@ function Probe({
 /** Saves the two picks by hand and returns what the allocator was asked. */
 async function save(
   result: Record<string, unknown>,
-  props: { allowOverride?: boolean } = {},
+  props: { allowOverride?: boolean; mentorship?: boolean } = {},
   allocateOptions?: { allowPartial?: boolean },
 ): Promise<Record<string, unknown>> {
   mockManualAllocate.mockResolvedValue({
@@ -99,18 +99,20 @@ describe("the toast after a hand-placed save", () => {
     await save(
       {
         partial: true,
-        placedSessions: 3,
-        requiredSessions: 4,
+        placedSessions: 5,
+        requiredSessions: 6,
         unplacedSessions: 1,
       },
-      {},
+      { mentorship: true },
       { allowPartial: true },
     );
     expect(mockToast).toHaveBeenCalledTimes(1);
-    expect(mockToast).toHaveBeenCalledWith(partiallyScheduled(3, 4));
-    expect(partiallyScheduled(3, 4).description).toBe(
-      "3 of 4 sessions now have times. The remaining 1 session stays unscheduled until more availability opens.",
-    );
+    expect(mockToast).toHaveBeenCalledWith({
+      variant: "default",
+      title: "Some sessions scheduled",
+      description:
+        "5 of 12 sessions now have times. The remaining 7 sessions still need times.",
+    });
   });
 });
 
@@ -150,4 +152,20 @@ it("says nothing over the page when a whole session is picked; the tray counts i
   });
   expect(api?.selectedSlots).toHaveLength(2);
   expect(mockToast).not.toHaveBeenCalled();
+});
+
+it("saves the times the server offered, whatever is picked on the grid", async () => {
+  const offered = picks.map((slot) => ({
+    ...slot,
+    startTime: new Date(slot.startTime.getTime() + 48 * ATOM),
+    endTime: new Date(slot.endTime.getTime() + 48 * ATOM),
+  }));
+  mockManualAllocate.mockResolvedValue({ success: true, selectedSlots: [] });
+  render(<Probe mentorship />);
+  // One loose half-hour is no session, so the picks alone could not be saved.
+  act(() => api?.setSelectedSlots(picks.slice(0, 1)));
+  await act(async () => {
+    await api?.manualAllocate({ allowPartial: true, slots: offered });
+  });
+  expect(mockManualAllocate.mock.calls[0][0]).toEqual(offered);
 });

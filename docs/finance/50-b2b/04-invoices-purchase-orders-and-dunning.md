@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-31
 ---
 
 # Invoices, purchase orders and dunning
@@ -23,10 +23,10 @@ stateDiagram-v2
   [*] --> DRAFT: held, or manual
   DRAFT --> ISSUED: platform issues
   DRAFT --> CANCELLED: draft cancelled
-  ISSUED --> PAID: capture or receipts
+  ISSUED --> PAID: capture, receipts or credit notes
   ISSUED --> OVERDUE: dunning stage 1
   OVERDUE --> OVERDUE: reminders
-  OVERDUE --> PAID: late payment
+  OVERDUE --> PAID: late payment or credit notes
   ISSUED --> VOID: platform void
   OVERDUE --> VOID: platform void
   PAID --> REFUNDED: gateway refund
@@ -35,9 +35,9 @@ stateDiagram-v2
 
 A tenant can only cancel a `DRAFT`; any other change answers 403 `INVOICE_CHANGE_PLATFORM_ONLY`. Cancelling a rollup draft returns its bookings and overages to the next rollup. Cancelling a draft of licence days, automatic or [raised by hand](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#an-invoice-raised-by-hand), gives those days back to billing, or answers 409 when the licence clock has moved past them, so a cancel delays a bill and never drops one. Issuing, voiding and recording payments are platform doors.
 
-An invoice number is `<PREFIX>-<FY>-<SEQ>`: the organisation's `invoiceNumberPrefix` or upper-cased slug, the Indian fiscal year (April to March, in IST), and a four-digit sequence reserved per organisation and year from `OrgInvoiceCounter`. The prefix is shortened so the number stays within 16 characters, and `(organizationId, invoiceNumber)` is unique.
+An invoice number is `<PREFIX>-<FY>-<SEQ>`: the `invoiceNumberPrefix` or upper-cased slug, the Indian fiscal year (April to March, IST), and a four-digit per-year sequence from `OrgInvoiceCounter`, the prefix shortened to keep it within 16 characters; `(organizationId, invoiceNumber)` is unique. A draft issued in a later year is renumbered in that year. [Test sales](../40-payouts/11-practice-money-and-the-go-live-moment.md#tax-documents) take a `TEST_` number; a draft issued once sales are real gives it up.
 
-Issue date, due date and billing period are India calendar dates wherever they are printed (`formatInvoiceDate`): the PDF, the Billing list, the Licence tab, the CSV export, the emails and the bell. The stored values stay instants, and the due date is still issue plus the payment terms. The Paid date on screen is a moment in the viewer's time zone, and the CSV's `paid_at` is a UTC timestamp. See [document dates](../60-tax/02-gst-invoices-and-credit-notes.md#document-dates-are-india-dates).
+Issue date, due date and billing period are India calendar dates everywhere (`formatInvoiceDate`): the PDF, the Billing list, the Licence tab, the CSV export, emails and the bell. The due date is issue plus the payment terms. The Paid date on screen is a moment in the viewer's time zone, and the CSV's `paid_at` is a UTC timestamp. See [document dates](../60-tax/02-gst-invoices-and-credit-notes.md#document-dates-are-india-dates).
 
 ## Where invoices come from, and what issuing posts
 
@@ -84,7 +84,7 @@ The `reconcile-org-invoice-payments` job (six times a day, five invoices a run) 
 
 **Receipt dates are India days.** `receivedOn` is a date column that keeps only the UTC day, so a capture writes the IST day of the best gateway time (`captureInstant`), as UTC midnight: the signed webhook time, else a stored event's, else the time the payment was started. An invoice paid at 23:50 IST on 31 March and settled after midnight is received on 31 March, in the financial year the money arrived. Only the last source can be a day early. `paidAt` is when we settled it. A bank date is refused only if it is after today in IST.
 
-**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue already came off its booking when it was credited, so it is not billed again. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND`, one that still holds a payment `INVOICE_PART_PAID_USE_REFUND`, and one whose own credit already paid a later invoice `INVOICE_CREDIT_USED_ELSEWHERE`. Credit it took itself does not stop a void: it is free again for the next invoice. An e-invoice reference is not cancelled; the credit note corrects it.
+**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue already came off its booking when it was credited, so it is not billed again. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND` (one settled by credit note has nothing left to cancel, and says so), one that still holds a payment `INVOICE_PART_PAID_USE_REFUND`, and one whose own credit already paid a later invoice `INVOICE_CREDIT_USED_ELSEWHERE`. Credit it took itself does not stop a void: it is free again for the next invoice. An e-invoice reference is not cancelled; the credit note corrects it.
 
 **Issue a held draft.** `POST .../invoices/[invoiceId]/issue` issues a `DRAFT`, naming a purchase order if one is required. The due date keeps the draft's terms, counted from now. It refuses a draft whose bookings changed since (`INVOICE_BOOKINGS_CHANGED`), or whose tax no longer matches the buyer's state or the LUT; cancel it and raise it again.
 
@@ -141,6 +141,8 @@ A stage's selector does not pick up a row it has already claimed, so a notice se
 ## Credit notes
 
 A refund of an invoiced booking, or a lost chargeback on it, mints a credit note that reverses output tax (`mintRefundCreditNote`, `lib/payments/operations/refund.ts`). One note per refund or dispute, numbered from its own gapless series per organisation. It does nothing for an unbilled booking and nothing for a `DRAFT` invoice, whose accruals are netted on the leg. It reverses the accrual legs in proportion and never more than the booking was billed. `mintInvoiceRefundCreditNote` covers a refunded invoice payment, a void and a member-paid overage base. Past 30 November following the supply's financial year the note is commercial: no tax, the unreversed tax recorded in `unreversedTaxPaise`, and no `GST_PAYABLE` debit. A member-paid overage base on an issued invoice is commercial too. See the [tax page](../60-tax/02-gst-invoices-and-credit-notes.md) and [refunds](../30-refunds-disputes/01-refunds.md).
+
+An unpaid invoice that its credit notes bring to ₹0.00 left to pay [closes by itself](07-credit-on-a-paid-invoice.md#an-unpaid-invoice-credited-in-full).
 
 ## Worked example: Wipro's month
 

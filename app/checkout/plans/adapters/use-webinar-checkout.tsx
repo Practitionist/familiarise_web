@@ -44,6 +44,7 @@ import {
 } from "../components/PlanCheckoutShell";
 import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
 import { useBuyerClashes } from "../useBuyerClashes";
+import { useOwnSeatOrder } from "../useOwnSeatOrder";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import {
   eventMockErrorCopy,
@@ -184,7 +185,21 @@ export function useWebinarCheckout(
     targetWebinar && planDetails
       ? webinarSeats(targetWebinar, planDetails.maxParticipants)
       : null;
-  const isSoldOut = capacity?.isFull ?? false;
+  const isFull = capacity?.isFull ?? false;
+  const checkoutPlanFields = useMemo(
+    () =>
+      validatedSearchParams && planDetails
+        ? {
+            appointmentType: "WEBINAR" as const,
+            planId: planDetails.id,
+            eventId: validatedSearchParams.eventId,
+          }
+        : null,
+    [validatedSearchParams, planDetails],
+  );
+  const ownSeat = useOwnSeatOrder(checkoutPlanFields, isFull);
+  const { startPaying, holdsSeatNow, held: seatIsOwn } = ownSeat;
+  const isSoldOut = isFull && !seatIsOwn;
 
   // Periodic staleness check: detect if the webinar has ended or been cancelled.
   const eventIdParam =
@@ -217,10 +232,12 @@ export function useWebinarCheckout(
    * webinar that filled while this tab sat open never takes a payment into a
    * rejection. `no-store` because the plan endpoint is cached for a minute and
    * that stale count is what is being corrected. A failed check does NOT block
-   * the sale: the allocation lock on the server is the authority.
+   * the sale: the allocation lock on the server is the authority. A seat the
+   * buyer already holds is not someone else's: checkout resumes that order.
    */
   const eventId = validatedSearchParams?.eventId;
   const revalidateSeatsBeforePayment = useCallback(async () => {
+    startPaying();
     if (!eventId) return true;
     try {
       const response = await fetch(`/api/plans/webinars/${planId}`, {
@@ -234,7 +251,10 @@ export function useWebinarCheckout(
       // Refresh the cached plan so isSoldOut re-derives behind this click.
       queryClient.setQueryData(checkoutPlanKey, fresh);
 
-      if (webinarSeats(freshWebinar, fresh.data.maxParticipants).isFull) {
+      if (
+        webinarSeats(freshWebinar, fresh.data.maxParticipants).isFull &&
+        !(await holdsSeatNow())
+      ) {
         toast({
           title: "This webinar is now full",
           description:
@@ -247,7 +267,15 @@ export function useWebinarCheckout(
     } catch {
       return true;
     }
-  }, [planId, eventId, toast, queryClient, checkoutPlanKey]);
+  }, [
+    planId,
+    eventId,
+    toast,
+    queryClient,
+    checkoutPlanKey,
+    startPaying,
+    holdsSeatNow,
+  ]);
 
   const preflight = useCallback(() => {
     if (!validatedSearchParams) throw new Error("Invalid webinar parameters");
@@ -268,22 +296,13 @@ export function useWebinarCheckout(
     }
     // The server holds the real seat gate under the allocation lock; this
     // stops the buyer paying into a rejection.
-    if (webinarSeats(target, planData.data.maxParticipants).isFull) {
+    if (
+      !seatIsOwn &&
+      webinarSeats(target, planData.data.maxParticipants).isFull
+    ) {
       throw new Error("This webinar is now full.");
     }
-  }, [validatedSearchParams, planData]);
-
-  const checkoutPlanFields = useMemo(
-    () =>
-      validatedSearchParams && planDetails
-        ? {
-            appointmentType: "WEBINAR" as const,
-            planId: planDetails.id,
-            eventId: validatedSearchParams.eventId,
-          }
-        : null,
-    [validatedSearchParams, planDetails],
-  );
+  }, [validatedSearchParams, planData, seatIsOwn]);
 
   const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
   const onCheckoutRefusal = useCallback(() => {
@@ -303,7 +322,7 @@ export function useWebinarCheckout(
 
   return {
     appointmentType: "WEBINAR",
-    isLoading: checkoutPlanQuery.isPending,
+    isLoading: checkoutPlanQuery.isPending || ownSeat.isLoading,
     error: staleError ?? loadErrorMessage(checkoutPlanQuery.error),
     missingMessage: complete
       ? null

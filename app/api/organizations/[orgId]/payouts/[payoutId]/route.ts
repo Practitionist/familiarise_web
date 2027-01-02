@@ -51,7 +51,10 @@ import {
 } from "@/lib/payments/payouts/org-payout-approvals";
 import { orgPayoutPlatformReview } from "@/lib/payments/payouts/payout-requirements";
 import { ORG_PAYOUT_STATUS_LABEL } from "@/lib/labels/org-labels";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const PatchStatusSchema = z.enum(["APPROVED", "CANCELLED"]);
 
@@ -149,7 +152,7 @@ export async function GET(
   if (!payout) {
     return NextResponse.json({ error: "Payout not found" }, { status: 404 });
   }
-  return NextResponse.json({ payout });
+  return NextResponse.json(withAmountCurrency({ payout }));
 }
 
 export async function PATCH(

@@ -7,6 +7,7 @@ import { canCorrespondOnCase } from "@/lib/support/case-access";
 import { CaseActionError, quoteCaseRefund } from "@/lib/support/case-actions";
 import { staffRefundRoomPaise } from "@/lib/support/money-policy";
 import { idSchema } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const Params = z.object({ caseId: idSchema, recommendationId: idSchema });
 
@@ -60,22 +61,24 @@ export async function GET(
       throw error;
     });
   if (!quote) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json({
-    data: {
-      refundablePaise: quote.refundablePaise,
-      amountPaise: quote.amountPaise,
-      purpose: quote.purpose,
-      sessionsRemoved: quote.sessionsRemoved,
-      coveredSessions: quote.coveredSessions,
-      rail: quote.rail,
-      blockedReason: quote.blocked?.reason ?? null,
-      note: quote.note,
-      committedPaise: quote.committedPaise,
-      memberCharges: quote.memberCharges.map(({ newPaise, priorPaise }) => ({
-        newPaise,
-        priorPaise,
-      })),
-      roomLeftPaise: quote.roomLeftPaise,
-    },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: {
+        refundablePaise: quote.refundablePaise,
+        amountPaise: quote.amountPaise,
+        purpose: quote.purpose,
+        sessionsRemoved: quote.sessionsRemoved,
+        coveredSessions: quote.coveredSessions,
+        rail: quote.rail,
+        blockedReason: quote.blocked?.reason ?? null,
+        note: quote.note,
+        committedPaise: quote.committedPaise,
+        memberCharges: quote.memberCharges.map(({ newPaise, priorPaise }) => ({
+          newPaise,
+          priorPaise,
+        })),
+        roomLeftPaise: quote.roomLeftPaise,
+      },
+    }),
+  );
 }

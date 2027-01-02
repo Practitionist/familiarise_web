@@ -4,25 +4,14 @@
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
-import {
-  notifyOrgProgramExhausted,
-  notifyOrgProgramCapNear,
-} from "@/lib/novu/org-workflows";
+import { notifyOrgProgramCapNear } from "@/lib/novu/org-workflows";
 import { sendOrgOperationalEmail } from "@/lib/email/senders/money";
+import { tellSponsorLimitRefused } from "@/lib/payments/checkout/limit-refused-notice";
 import { getAppUrl } from "@/lib/url";
 
 /**
- * Ring one org-programme bell for a ProgramAssignment, after the checkout
- * transaction has settled.
- *
- * #1435 — both bells used to run this lookup on the global client from INSIDE
- * the Serializable transaction. Under PG_POOL_MAX=1 that query queues behind
- * the transaction's own connection and dies at the 3 s pg connect timeout, and
- * the .catch below swallowed it, so the bell was lost silently on Netlify.
- *
- * Fire-and-forget: a booking must not fail because a notification did not go
- * out. `Program.organizationId` lives on its parent Contract, not on Program
- * itself, so the select chain hops Program → Contract → Organization.
+ * Tells of one programme's limit once checkout's transaction has settled: a refusal to the sponsor, and a limit nearly
+ * used up to the member and the sponsor. A booking never fails because a notice did not go out.
  */
 export async function dispatchProgramBell(
   programAssignmentId: string,
@@ -35,10 +24,10 @@ export async function dispatchProgramBell(
         usedPct: number;
       },
 ): Promise<void> {
-  const label =
-    bell.kind === "EXHAUSTED"
-      ? "notifyOrgProgramExhausted"
-      : "notifyOrgProgramCapNear";
+  if (bell.kind === "EXHAUSTED") {
+    await tellSponsorLimitRefused(programAssignmentId);
+    return;
+  }
   await scheduleAfter(async () => {
     try {
       // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
@@ -94,52 +83,29 @@ export async function dispatchProgramBell(
         assigneeName,
         dashboardUrl,
       };
-      const settled =
-        bell.kind === "EXHAUSTED"
-          ? await Promise.allSettled([
-              notifyOrgProgramExhausted(
-                orgId,
-                ctx.orgMembership.userId,
-                common,
-              ),
-              sendOrgOperationalEmail({
-                recipientUserIds,
-                organizationId: orgId,
-                orgName,
-                kind: "PROGRAM_EXHAUSTED",
-                programName,
-                assigneeName,
-                actionUrl,
-              }),
-            ])
-          : await Promise.allSettled([
-              notifyOrgProgramCapNear(orgId, ctx.orgMembership.userId, {
-                ...common,
-                engagementsUsed: bell.engagementsUsed,
-                cap: bell.cap,
-                usedPct: bell.usedPct,
-              }),
-              sendOrgOperationalEmail({
-                recipientUserIds,
-                organizationId: orgId,
-                orgName,
-                kind: "PROGRAM_CAP_NEAR",
-                programName,
-                assigneeName,
-                engagementsUsed: bell.engagementsUsed,
-                cap: bell.cap,
-                usedPct: bell.usedPct,
-                actionUrl,
-              }),
-            ]);
+      const settled = await Promise.allSettled([
+        notifyOrgProgramCapNear(orgId, ctx.orgMembership.userId, {
+          ...common,
+          engagementsUsed: bell.engagementsUsed,
+          cap: bell.cap,
+          usedPct: bell.usedPct,
+        }),
+        sendOrgOperationalEmail({
+          recipientUserIds,
+          organizationId: orgId,
+          orgName,
+          kind: "PROGRAM_CAP_NEAR",
+          programName,
+          assigneeName,
+          engagementsUsed: bell.engagementsUsed,
+          cap: bell.cap,
+          usedPct: bell.usedPct,
+          actionUrl,
+        }),
+      ]);
       for (const outcome of settled) {
         if (outcome.status === "rejected") {
-          console.error(
-            bell.kind === "EXHAUSTED"
-              ? "[notifyOrgProgramExhausted] failed:"
-              : "[notifyOrgProgramCapNear] failed:",
-            outcome.reason,
-          );
+          console.error("[notifyOrgProgramCapNear] failed:", outcome.reason);
           reportSentryError(outcome.reason, {
             subsystem: "payments",
             level: "warning",
@@ -147,16 +113,11 @@ export async function dispatchProgramBell(
         }
       }
     } catch (notifyErr) {
-      console.error(
-        bell.kind === "EXHAUSTED"
-          ? "[notifyOrgProgramExhausted] failed:"
-          : "[notifyOrgProgramCapNear] failed:",
-        notifyErr,
-      );
+      console.error("[notifyOrgProgramCapNear] failed:", notifyErr);
       reportSentryError(notifyErr, {
         subsystem: "payments",
         level: "warning",
       });
     }
-  }, label);
+  }, "notifyOrgProgramCapNear");
 }

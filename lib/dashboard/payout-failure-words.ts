@@ -10,6 +10,17 @@ import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
 export type PayoutFailureNoticeKind =
   "BAD_ACCOUNT" | "RETRYING" | "RETRIES_EXHAUSTED" | "OTHER";
 
+/** The first word of a stored failure reason: the payout held practice money, from before the go-live moment. */
+export const BEFORE_GO_LIVE_CODE = "BEFORE_GO_LIVE";
+
+/** Whether a payout failed for practice money, by its stored reason. */
+export const failedForPracticeMoney = (reason: string | null | undefined) =>
+  reason?.startsWith(BEFORE_GO_LIVE_CODE) ?? false;
+
+/** What the expert or the organisation reads about a payout that held practice money. */
+export const PRACTICE_PAYOUT_WORDS =
+  "This payout held money from practice bookings, paid before our payments went live. Practice bookings aren't paid out. Anything else in it goes out with the next weekly payout.";
+
 const rupees = (paise: number) =>
   formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 
@@ -48,6 +59,43 @@ export function payoutFailureFirstSentence(
       return `Your payout of ${amount} didn't go through.`;
   }
 }
+
+/** Whether a sent payout went to an account the payee no longer uses: replaced since, or removed. */
+export const wentToEarlierAccount = (
+  sentFundAccountId: string | null,
+  account: { isDefault: boolean } | null,
+): boolean => Boolean(sentFundAccountId) && !account?.isDefault;
+
+/**
+ * The same of an organisation's payout: its one account row is edited in place, so an earlier account is a sent fund
+ * account other than the one that row names now.
+ */
+export const orgWentToEarlierAccount = (
+  sentFundAccountId: string | null,
+  account: { razorpayFundAccountId: string | null } | null,
+): boolean =>
+  Boolean(sentFundAccountId) &&
+  sentFundAccountId !== account?.razorpayFundAccountId;
+
+/** The earlier account a payout was sent to, as the payee and staff read it; null when it is the one in use. */
+export const earlierAccountOf = (payout: {
+  sentFundAccountId: string | null;
+  payoutAccount: {
+    isDefault: boolean;
+    accountNumberLast4: string | null;
+  } | null;
+}): { last4: string | null } | null =>
+  wentToEarlierAccount(payout.sentFundAccountId, payout.payoutAccount)
+    ? { last4: payout.payoutAccount?.accountNumberLast4 ?? null }
+    : null;
+
+/** The first sentence of a payout the bank returned after it was paid. */
+export const payoutReturnedFirstSentence = (amountPaise: number): string =>
+  `The bank sent back your payout of ${rupees(amountPaise)}.`;
+
+/** What follows that sentence, or a failure's, when the payout had gone to an earlier account. */
+export const goesToCurrentAccount = (first: string): string =>
+  `${first} The money is safe in your balance. We'll send it to your current account with the next weekly payout that account can take.`;
 
 /** The whole approved notice for a failed payout, true while its money waits for the step it names. */
 export function payoutFailureMessage(
@@ -227,8 +275,30 @@ export interface FailedPayoutFacts {
   retried: boolean;
   /** Earnings it released are still in the balance, unclaimed by any payout. */
   moneyWaiting: boolean;
+  /** It had gone to an account the expert no longer uses. */
+  earlierAccount: boolean;
   /** A retry, or the weekly payout, can still pay it: the account is the verified default out of any hold, and no stop switch or pause holds payouts. */
   retryPossible: boolean;
+}
+
+/** What happened to a payout to an earlier account, without the steps that would mend that account. */
+function earlierAccountFirstSentence(f: FailedPayoutFacts): string {
+  if (f.failureClass === "BAD_ACCOUNT") {
+    return payoutFailureFirstSentence(
+      "BAD_ACCOUNT",
+      f.amountPaise,
+      f.failureCode,
+    );
+  }
+  if (f.completedBeforeReturn)
+    return payoutReturnedFirstSentence(f.amountPaise);
+  if (f.failureClass !== "TRANSIENT") {
+    return payoutFailureFirstSentence("OTHER", f.amountPaise);
+  }
+  return payoutFailureFirstSentence(
+    f.attempt >= MAX_PAYOUT_ATTEMPTS ? "RETRIES_EXHAUSTED" : "RETRYING",
+    f.amountPaise,
+  );
 }
 
 /**
@@ -238,6 +308,10 @@ export interface FailedPayoutFacts {
  */
 export function payoutFailureLine(f: FailedPayoutFacts): string | null {
   if (f.status !== "FAILED" && f.status !== "REVERSED") return null;
+  if (f.earlierAccount) {
+    const first = earlierAccountFirstSentence(f);
+    return f.moneyWaiting ? goesToCurrentAccount(first) : first;
+  }
   const line = (kind: PayoutFailureNoticeKind, whole: boolean) =>
     whole
       ? payoutFailureMessage(kind, f.amountPaise, f.failureCode)

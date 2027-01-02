@@ -7,6 +7,7 @@ import {
   readReferralProgramConfig,
   referralTerms,
 } from "@/lib/referrals/program-config";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 function currentCapWeekKey(now: Date = new Date()): string {
   const monday = new Date(
@@ -54,13 +55,15 @@ export async function GET() {
     const terms = referralTerms(cfg);
     const effectiveWeekVests =
       code?.capWeek === currentCapWeekKey() ? code.weekVests : 0;
-    return NextResponse.json({
-      data: code
-        ? { ...code, weekVests: effectiveWeekVests, weeklyVestCap }
-        : null,
-      terms,
-      feeWaivers,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: code
+          ? { ...code, weekVests: effectiveWeekVests, weeklyVestCap }
+          : null,
+        terms,
+        feeWaivers,
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -90,11 +93,13 @@ export async function POST() {
     const terms = referralTerms(cfg);
     const effectiveWeekVests =
       code.capWeek === currentCapWeekKey() ? code.weekVests : 0;
-    return NextResponse.json({
-      data: { ...code, weekVests: effectiveWeekVests, weeklyVestCap },
-      terms,
-      feeWaivers,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: { ...code, weekVests: effectiveWeekVests, weeklyVestCap },
+        terms,
+        feeWaivers,
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

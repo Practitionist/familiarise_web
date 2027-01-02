@@ -73,6 +73,7 @@ import {
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
 } from "./razorpay-payouts";
+import { returnPayoutFee } from "@/lib/payments/ledger/payout-fee";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   clawbackRecoveredPaise,
@@ -138,6 +139,7 @@ import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { NOTHING_WITHHELD } from "./cancel-open-payouts";
+import { moneyHeldPayouts, type MoneyHold } from "./held-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
 import { followConfirmedPayout } from "@/lib/payments/operations/corrected-fault";
@@ -175,6 +177,11 @@ import {
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import {
+  goLiveProblem,
+  payablePaymentWhere,
+  practicePaymentWhere,
+} from "@/lib/payments/go-live";
 import { recordGatewayPayoutStatus } from "./gateway-payout-status";
 import { isId } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -185,19 +192,25 @@ import {
   type GatewayFailure,
 } from "./payout-failure-class";
 import {
+  failedForPracticeMoney,
+  goesToCurrentAccount,
+  PRACTICE_PAYOUT_WORDS,
   payoutFailureFirstSentence,
   payoutFailureMessage,
+  payoutReturnedFirstSentence,
+  wentToEarlierAccount,
   type PayoutFailureNoticeKind,
 } from "@/lib/dashboard/payout-failure-words";
 import { lockExpertPayoutDefault } from "./payout-account-change";
 import { validationFields } from "./payout-account-name-check";
 
-/** Earnings a batch may claim: READY, unbatched, and nothing owed back on the payment. */
-const BATCHABLE_EARNINGS = {
-  status: EarningStatus.READY,
-  payoutId: null,
-  payment: NO_MONEY_OWED_PAYMENT,
-} satisfies Prisma.ExpertEarningsWhereInput;
+/** Earnings a batch may claim: READY, unbatched, nothing owed back on the payment, and no practice money. */
+const batchableEarnings = () =>
+  ({
+    status: EarningStatus.READY,
+    payoutId: null,
+    payment: { ...NO_MONEY_OWED_PAYMENT, AND: [payablePaymentWhere()] },
+  }) satisfies Prisma.ExpertEarningsWhereInput;
 
 export interface PayoutSummary {
   id: string;
@@ -279,7 +292,7 @@ export async function checkPayoutEligibility(
   expertProfileId: string,
 ): Promise<ExpertPayoutEligibility> {
   const readyEarningsAgg = await prisma.expertEarnings.aggregate({
-    where: { expertProfileId, ...BATCHABLE_EARNINGS },
+    where: { expertProfileId, ...batchableEarnings() },
     _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
 
@@ -433,7 +446,7 @@ async function runPayoutBatch(
     const eligibleExperts = await prisma.expertEarnings.groupBy({
       by: ["expertProfileId"],
       where: {
-        ...BATCHABLE_EARNINGS,
+        ...batchableEarnings(),
         ...(expertProfileIds?.length
           ? { expertProfileId: { in: expertProfileIds } }
           : {}),
@@ -585,7 +598,7 @@ async function payoutEarningsSelection(
   leftPaise: number;
 } | null> {
   const readyEarnings = await db.expertEarnings.findMany({
-    where: { expertProfileId, ...BATCHABLE_EARNINGS },
+    where: { expertProfileId, ...batchableEarnings() },
     select: {
       id: true,
       paymentId: true,
@@ -772,7 +785,7 @@ async function mintExpertPayout(draft: ExpertPayoutDraft): Promise<{
         const linkResult = await tx.expertEarnings.updateMany({
           where: {
             id: { in: picked.chosen.map((e) => e.id) },
-            ...BATCHABLE_EARNINGS,
+            ...batchableEarnings(),
           },
           data: {
             payoutId: payout.id,
@@ -879,7 +892,7 @@ async function retryableEarnings(
     where: {
       releasedFromPayoutId: { not: null },
       ...where,
-      ...BATCHABLE_EARNINGS,
+      ...batchableEarnings(),
     },
     select: {
       id: true,
@@ -1107,7 +1120,7 @@ async function mintTransientRetryTx(
     earningIds,
   });
   const linked = await tx.expertEarnings.updateMany({
-    where: { id: { in: earningIds }, ...BATCHABLE_EARNINGS },
+    where: { id: { in: earningIds }, ...batchableEarnings() },
     data: { payoutId: successor.id, status: EarningStatus.BATCHED },
   });
   if (linked.count !== earningIds.length) {
@@ -1442,6 +1455,7 @@ const APPROVED_PAYOUT_INCLUDE = {
 } satisfies Prisma.ExpertPayoutInclude;
 
 type PayoutDestination = {
+  id: string;
   razorpayFundAccId: string | null;
   accountType: string;
   isVerified: boolean;
@@ -1481,11 +1495,30 @@ export const APPROVED_PAYOUT_WHERE = {
   retryCount: { lt: PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS },
 } satisfies Prisma.ExpertPayoutWhereInput;
 
+/** Which of these payouts hold practice money, so their send gate fails them. */
+async function practicePayoutIds(
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const practice = practicePaymentWhere();
+  if (!practice || ids.length === 0) return new Set();
+  const rows = await prisma.expertPayout.findMany({
+    where: { id: { in: [...ids] }, earnings: { some: { payment: practice } } },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
+/** How many more disbursements a run with this `limit` may start; undefined when it has none. */
+const startsLeft = (limit: number | undefined, results: PayoutResult[]) =>
+  limit === undefined
+    ? undefined
+    : Math.max(limit - results.filter((r) => !r.skipped).length, 0);
+
 export async function processApprovedPayouts(
   opts: {
     budgetMs?: number;
     lockTtlMs?: number;
-    /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within the total the balance preflight summed. */
+    /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within a total the balance read covers. */
     limit?: number;
     /** The run's lease; once it aborts no further disbursement starts. */
     signal?: AbortSignal;
@@ -1539,8 +1572,31 @@ export async function processApprovedPayouts(
     // A paused expert's payouts are skipped up front: no start, no cap headroom, no balance share.
     const results: PayoutResult[] = [];
     const disbursable: typeof approvedPayouts = [];
+    // Nor does one that holds practice money: its gate fails it, whatever the balance, so it runs first.
+    const practice = await practicePayoutIds(approvedPayouts.map((p) => p.id));
+    const failedPractice: PayoutResult[] = [];
+    // Nor does one the gate would hold for money owed on a payment: it is reported and passed.
+    const held = await moneyHeldPayouts(
+      "expert",
+      approvedPayouts
+        .filter((p) => !p.expertProfile.payoutsPausedAt && !practice.has(p.id))
+        .map((p) => p.id),
+    );
     for (const payout of approvedPayouts) {
+      const hold = held.get(payout.id);
       if (payout.expertProfile.payoutsPausedAt) {
+        results.push({ payoutId: payout.id, success: false, skipped: true });
+      } else if (practice.has(payout.id)) {
+        const outOfTime =
+          opts.budgetMs !== undefined &&
+          Date.now() - startedAt >= opts.budgetMs;
+        if (!opts.signal?.aborted && !outOfTime) {
+          failedPractice.push(
+            await processSinglePayout(payout, failures, opts.signal),
+          );
+        }
+      } else if (hold) {
+        noteMoneyHold(failures, payout.id, hold);
         results.push({ payoutId: payout.id, success: false, skipped: true });
       } else {
         disbursable.push(payout);
@@ -1567,14 +1623,16 @@ export async function processApprovedPayouts(
         .filter((p) => !plannedCapWaits.has(p.id))
         .slice(0, starts)
         .reduce((s, p) => s + p.amountPaise, 0);
-    let batchTotalPaise = goingPaise(disbursable, opts.limit);
+    const batchTotalPaise = goingPaise(disbursable, opts.limit);
     const preflight = await assertPayoutBalance(batchTotalPaise);
     if (!preflight.ok) {
       console.warn(`[Payouts] Holding approved batch — ${preflight.reason}`);
-      return [];
+      return failedPractice;
     }
 
-    // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
+    // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the balance read,
+    // so one that is stopped at its claim gives its share back. Where no balance was read, they stay within the total asked about.
+    let coveredPaise = preflight.balancePaise ?? batchTotalPaise;
     let startedPaise = 0;
     const capWaits: Array<{ payoutId: string; amountPaise: number }> = [];
     const capsBiting = new Set<DailyPayoutCap>();
@@ -1607,7 +1665,7 @@ export async function processApprovedPayouts(
       ) {
         break;
       }
-      if (startedPaise + payout.amountPaise > batchTotalPaise) continue;
+      if (startedPaise + payout.amountPaise > coveredPaise) continue;
       const result = await processSinglePayout(payout, failures, opts.signal);
       results.push(result);
       if (!result.skipped) startedPaise += payout.amountPaise;
@@ -1620,19 +1678,13 @@ export async function processApprovedPayouts(
       const rest = disbursable.slice(index + 1);
       if (!result.success && rest.some((p) => plannedCapWaits.has(p.id))) {
         plannedCapWaits = await planCapWaits(rest);
-        const starts =
-          opts.limit === undefined
-            ? undefined
-            : Math.max(
-                opts.limit - results.filter((r) => !r.skipped).length,
-                0,
-              );
-        const wantedPaise = startedPaise + goingPaise(rest, starts);
+        const wantedPaise =
+          startedPaise + goingPaise(rest, startsLeft(opts.limit, results));
         if (
-          wantedPaise > batchTotalPaise &&
+          wantedPaise > coveredPaise &&
           (await assertPayoutBalance(wantedPaise)).ok
         ) {
-          batchTotalPaise = wantedPaise;
+          coveredPaise = wantedPaise;
         }
       }
     }
@@ -1652,7 +1704,7 @@ export async function processApprovedPayouts(
       );
     }
 
-    return results;
+    return [...failedPractice, ...results];
   } finally {
     failures.flush();
     await releaseLock(PAYOUT_PROCESS_LOCK_KEY, lockToken);
@@ -1778,7 +1830,7 @@ export async function createInstantPayout(
   now: Date = new Date(),
   opts?: { createdBy?: string },
 ): Promise<InstantPayoutOutcome> {
-  if (!ENABLE_LIVE_PAYOUTS) {
+  if (!ENABLE_LIVE_PAYOUTS || goLiveProblem() !== null) {
     throw new InstantPayoutError(
       "PAYOUTS_DISABLED",
       "Payouts are not switched on yet.",
@@ -1892,6 +1944,10 @@ export async function processPayoutById(
       include: APPROVED_PAYOUT_INCLUDE,
     });
     if (!payout) return null;
+    // Its gate fails it and sends nothing, so no balance is asked for.
+    if ((await practicePayoutIds([payoutId])).has(payoutId)) {
+      return await processSinglePayout(payout, failures);
+    }
     const preflight = await assertPayoutBalance(payout.amountPaise);
     if (!preflight.ok) {
       console.warn(
@@ -2042,16 +2098,14 @@ export async function previewInstantPayout(
 }
 
 type ClaimGateOutcome =
-  | { kind: "dispute_blocked" }
-  | { kind: "refund_blocked" }
-  | { kind: "member_overage_blocked" }
+  | { kind: "money_held"; hold: MoneyHold }
   | {
       kind: "shortfall";
       owedPaise: number;
       shortfallReason: string;
       notice: StagedExpertPayoutNotice | null;
     }
-  /** A gate other than a dispute or a refund holds the payout APPROVED. */
+  /** A gate other than money owed holds the payout APPROVED. */
   | { kind: "held"; reason: string }
   /** Sending it would cross a daily cap: it stays APPROVED for a later IST day. */
   | { kind: "cap_held"; caps: DailyPayoutCap[] }
@@ -2095,13 +2149,11 @@ async function runExpertPayoutClaimGate(
     ...expertMoneyChecks(db, payoutId, amount),
   });
   if (verdict.kind === "hold") {
-    return verdict.hold === "DISPUTE"
-      ? { kind: "dispute_blocked" }
-      : verdict.hold === "REFUND"
-        ? { kind: "refund_blocked" }
-        : verdict.hold === "MEMBER_OVERAGE"
-          ? { kind: "member_overage_blocked" }
-          : { kind: "held", reason: verdict.reason };
+    return verdict.hold === "DISPUTE" ||
+      verdict.hold === "REFUND" ||
+      verdict.hold === "MEMBER_OVERAGE"
+      ? { kind: "money_held", hold: verdict.hold }
+      : { kind: "held", reason: verdict.reason };
   }
   if (verdict.kind === "fail") {
     // Nothing was sent: the payout fails from APPROVED, its earnings return, and the expert is told in the same transaction.
@@ -2149,6 +2201,39 @@ async function runExpertPayoutClaimGate(
   return { kind: "claimed", admittedAt };
 }
 
+/** How a run reports a payout held for money owed on an earning's payment: the op, and why. */
+const MONEY_HOLD_REPORTS: Record<MoneyHold, { op: string; why: string }> = {
+  DISPUTE: {
+    op: "payout.held-by-dispute",
+    why: "an earning's payment has a live dispute",
+  },
+  REFUND: {
+    op: "payout.held-by-refund",
+    why: "an earning's payment has a refund in flight, owed or left to a person",
+  },
+  MEMBER_OVERAGE: {
+    op: "payout.held-by-member-overage",
+    why: "an earning's payment has a member overage still unpaid",
+  },
+};
+
+function noteMoneyHold(
+  failures: RunFailureReporter,
+  payoutId: string,
+  hold: MoneyHold,
+): void {
+  const { op, why } = MONEY_HOLD_REPORTS[hold];
+  console.warn(`[Payouts] Payout ${payoutId} blocked — ${why}`);
+  failures.add(
+    op,
+    new Error(`Payout held: ${why}`),
+    { payoutId },
+    {
+      expected: true,
+    },
+  );
+}
+
 async function claimExpertPayoutForDisbursement(
   payout: ClaimCandidate,
   failures: RunFailureReporter,
@@ -2165,44 +2250,8 @@ async function claimExpertPayoutForDisbursement(
         )
       : await runExpertPayoutClaimGate(prisma, payout);
 
-  if (claimOutcome.kind === "dispute_blocked") {
-    console.warn(
-      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a live dispute`,
-    );
-    failures.add(
-      "payout.held-by-dispute",
-      new Error("Payout held: an earning's payment has a live dispute"),
-      { payoutId },
-      { expected: true },
-    );
-    return { blocked: { payoutId, success: false, skipped: true } };
-  }
-  if (claimOutcome.kind === "refund_blocked") {
-    console.warn(
-      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a refund in flight, owed or left to a person`,
-    );
-    failures.add(
-      "payout.held-by-refund",
-      new Error(
-        "Payout held: an earning's payment has a refund in flight, owed or left to a person",
-      ),
-      { payoutId },
-      { expected: true },
-    );
-    return { blocked: { payoutId, success: false, skipped: true } };
-  }
-  if (claimOutcome.kind === "member_overage_blocked") {
-    console.warn(
-      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a member overage still unpaid`,
-    );
-    failures.add(
-      "payout.held-by-member-overage",
-      new Error(
-        "Payout held: an earning's payment has a member overage still unpaid",
-      ),
-      { payoutId },
-      { expected: true },
-    );
+  if (claimOutcome.kind === "money_held") {
+    noteMoneyHold(failures, payoutId, claimOutcome.hold);
     return { blocked: { payoutId, success: false, skipped: true } };
   }
   if (claimOutcome.kind === "held") {
@@ -2227,14 +2276,11 @@ async function claimExpertPayoutForDisbursement(
       `[Payouts] Payout ${payoutId} failed — ${claimOutcome.shortfallReason}`,
     );
     await flushExpertPayoutNotice(claimOutcome.notice);
-    failures.add(
-      "payout.shortfall-before-send",
-      new Error(
-        "Payout failed before its send: its earnings no longer cover it",
-      ),
-      { payoutId, owedPaise: claimOutcome.owedPaise, amount },
-      { level: "error" },
-    );
+    reportFailedUnsent(failures, claimOutcome.shortfallReason, {
+      payoutId,
+      owedPaise: claimOutcome.owedPaise,
+      amount,
+    });
     return {
       blocked: {
         payoutId,
@@ -2623,14 +2669,10 @@ async function processSinglePayout(
     }
     if (staged.kind === "short") {
       await flushExpertPayoutNotice(staged.notice);
-      failures.add(
-        "payout.shortfall-before-send",
-        new Error(
-          "Payout failed before its send: its earnings no longer cover it",
-        ),
-        { payoutId: payout.id, reason: staged.reason },
-        { level: "error" },
-      );
+      reportFailedUnsent(failures, staged.reason, {
+        payoutId: payout.id,
+        reason: staged.reason,
+      });
       return { payoutId: payout.id, success: false, error: staged.reason };
     }
     if (staged.kind === "refused") {
@@ -2894,7 +2936,10 @@ async function holdRetriedPayoutTheGatewayHolds(
   };
 }
 
-/** Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. */
+/**
+ * Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. A
+ * payout made with no account recorded takes the one it is sent to, so a refusal or a return reaches that account.
+ */
 async function stampFirstSend(
   payouts: Pick<Tx["expertPayout"], "updateMany">,
   payoutId: string,
@@ -2905,6 +2950,7 @@ async function stampFirstSend(
     data: {
       debitAccountHash: debitAccountFingerprint() ?? undefined,
       sentFundAccountId: account.razorpayFundAccId,
+      payoutAccountId: account.id,
     },
   });
 }
@@ -2955,8 +3001,34 @@ async function failUnsentExpertPayoutTx(
       currency: SETTLEMENT_CURRENCY,
       method: row.method,
       reason: reason.slice(0, 500),
+      ...(failedForPracticeMoney(reason)
+        ? { message: PRACTICE_PAYOUT_WORDS }
+        : {}),
     }),
   };
+}
+
+/** One payout that failed before its send: a shortfall is a fault, practice money is expected around the go-live moment. */
+function reportFailedUnsent(
+  failures: RunFailureReporter,
+  reason: string,
+  context: Record<string, unknown>,
+): void {
+  if (failedForPracticeMoney(reason)) {
+    failures.add(
+      "payout.before-go-live",
+      new Error("Payout failed before its send: it holds practice money"),
+      context,
+      { expected: true },
+    );
+    return;
+  }
+  failures.add(
+    "payout.shortfall-before-send",
+    new Error("Payout failed before its send: its earnings no longer cover it"),
+    context,
+    { level: "error" },
+  );
 }
 
 /**
@@ -3097,7 +3169,11 @@ function expertMoneyChecks(
   amount: number,
 ): Pick<
   PayoutSendChecks,
-  "activeDispute" | "refundInFlightOrOwed" | "memberOverageUnpaid" | "shortfall"
+  | "practiceMoney"
+  | "activeDispute"
+  | "refundInFlightOrOwed"
+  | "memberOverageUnpaid"
+  | "shortfall"
 > {
   const gated = async (payment: Prisma.PaymentWhereInput) =>
     (await db.expertEarnings.findFirst({
@@ -3105,6 +3181,10 @@ function expertMoneyChecks(
       select: { id: true },
     })) !== null;
   return {
+    practiceMoney: async () => {
+      const practice = practicePaymentWhere();
+      return practice !== null && gated(practice);
+    },
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
     refundInFlightOrOwed: async () =>
       (await gated(REFUND_GATED_PAYMENT_WHERE)) ||
@@ -3875,16 +3955,40 @@ async function failureNoticeMessage(
     amountPaise: number;
     expertProfileId: string;
     payoutAccountId: string | null;
+    sentFundAccountId: string | null;
   },
 ): Promise<string> {
   const kind = failureNoticeKind(input.failure, input.attempt);
+  const first = payoutFailureFirstSentence(
+    kind,
+    input.amountPaise,
+    input.failure.code,
+  );
+  if (await wasSentToEarlierAccount(tx, input)) {
+    return goesToCurrentAccount(first);
+  }
   if (
     (kind === "RETRYING" || kind === "RETRIES_EXHAUSTED") &&
     !(await promiseCanBeKept(tx, input))
   ) {
-    return payoutFailureFirstSentence(kind, input.amountPaise);
+    return first;
   }
   return payoutFailureMessage(kind, input.amountPaise, input.failure.code);
+}
+
+/** The expert changed their account after this payout was sent, so its money goes to the one they use now. */
+async function wasSentToEarlierAccount(
+  tx: Tx,
+  sent: { payoutAccountId: string | null; sentFundAccountId: string | null },
+): Promise<boolean> {
+  if (!sent.sentFundAccountId) return false;
+  const account = sent.payoutAccountId
+    ? await tx.payoutAccount.findUnique({
+        where: { id: sent.payoutAccountId },
+        select: { isDefault: true },
+      })
+    : null;
+  return wentToEarlierAccount(sent.sentFundAccountId, account);
 }
 
 /** Payouts are running for the expert, and the payout's account is still their verified default out of any hold. */
@@ -4352,6 +4456,7 @@ export async function handlePayoutWebhook(
               amountPaise: Number(matched.amountPaise),
               expertProfileId: matched.expertProfileId,
               payoutAccountId: matched.payoutAccountId,
+              sentFundAccountId: matched.sentFundAccountId,
             }),
           });
         }
@@ -4393,6 +4498,7 @@ export async function markExpertPayoutReversed(
           tdsFinancialYear: true,
           method: true,
           payoutAccountId: true,
+          sentFundAccountId: true,
           attempt: true,
         } as const;
         let payout = await tx.expertPayout.findFirst({
@@ -4468,6 +4574,10 @@ export async function markExpertPayoutReversed(
               }),
             });
           }
+          await returnPayoutFee(tx, {
+            id: payout.id,
+            gatewayPayoutId: providerPayoutId,
+          });
 
           if ((payout.tdsAmountPaise ?? 0) > 0 && tx.tDSRecord) {
             await recordTdsReversal(tx, {
@@ -4515,6 +4625,7 @@ export async function markExpertPayoutReversed(
             attempt: payout.attempt,
             failure: returnedAfterCompletion,
           });
+          const earlierAccount = await wasSentToEarlierAccount(tx, payout);
           if (returnedAfterCompletion.cls === "BAD_ACCOUNT") {
             stagedNotice = await stageExpertPayoutNotice(tx, {
               expertProfileId: payout.expertProfileId,
@@ -4524,17 +4635,27 @@ export async function markExpertPayoutReversed(
               currency: SETTLEMENT_CURRENCY,
               method: payout.method,
               reason,
-              message: payoutFailureMessage(
-                "BAD_ACCOUNT",
-                Number(payout.amountPaise),
-                returnedAfterCompletion.code,
-              ),
+              message: earlierAccount
+                ? goesToCurrentAccount(
+                    payoutFailureFirstSentence(
+                      "BAD_ACCOUNT",
+                      Number(payout.amountPaise),
+                      returnedAfterCompletion.code,
+                    ),
+                  )
+                : payoutFailureMessage(
+                    "BAD_ACCOUNT",
+                    Number(payout.amountPaise),
+                    returnedAfterCompletion.code,
+                  ),
             });
             return { wasNoOp: false, payoutId: payout.id };
           }
 
           // The account this payout was sent to returned the money: nothing is sent there again until an admin lifts the freeze.
-          const accountPaused = payout.payoutAccountId !== null;
+          // Its pause is no news to an expert who uses another account now: they read where the money goes.
+          const accountPaused =
+            payout.payoutAccountId !== null && !earlierAccount;
           if (payout.payoutAccountId) {
             await tx.payoutAccount.updateMany({
               where: { id: payout.payoutAccountId, payoutsFrozenAt: null },
@@ -4564,6 +4685,13 @@ export async function markExpertPayoutReversed(
               ? PAYOUT_ACCOUNT_PAUSED_NOTICE.EXPERT
               : reason,
             accountPaused,
+            ...(earlierAccount
+              ? {
+                  message: goesToCurrentAccount(
+                    payoutReturnedFirstSentence(Number(payout.amountPaise)),
+                  ),
+                }
+              : {}),
           });
 
           console.log(
@@ -4611,6 +4739,7 @@ export async function markExpertPayoutReversed(
               amountPaise: Number(payout.amountPaise),
               expertProfileId: payout.expertProfileId,
               payoutAccountId: payout.payoutAccountId,
+              sentFundAccountId: payout.sentFundAccountId,
             }),
           });
           console.log(
@@ -4703,8 +4832,10 @@ export const PAYOUT_FAILURE_FACTS_SELECT = {
   failureCode: true,
   attempt: true,
   retriedBy: { select: { id: true } },
+  sentFundAccountId: true,
   payoutAccount: {
     select: {
+      accountNumberLast4: true,
       isVerified: true,
       isDefault: true,
       payoutsFrozenAt: true,

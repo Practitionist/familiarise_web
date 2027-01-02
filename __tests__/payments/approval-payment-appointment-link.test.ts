@@ -53,7 +53,26 @@ interface State {
   remintCasCount: number;
   /** What the lost-CAS re-read returns. */
   remintFreshRow: Record<string, unknown> | null;
+  /** The request's own placed session; none unless a test places one. */
+  held?: { startsAt: Date; endsAt: Date } | null;
+  /** Another booking the conflict query finds on the hour. */
+  otherBooking?: Record<string, unknown> | null;
+  /** The half hour another transaction is writing right now. */
+  timeLockHeld?: boolean;
 }
+
+/** What the claim did, in order. */
+const claimSteps: string[] = vi.hoisted(() => []);
+/** The request's own booking, as the conflict query selects it. */
+const ownBooking = () => ({
+  id: APPT_CUID,
+  consultation: { status: state.consultationStatus },
+  mentorship: null,
+  payments: [{ paymentStatus: "PENDING", expiresAt: null }],
+  _count: { rescheduleRequests: 0, occurrences: 0 },
+  participants: [{ userId: "host-user" }],
+  occurrences: [{ ...state.held, expertProfileId: "cp-1" }],
+});
 
 let state: State;
 // The tx client forwards to the same mocks so assertions read one place.
@@ -131,14 +150,49 @@ vi.mock("../../lib/prisma", () => ({
       }),
     },
     // No placed session: the pay window is the plain 24 hours.
-    appointmentOccurrence: { findFirst: vi.fn(async () => null) },
+    appointmentOccurrence: {
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () =>
+        state.held ? [{ ...state.held, expertProfileId: "cp-1" }] : [],
+      ),
+    },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
-        // The claim's expert-standing read under a share lock; no row reads as standing.
-        $queryRaw: vi.fn(async () => []),
+        // The time locks, then the expert-standing read; no row reads as granted and standing.
+        $queryRaw: vi.fn(async (sql: unknown) => {
+          if (!JSON.stringify(sql).includes("pg_try_advisory_xact_lock"))
+            return [];
+          claimSteps.push("time-lock");
+          return state.timeLockHeld ? [{ i: 1 }] : [];
+        }),
+        expertProfile: { findUnique: async () => null },
+        appointment: {
+          findUnique: async () =>
+            state.held
+              ? {
+                  participants: [
+                    { userId: "host-user", role: "EXPERT" },
+                    { userId: CUID, role: "LEARNER" },
+                  ],
+                  occurrences: [{ ...state.held, expertProfileId: "cp-1" }],
+                }
+              : null,
+          // The conflict query: the request's own booking always overlaps itself.
+          findMany: async (args: { where: unknown }) => {
+            claimSteps.push("re-check");
+            const own = JSON.stringify(args.where).includes(
+              JSON.stringify({ NOT: { id: { in: [APPT_CUID] } } }),
+            )
+              ? []
+              : [ownBooking()];
+            return state.otherBooking ? [...own, state.otherBooking] : own;
+          },
+        },
         payment: {
-          updateMany: (...a: unknown[]) =>
-            (prismaMockRef.payment.updateMany as Mock)(...a),
+          updateMany: (...a: unknown[]) => {
+            claimSteps.push("payment");
+            return (prismaMockRef.payment.updateMany as Mock)(...a);
+          },
           // The pre-mint claim (PENDING) lands on the client mock; a tombstone (EXPIRED) on the tx spy.
           create: async (args: { data: Record<string, unknown> }) =>
             args.data.paymentStatus === "PENDING"
@@ -193,9 +247,11 @@ vi.mock("../../lib/payments/index", () => ({
     mockCreatePaymentIntent(...(a as [])),
 }));
 
-vi.mock("../../utils/appointmentlock", () => ({
-  __esModule: true,
-  APPROVAL_LOCK_TTL_MS: 45_000,
+const mockSlotBatch = vi.hoisted(() => vi.fn());
+vi.mock("../../utils/appointmentlock", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/appointmentlock")>()),
+  tryLockSlotBatch: (...a: unknown[]) => mockSlotBatch(...a),
+  unlockSlotInterval: vi.fn(async () => true),
   lockApprovalPaymentMint: vi.fn(async function () {
     return { key: "k", token: "t" };
   }),
@@ -306,6 +362,8 @@ const TAXED_PLAN_PAISE = 590_000;
 beforeEach(() => {
   state = freshState();
   vi.clearAllMocks();
+  claimSteps.length = 0;
+  mockSlotBatch.mockResolvedValue({ ok: true, grant: {} });
   mockCreatePaymentIntent.mockResolvedValue({
     id: "order_new",
     client_secret: "order_new",
@@ -769,6 +827,83 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     expect(result.paymentIntentId).toBe("order_new");
     expect(mockedPaymentUpdate).toHaveBeenCalledTimes(2);
     expect(mockedPaymentCreate).not.toHaveBeenCalled();
+  });
+
+  describe("a lapsed 1:1 whose hour may have been sold", () => {
+    const startsAt = new Date(Date.now() + 3 * 24 * 3_600_000);
+    startsAt.setUTCMinutes(0, 0, 0);
+    const endsAt = new Date(startsAt.getTime() + 3_600_000);
+    const soldTo = (bookingStatus: string) => ({
+      ...ownBooking(),
+      id: "appt-other",
+      consultation: { status: bookingStatus },
+      payments: [{ paymentStatus: "SUCCEEDED", expiresAt: null }],
+    });
+    const lapsed = {
+      id: "pay-lapsed",
+      paymentStatus: PaymentStatus.PENDING,
+      paymentIntent: "order_lapsed",
+      amountPaise: 500_000,
+      expiresAt: new Date(Date.now() - 60_000),
+    };
+    beforeEach(() => {
+      state.held = { startsAt, endsAt };
+      state.appointmentPayments = [lapsed];
+    });
+
+    it("makes no order when another booking holds the hour", async () => {
+      state.otherBooking = soldTo("APPROVED");
+
+      await expect(
+        createApprovalPaymentIntent(mintParams()),
+      ).rejects.toMatchObject({ code: "SCHEDULE_CONFLICT", httpStatus: 409 });
+      expect(mockCreatePaymentIntent).not.toHaveBeenCalled();
+      expect(mockedPaymentUpdate).not.toHaveBeenCalled();
+    });
+
+    it("makes the order when the hour is free: its own booking never blocks it, and the locks come first", async () => {
+      const result = await createApprovalPaymentIntent(mintParams());
+
+      expect(result.paymentIntentId).toBe("order_new");
+      expect(claimSteps.slice(0, 3)).toEqual([
+        "time-lock",
+        "re-check",
+        "payment",
+      ]);
+      // The expert's calendar for exactly the held hour.
+      expect(mockSlotBatch.mock.calls[0][0]).toEqual([
+        { expertProfileId: "cp-1", startsAt, endsAt },
+      ]);
+    });
+
+    it.each(["Redis", "Postgres"])(
+      "makes no order while another checkout holds the hour in %s",
+      async (where) => {
+        if (where === "Redis")
+          mockSlotBatch.mockResolvedValue({ ok: false, heldKeys: ["k"] });
+        else state.timeLockHeld = true;
+
+        await expect(
+          createApprovalPaymentIntent(mintParams()),
+        ).rejects.toMatchObject({ code: "SCHEDULE_CONFLICT" });
+        expect(mockCreatePaymentIntent).not.toHaveBeenCalled();
+        expect(mockedPaymentUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it("hands back an order still inside its window without asking", async () => {
+      state.otherBooking = soldTo("APPROVED");
+      state.appointmentPayments = [
+        taxedRow({
+          id: "pay-live",
+          expiresAt: new Date(Date.now() + 3_600_000),
+        }),
+      ];
+      expect(
+        (await createApprovalPaymentIntent(mintParams())).paymentIntentId,
+      ).toBe("order_existing");
+      expect(claimSteps).toEqual([]);
+    });
   });
 
   it("refuses instead of re-minting once the sweep has moved the request on", async () => {

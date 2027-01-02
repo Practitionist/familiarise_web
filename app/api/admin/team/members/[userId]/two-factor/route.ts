@@ -4,7 +4,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
-import { singleUseTokensOf } from "@/lib/auth/account-lifecycle";
+import { singleUseTokensOf } from "@/lib/auth/verification-rows";
 import { sendOperatorSetupLink } from "@/lib/auth/operators";
 import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";

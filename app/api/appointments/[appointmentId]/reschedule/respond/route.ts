@@ -31,14 +31,15 @@ import {
 } from "@/utils/appointmentlock";
 import type { EventType } from "@/utils/scheduling-engine/types";
 import { confirmTrialProposal } from "@/lib/booking/trial-reschedule";
+import { SESSION_GONE_TEXT } from "@/lib/booking/reschedule-proposals";
+import { TRIAL_WITHOUT_TIME_TEXT } from "@/lib/novu/humanize";
 import { RescheduleRespondSchema } from "@/schemas/appointments";
 
 /** Why an accept was refused, in the counterparty's words. */
 const ACCEPT_FAILURE_COPY: Record<string, string> = {
   NO_PROPOSED_TIMES:
     "This request proposes no concrete times — place times on the calendar instead.",
-  PROPOSAL_EXPIRED:
-    "This proposal has expired, so the session keeps its original time.",
+  PROPOSAL_EXPIRED: "This proposal has expired, so nothing was moved.",
   RESCHEDULE_NO_LONGER_OPEN:
     "This proposal was answered or expired while it was being accepted, so the booking did not move.",
   TOO_CLOSE_TO_START:
@@ -58,10 +59,21 @@ const ACCEPT_FAILURE_COPY: Record<string, string> = {
 const ACCEPT_FAILURE_FALLBACK = "The proposed times could not be confirmed.";
 
 const DECLINE_OUTCOME_COPY: Record<RescheduleRespondCode, string> = {
-  DECLINED:
-    "Proposal declined. Your original session times have been put back and stand.",
+  DECLINED: "Proposal declined. The booking keeps its original time.",
   RELEASED:
     "Proposal declined. That original time has since been booked, so the expert will place those sessions at new times.",
+};
+
+const declineMessage = (
+  outcome: RescheduleRespondCode,
+  { isTrial, sessionGone }: { isTrial: boolean; sessionGone?: boolean },
+): string => {
+  if (outcome === "RELEASED" && isTrial) {
+    return `Proposal declined. That original time has since been booked. ${TRIAL_WITHOUT_TIME_TEXT}`;
+  }
+  return sessionGone
+    ? `Proposal declined. ${SESSION_GONE_TEXT}`
+    : DECLINE_OUTCOME_COPY[outcome];
 };
 
 interface AnswerableRequest {
@@ -104,10 +116,8 @@ async function answerRefusal(
  * POST /api/appointments/[appointmentId]/reschedule/respond
  *
  * The counterparty answers the open proposal (#1163). Accept re-validates the
- * proposed times through the full allocator; decline ends the request and puts
- * the released slots back where they were, or — when the original time has been
- * taken while the proposal was open — leaves them in the expert's allocate
- * queue. The initiator's withdraw reaches the same restore.
+ * proposed times through the full allocator; decline ends the request and the
+ * booking keeps its time, as does the initiator's withdraw.
  */
 export async function POST(
   request: NextRequest,
@@ -196,13 +206,13 @@ export async function POST(
         : "RELEASED";
       return NextResponse.json({
         declined: true,
-        // #1846 — the released slots are restored by this decline, so the one
-        // fixed sentence this route returned for every successful decline
-        // ("they stay in the allocate queue") named the STRANDED outcome while
-        // the slots had just been put back. The code is what a client branches
-        // on; the message beside it is prose.
+        // RELEASED only for a session an earlier build released whose time is gone.
+        // The code is what a client branches on; the message beside it is prose.
         outcome,
-        message: DECLINE_OUTCOME_COPY[outcome],
+        message: declineMessage(outcome, {
+          isTrial: !!open.appointment?.trial,
+          sessionGone: result.sessionGone,
+        }),
       });
     }
 
@@ -214,9 +224,8 @@ export async function POST(
     // Deliberately placed AFTER the counterparty gate, not before it: answering
     // 409 to an unauthorized caller would turn this route into the dispute
     // oracle the 404 discipline above exists to prevent. Decline is exempt — it
-    // moves the booking to no NEW time (it ends the request and, since #1846,
-    // puts the released slots back where they were, which is where the hourly
-    // expiry job leaves them regardless of any dispute).
+    // moves the booking to no new time, as the expiry job does regardless of
+    // any dispute.
     if (await hasActiveDisputeForAppointment(appointmentId)) {
       return NextResponse.json(
         {

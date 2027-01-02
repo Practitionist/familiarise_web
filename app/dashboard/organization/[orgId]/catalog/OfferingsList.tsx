@@ -74,10 +74,33 @@ function matches(
   );
 }
 
+/** "Who joined" for each run; its start tells two groups of one class apart. */
+function whoJoined(
+  o: Offering,
+  orgId: string,
+  format: ReturnType<typeof useZonedFormat>,
+): MoreItem[] {
+  const segment = o.kind === "webinar" ? "webinars" : "classes";
+  const when = ({ startsAt, cancelled }: Offering["runs"][number]) => {
+    if (cancelled) return "cancelled";
+    return startsAt ? `from ${format(startsAt, "d MMMM")}` : "no time yet";
+  };
+  const labelOf = (run: Offering["runs"][number], i: number) => {
+    if (o.runs.length > 1) return `Who joined, group ${i + 1}, ${when(run)}`;
+    return run.cancelled ? "Who joined, cancelled" : "Who joined";
+  };
+  return o.runs.map((run, i) => ({
+    label: labelOf(run, i),
+    href: `/dashboard/organization/${orgId}/appointments/participants/${segment}/${run.id}`,
+  }));
+}
+
 function moreFor(
   o: Offering,
+  orgId: string,
   base: string,
   canChange: boolean,
+  format: ReturnType<typeof useZonedFormat>,
   onChange: (o: Offering) => void,
 ): MoreItem[] {
   const items: MoreItem[] = [];
@@ -90,6 +113,7 @@ function moreFor(
         href: publicOfferingHref(o.kind, o.id),
       });
     }
+    items.push(...whoJoined(o, orgId, format));
     for (const [i, id] of o.unsoldClassIds.entries()) {
       items.push({
         label:
@@ -119,11 +143,13 @@ function moreFor(
 
 function OfferingRow({
   offering: o,
+  orgId,
   base,
   canChange,
   onChange,
 }: Readonly<{
   offering: Offering;
+  orgId: string;
   base: string;
   canChange: boolean;
   onChange: (o: Offering) => void;
@@ -150,7 +176,7 @@ function OfferingRow({
       action={
         <More
           label={`More for ${o.title}`}
-          items={moreFor(o, base, canChange, onChange)}
+          items={moreFor(o, orgId, base, canChange, format, onChange)}
         />
       }
     />
@@ -336,6 +362,7 @@ export function OfferingsList({
               <OfferingRow
                 key={`${o.kind}:${o.id}`}
                 offering={o}
+                orgId={orgId}
                 base={base}
                 canChange={orgActive}
                 onChange={setChanging}

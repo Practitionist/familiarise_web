@@ -2,6 +2,7 @@
  * One class session's share back to one seat that stays: the seat's own order,
  * and the keyed refund a skipped make-up and a given-up moved session share.
  */
+import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import type { Prisma } from "@prisma/client";
 
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
@@ -26,7 +27,10 @@ export const SEATED: Prisma.AppointmentParticipantWhereInput = {
 
 /** A learner's live seat and its own paid order: an earlier purchase may be a left-and-refunded seat. */
 export async function readSeatOrder(
-  db: Pick<PrismaLike, "appointmentParticipant" | "payment">,
+  db: Pick<
+    PrismaLike,
+    "appointmentParticipant" | "payment" | "overageEvent" | "refund"
+  >,
   appointmentId: string,
   userId: string,
 ) {
@@ -64,7 +68,7 @@ export async function readSeatOrder(
         },
       })
     : null;
-  return { seat, payment };
+  return { seat, payment: await oneAtSessionPrice(db, payment) };
 }
 
 /** Refunds one session under its key and keeps the seat; the same key again answers the first refund. */
@@ -106,7 +110,7 @@ export async function refundSeatSession(args: {
       return {
         refundId: inFlight.refundId,
         amountRefundedPaise: inFlight.amountRefundedPaise,
-        rail: fundingRailForIntent(payment.paymentIntent),
+        rail: inFlight.rail ?? fundingRailForIntent(payment.paymentIntent),
         status: inFlight.status,
       };
     }

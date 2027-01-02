@@ -120,6 +120,10 @@ model User {
   erasedAt       DateTime? @db.Timestamptz(3)
   /// When a session was last created; null for an account never signed in to, or not since this was recorded.
   lastSignInAt   DateTime? @db.Timestamptz(3)
+  /// When all of the person's sessions were last ended.
+  signInsValidFrom DateTime? @db.Timestamptz(3)
+  /// The Postgres transaction (xid8) that did it: a sign-in that began before it committed is refused.
+  signInsEndedByTx String?
   // SHA-256(userId + salt) — opaque stable id used to rewrite audit-log
   // JSON references after scrub so historical investigations still trace
   // events back to a (deterministic) actor without exposing PII.
@@ -3691,6 +3695,26 @@ model OpsActionLog {
   @@index([actorUserId, createdAt])
 }
 
+/// One row per time a member of our staff opened a customer's payment history: who, whose, when and for which case.
+/// Kept one year (DPDP Rules 2025, Rule 6). It never holds an amount, a card or a payment number. No foreign keys,
+/// so a row outlives the account and the case it names.
+model PaymentViewLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  /// One open of a screen: a refetch by it carries the same one and writes nothing that day
+  /// (unique `payment_view_log_one_per_open_and_day`, in the migration).
+  viewId         String   @db.Uuid
+  actorUserId    String   @db.Uuid
+  customerUserId String   @db.Uuid
+  caseId         String?  @db.Uuid
+  screen         String // a PaymentViewScreen (lib/backoffice/payment-views.ts)
+  viewedAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([customerUserId, viewedAt])
+  @@index([actorUserId, viewedAt])
+  // The one-year prune, and the whole list newest first.
+  @@index([viewedAt])
+}
+
 /// Deprecated: no code writes or reads it; every money door runs on one admin's call.
 /// Kept, with its one-open-row sidecar index, until the next schema reset drops it.
 model OpsActionProposal {
@@ -4995,6 +5019,11 @@ model AppointmentParticipant {
   // #1780 row 2 — the plan window snapshot at seat creation (null → plan → 24 h)
   refundWindowHours Int?
 
+  /// The refund ladder a class seat was sold under, stamped at checkout; every class leave is priced on it.
+  /// Null on a webinar or 1:1 seat; a class seat with none reads the platform ladder.
+  cancellationPolicy   CancellationPolicy? @relation(fields: [cancellationPolicyId], references: [id], onDelete: SetNull)
+  cancellationPolicyId String?             @db.Uuid
+
   // #1819 — sessions this seat paid for; the refund unit is amount / this (null → derived).
   sessionsPurchased Int?
   /// The class session numbers (`AppointmentOccurrence.ordinal`) this seat was sold, written with
@@ -5016,6 +5045,7 @@ model AppointmentParticipant {
   @@index([paymentId])
   @@index([organizationId])
   @@index([removedByUserId])
+  @@index([cancellationPolicyId])
 }
 
 enum ParticipantRole {
@@ -5125,6 +5155,7 @@ model CancellationPolicy {
   policyText         String?                  @db.Text
   tiers              CancellationPolicyTier[]
   appointments       Appointment[]
+  seats              AppointmentParticipant[]
   publishedBy        User?                    @relation("CancellationPolicyPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
   publishedByUserId  String? @db.Uuid
   createdAt          DateTime                 @default(now()) @db.Timestamptz(3)

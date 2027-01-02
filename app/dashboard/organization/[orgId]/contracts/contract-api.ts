@@ -52,6 +52,7 @@ const detail = z.object({
           "VOID",
           "CANCELLED",
         ]),
+        settledByCreditNote: z.boolean().default(false),
         dueDate: z.string(),
         issuedAt: z.string().nullable(),
       }),

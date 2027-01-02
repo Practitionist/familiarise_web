@@ -1,3 +1,10 @@
+import { MEMBER_PAID_SINCE_CLEARED } from "./cleared-member-cash";
+import {
+  CREDIT_BACK_PREFIX,
+  isGoodwillOwedKey,
+} from "@/lib/payments/billing/member-paid-record";
+import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
+import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import {
   PaymentStatus,
   Prisma,
@@ -16,7 +23,7 @@ import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
 import { formatDateLabel } from "@/lib/time/display";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import type { FundingRail } from "@/lib/payments/funding-rail";
-import { GATEWAY_NOT_FOUND } from "@/lib/payments/core/types";
+import { GATEWAY_NOT_FOUND, REFUND_TOO_OLD } from "@/lib/payments/core/types";
 import {
   AWAITING_FIGURE_DISPUTE_WHERE,
   REFUNDABLE_BALANCE_SELECT,
@@ -53,14 +60,16 @@ import {
   CLEARED_MARKER,
   bumpOwedAttempt,
   countOwedDriveFailure,
+  debtKeysOf,
+  owedKeyBase,
   reportFailedSessionRefund,
   FAILED_HAND_REFUND,
-  isGoodwillOwedKey,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
   restoreOwedOnFailedRefund,
   rupees,
 } from "./owed-refund-failure";
+import { BANK_REFUND_PREFIX } from "@/lib/payments/refund-window";
 import { refundBookingPayment } from "./booking-refund";
 import {
   findDedupedRefund,
@@ -86,17 +95,17 @@ export type RefundOwedMarker = {
 export const REFUND_NEEDS_SUPPORT_PREFIX = "refund-needs-support:";
 
 /**
- * A refund that settles under its marker's own key clears the marker in the
- * settling transaction, by CAS on that key, so the payment's earnings hold lifts.
+ * A refund that settles the debt its marker names (`debtKeysOf`) clears the marker in the settling transaction, by CAS
+ * on that key, so the payment's earnings hold lifts.
  */
 export async function clearOwedMarkerSettledBy(
   tx: Pick<Tx, "payment">,
   paymentId: string,
-  dedupeKey: string | null,
+  keys: readonly string[],
 ): Promise<void> {
-  if (!dedupeKey) return;
+  if (keys.length === 0) return;
   await tx.payment.updateMany({
-    where: { id: paymentId, refundOwedKey: dedupeKey },
+    where: { id: paymentId, refundOwedKey: { in: [...keys] } },
     data: CLEARED_MARKER,
   });
 }
@@ -150,7 +159,7 @@ export async function refuseIfOwedAlreadySent(
     select: SENT_REFUND_SELECT,
   });
   if (own?.status !== RefundStatus.SUCCEEDED) return;
-  await clearOwedMarkerSettledBy(prisma, paymentId, key);
+  await clearOwedMarkerSettledBy(prisma, paymentId, [key]);
   throw owedAlreadySent(paymentId, key, own);
 }
 
@@ -408,6 +417,19 @@ async function endEmptyDrive(
             data: CLEARED_MARKER,
           });
           if (cleared.count !== 1) return changed;
+          // The bank took back all of a charge we were to return, so no refund is left to close it.
+          if (marker.key.startsWith(CREDIT_BACK_PREFIX) && owedPaise === null) {
+            await transitionOverage(
+              tx,
+              {
+                paymentId: marker.paymentId,
+                overageBehavior: "CHARGE_MEMBER",
+              },
+              "REVERSED",
+              { reversedAt: new Date() },
+              { fromIn: ["CHARGED"] },
+            );
+          }
           // No refund ran, so no cascade dates the tranches a cancelled plan keeps.
           if (row.appointment?.mentorship?.status === "CANCELLED") {
             await stampTranchesOnCancel(tx, {
@@ -524,6 +546,35 @@ export function failRefund(
   });
 }
 
+/** A refund that failed, was then paid by bank and arrives after all has paid the payer twice: a person is told. */
+async function reportPaidByBankToo(
+  tx: Tx,
+  refund: { id: string; paymentId: string; dedupeKey: string | null },
+): Promise<void> {
+  const byBank = await tx.refund.findMany({
+    where: {
+      paymentId: refund.paymentId,
+      refundId: { startsWith: BANK_REFUND_PREFIX },
+    },
+    select: { id: true, amountPaise: true, metadata: true },
+  });
+  const keys = debtKeysOf(refund);
+  const paid = byBank.find((r) => {
+    const settled = refundMetadataSchema.safeParse(r.metadata).data?.settledOwed
+      ?.key;
+    return settled !== undefined && keys.includes(owedKeyBase(settled));
+  });
+  if (!paid) return;
+  await recordSystemError({
+    organizationId: null,
+    category: "PAYMENT",
+    summary: `Refund ${refund.id} on payment ${refund.paymentId} arrived after all, and ${rupees(Number(paid.amountPaise))} of it was already paid by bank — the payer may have it twice`,
+    err: new Error("PAID_BY_BANK_AND_BY_GATEWAY"),
+    context: { refundRowId: refund.id, bankRefundRowId: paid.id },
+    db: tx,
+  });
+}
+
 /**
  * A failed hand refund that later succeeds moved the money after all, so the
  * owed refund it gave back is taken off the marker again by CAS, once.
@@ -534,8 +585,15 @@ export async function resettleOwedOnLateSuccess(
 ): Promise<void> {
   const refund = await tx.refund.findUnique({
     where: { id: refundRowId },
-    select: { paymentId: true, metadata: true, updatedAt: true },
+    select: {
+      id: true,
+      paymentId: true,
+      dedupeKey: true,
+      metadata: true,
+      updatedAt: true,
+    },
   });
+  if (refund) await reportPaidByBankToo(tx, refund);
   const meta = FAILED_HAND_REFUND.safeParse(refund?.metadata);
   if (!refund || !meta.success) return;
   const { settledOwedRestoredPaise: given, settledOwedRestoredKey: key } =
@@ -808,7 +866,7 @@ export async function stampRefundOwed(
       refundOwedPaise: marker.amountPaise,
       refundOwedReason: marker.reason,
       refundOwedAt: new Date(),
-      refundOwedAttempts: 0,
+      refundOwedAttempts: marker.attempts ?? 0,
       refundOwedNextAt: null,
     },
   });
@@ -926,10 +984,18 @@ async function topUpOwedPaise(
   held: { key: string; paise: number | null },
 ): Promise<number> {
   if (held.paise === null) return 0;
-  const payment = await tx.payment.findUnique({
-    where: { id: marker.paymentId },
-    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
-  });
+  const payment = await oneAtSessionPrice(
+    tx,
+    await tx.payment.findUnique({
+      where: { id: marker.paymentId },
+      select: {
+        id: true,
+        amountPaise: true,
+        paymentIntent: true,
+        ...REFUNDABLE_BALANCE_SELECT,
+      },
+    }),
+  );
   if (!payment) return 0;
   // A holding refund already sent (or in flight) is in the balance; never subtract it twice.
   const sent = await tx.refund.findFirst({
@@ -1107,6 +1173,7 @@ export async function driveRefundOwed(
       refund: {
         refundId: prior.refundId,
         amountRefundedPaise: prior.amountRefundedPaise,
+        ...(prior.rail && { rail: prior.rail }),
         status: prior.status,
       },
     };
@@ -1155,10 +1222,13 @@ export async function driveRefundOwed(
     // lookup, so the drive spends no attempt on it.
     const inFlight = await pendingReservation(marker);
     if (inFlight) return { kind: "refunded", refund: inFlight };
-    // The gateway has no such payment: retrying only adds FAILED refund rows.
+    // The gateway has no such payment, or more would go out than was cleared: no retry can succeed.
     const permanent =
-      error instanceof RefundGatewayError &&
-      error.gatewayCode === GATEWAY_NOT_FOUND;
+      (error instanceof RefundGatewayError &&
+        (error.gatewayCode === GATEWAY_NOT_FOUND ||
+          error.gatewayCode === REFUND_TOO_OLD)) ||
+      (error instanceof RefundValidationError &&
+        error.code === MEMBER_PAID_SINCE_CLEARED);
     // The transaction that failed the drive's own refund may have counted it.
     const now = await readOrNull(() =>
       prisma.payment.findUnique({
@@ -1404,12 +1474,14 @@ async function countFailedAttempt(
     permanent,
   }).catch(() => ({ counted: false, ...nextAttempt(attempts, permanent) }));
   if (counted && stuck) {
+    let why = `failed ${attempts + 1} times`;
+    if (error instanceof RefundGatewayError && permanent) {
+      why = "names a payment the gateway does not know";
+    } else if (permanent) why = "would send more than was cleared";
     await recordSystemErrorSafe({
       organizationId: null,
       category: "PAYMENT",
-      summary: permanent
-        ? `Refund owed on payment ${marker.paymentId} names a payment the gateway does not know — refund by hand`
-        : `Refund owed on payment ${marker.paymentId} failed ${attempts + 1} times — refund by hand`,
+      summary: `Refund owed on payment ${marker.paymentId} ${why} — refund by hand`,
       err: error,
       context: {
         paymentId: marker.paymentId,

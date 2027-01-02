@@ -315,6 +315,13 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=8192
 
+      - name: Amount-currency guard
+        # Every JSON answer under app/ names its currency beside each `…Paise` amount,
+        # read from the checker's types, so it runs beside the type check.
+        run: node_modules/.bin/tsx scripts/ci/check-amount-currency.ts
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+
   unit-tests:
     name: Unit tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes

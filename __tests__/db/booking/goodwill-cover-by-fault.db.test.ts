@@ -21,6 +21,7 @@ import {
   saleBalances,
 } from "./harness-plan-pay";
 import { learnerCancels } from "./harness-class-series";
+import { GST_CUTOFF_SELECT } from "../../../lib/payments/billing/supply-date";
 import { noRefundPolicy } from "./harness-plans";
 import { refundedPaise } from "./harness-refunds";
 import { payInCredit } from "./harness-plan-sessions";
@@ -93,7 +94,7 @@ describe("₹3,000 for two sessions, ₹2,000 of goodwill, then an outage voids 
         id: true,
         amountPaise: true,
         taxAmountPaise: true,
-        createdAt: true,
+        ...GST_CUTOFF_SELECT,
       },
     });
     expect(await goodwillCostPaise(prisma, payment, GOODWILL)).toBe(GOODWILL);

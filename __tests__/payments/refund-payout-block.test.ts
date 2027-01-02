@@ -26,6 +26,10 @@ vi.mock("../../lib/payments/payouts/person-answer-gate", () => ({
   awaitsPersonsAnswer: async () => false,
   lockEarningsForSend: async () => undefined,
 }));
+/** The hold plan is proved on real rows (db/booking/payout-queue-head); here each claim's own gate decides. */
+vi.mock("../../lib/payments/payouts/held-payouts", () => ({
+  moneyHeldPayouts: async () => new Map(),
+}));
 vi.mock("../../lib/payments/payouts/payout-controls", async () =>
   (
     await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
@@ -121,6 +125,7 @@ function stubEarnings(
   const payment = {
     refunds: refunds.map((row) => ({ amountPaise: 100, ...row })),
     disputes: [], // no live dispute in any case here
+    capturedAt: new Date("2027-01-12T10:00:00+05:30"),
     refundOwedKey,
   };
   mocks.expertEarnings.findFirst.mockImplementation(

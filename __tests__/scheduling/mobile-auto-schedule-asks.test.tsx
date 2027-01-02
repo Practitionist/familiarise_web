@@ -9,7 +9,8 @@ const allocateSlots = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/scheduling/allocationService", () => ({
   AllocationService: { allocateSlots },
 }));
-vi.mock("@/components/ui/use-toast", () => ({ toast: vi.fn() }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/use-toast", () => ({ toast }));
 
 import { MobileAutoSchedule } from "@/components/scheduling/MobileAutoSchedule";
 import type { MentorshipEntitlement } from "@/lib/booking/entitlement";
@@ -71,12 +72,11 @@ beforeEach(() => {
   onDone.mockReset();
 });
 
-it("names the plan week, its dates, the zone and how many sessions it will place", () => {
+it("names the plan week, its dates and how many sessions it will place", () => {
   show();
   expect(
     screen.getByText(/Week 1 of 3 .* 27 Dec .* 2 Jan .* 0 of 6 booked/),
   ).toBeInTheDocument();
-  expect(screen.getByText(/Asia\/Kolkata/)).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Auto-schedule 2 sessions" }),
   ).toBeEnabled();
@@ -99,9 +99,13 @@ it("asks before placing part of a week, and Not now places nothing", async () =>
 });
 
 it("places the part that fits once it is agreed, as a request of its own", async () => {
-  allocateSlots
-    .mockResolvedValueOnce(shortage(1))
-    .mockResolvedValueOnce({ success: true, httpStatus: 200, partial: true });
+  allocateSlots.mockResolvedValueOnce(shortage(1)).mockResolvedValueOnce({
+    success: true,
+    httpStatus: 200,
+    partial: true,
+    placedSessions: 1,
+    requiredSessions: 2,
+  });
   show();
   place();
   fireEvent.click(
@@ -110,6 +114,12 @@ it("places the part that fits once it is agreed, as a request of its own", async
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   expect(optionsOf(1).allowPartial).toBe(true);
   expect(optionsOf(1).idempotencyKey).not.toBe(optionsOf(0).idempotencyKey);
+  // Counted against the six sold, not this week's two.
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      description: expect.stringMatching(/^1 of 6 sessions now have times\./),
+    }),
+  );
 });
 
 it("offers the hours page, not a part, when nothing fits", async () => {

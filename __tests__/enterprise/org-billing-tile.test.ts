@@ -65,7 +65,11 @@ it("counts only org-rail payments and reports them net of refunds", async () => 
   );
   const body = await res.json();
 
-  expect(body.monthToDate).toEqual({ net: 60_000, paymentCount: 2 });
+  expect(body.monthToDate).toEqual({
+    net: 60_000,
+    paymentCount: 2,
+    currency: "INR",
+  });
   const paymentWhere = (prisma.payment.aggregate as Mock).mock.calls[0][0]
     .where;
   expect(paymentWhere).toMatchObject({
@@ -104,7 +108,11 @@ it("reports pendingCharges net of refund reversal legs, the figure the credit-li
   );
   const body = await res.json();
 
-  expect(body.pendingCharges).toEqual({ amount: 70_000, paymentCount: 3 });
+  expect(body.pendingCharges).toEqual({
+    amount: 70_000,
+    paymentCount: 3,
+    currency: "INR",
+  });
   const where = (prisma.paymentLeg.aggregate as Mock).mock.calls[0][0].where;
   expect(where.source.in).toEqual(
     expect.arrayContaining([
@@ -141,6 +149,7 @@ it.each([null, 0])(
     expect((await res.json()).pendingCharges).toEqual({
       amount: 0,
       paymentCount: 0,
+      currency: "INR",
     });
   },
 );

@@ -11,6 +11,7 @@ import type {
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+import { MOVE_ROW_MAY_GO } from "@/lib/auth/company-address-record";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { deleteBoundedPage } from "@/lib/cron/run-deadline";
 import { yearsBefore } from "@/lib/cron/retention-cutoff";
@@ -26,6 +27,7 @@ const MONEY_AUDIT_YEARS = 8;
 const OTHER_AUDIT_YEARS = 2;
 const BOOKING_HISTORY_YEARS = 3;
 const LEDGER_REPORT_YEARS = 2;
+const PAYMENT_VIEW_YEARS = 1;
 
 const KEEP_8Y_CATEGORIES: OrgAuditCategory[] = [
   "INVOICE",
@@ -189,6 +191,7 @@ export interface AuditPruneResult {
   opsProposalsDeleted: number;
   bookingHistoryDeleted: number;
   ledgerReportsDeleted: number;
+  paymentViewsDeleted: number;
   referralSignalsNulled: number;
   payerSignalsNulled: number;
   success: boolean;
@@ -238,6 +241,7 @@ async function pruneAuditLogsUnlocked(
     opsProposalsDeleted: 0,
     bookingHistoryDeleted: 0,
     ledgerReportsDeleted: 0,
+    paymentViewsDeleted: 0,
     referralSignalsNulled: 0,
     payerSignalsNulled: 0,
     success: true,
@@ -337,6 +341,7 @@ async function pruneAuditLogsUnlocked(
       surface: { in: OTHER_OPS_SURFACES },
       createdAt: { lt: cutoff2y },
       executedProposal: { is: null },
+      ...MOVE_ROW_MAY_GO,
       ...(newestTransition ? { id: { not: newestTransition.id } } : {}),
     });
   result.bookingHistoryDeleted = await page(
@@ -377,6 +382,22 @@ async function pruneAuditLogsUnlocked(
         where: w,
         select: { id: true },
       }),
+  );
+  result.paymentViewsDeleted = await page(
+    "payment view log",
+    {
+      viewedAt: { lt: yearsBefore(now, PAYMENT_VIEW_YEARS) },
+    } satisfies Prisma.PaymentViewLogWhereInput,
+    (w, take) =>
+      prisma.paymentViewLog.findMany({
+        where: w,
+        select: { id: true },
+        orderBy: [{ viewedAt: "asc" }, { id: "asc" }],
+        take,
+      }),
+    (w, ids) =>
+      prisma.paymentViewLog.deleteMany({ where: { ...w, id: { in: ids } } }),
+    (w) => prisma.paymentViewLog.findFirst({ where: w, select: { id: true } }),
   );
   // These two pages clear columns instead of deleting rows: the row is a money or referral record that stays.
   result.referralSignalsNulled = await page(

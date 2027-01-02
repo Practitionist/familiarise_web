@@ -14,7 +14,8 @@ import {
 
 import type { Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { paymentsBehindPay } from "@/lib/payments/payouts/pay-behind";
+import { cancelOpenPayoutsForPayments } from "@/lib/payments/payouts/cancel-open-payouts";
 import { lockPaymentsTx } from "@/lib/payments/payouts/payment-hold";
 import {
   anyMayBeSent,
@@ -42,8 +43,20 @@ export interface HeldEarnings {
   orgEarningIds: string[];
 }
 
-async function holdableEarningIds(tx: Tx, paymentId: string) {
-  const where = { paymentId, status: { in: CASE_HOLDABLE } };
+/** The payments whose pay a case on this one reaches. */
+export async function payBehind(tx: Tx, paymentId: string): Promise<string[]> {
+  const payment = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { id: true, parentPaymentId: true },
+  });
+  return paymentsBehindPay(payment);
+}
+
+async function holdableEarningIds(tx: Tx, paymentIds: readonly string[]) {
+  const where = {
+    paymentId: { in: [...paymentIds] },
+    status: { in: CASE_HOLDABLE },
+  };
   const [expert, org] = [
     await tx.expertEarnings.findMany({ where, select: { id: true } }),
     await tx.organizationEarnings.findMany({ where, select: { id: true } }),
@@ -60,7 +73,7 @@ async function placeCaseHold(
   paymentId: string,
   note: string | null,
 ): Promise<HeldEarnings> {
-  const ids = await holdableEarningIds(tx, paymentId);
+  const ids = await holdableEarningIds(tx, await payBehind(tx, paymentId));
   const hold = { reason: SUPPORT_CASE, sourceRef: caseId, note };
   try {
     await placeEarningsHolds(tx, "expert", ids.expert, hold);
@@ -91,22 +104,23 @@ export async function holdPaymentForCase(
   tx: Tx,
   input: { caseId: string; paymentId: string; note: string },
 ): Promise<HeldEarnings & { cancelledPayoutIds: string[] }> {
-  await lockPaymentsTx(tx, [input.paymentId]);
+  const paymentIds = await payBehind(tx, input.paymentId);
+  await lockPaymentsTx(tx, paymentIds);
   // Before anything is cancelled: a caller may record the refusal and commit.
-  if (await anyMayBeSent(tx, await lockPayoutsOf(tx, [input.paymentId])))
+  if (await anyMayBeSent(tx, await lockPayoutsOf(tx, paymentIds)))
     throw payoutInFlight();
-  const cancelled = await cancelOpenPayoutsForPayment(
+  const cancelled = await cancelOpenPayoutsForPayments(
     tx,
-    input.paymentId,
+    paymentIds,
     "Cancelled: linked payment is held for a support case",
   );
   const stillBatched =
     (await tx.expertEarnings.findFirst({
-      where: { paymentId: input.paymentId, status: EarningStatus.BATCHED },
+      where: { paymentId: { in: paymentIds }, status: EarningStatus.BATCHED },
       select: { id: true },
     })) ??
     (await tx.organizationEarnings.findFirst({
-      where: { paymentId: input.paymentId, status: EarningStatus.BATCHED },
+      where: { paymentId: { in: paymentIds }, status: EarningStatus.BATCHED },
       select: { id: true },
     }));
   if (stillBatched) throw payoutInFlight();
@@ -122,16 +136,33 @@ export async function holdPaymentForCase(
   };
 }
 
+/** The pay a hold on this payment reaches and no other payment the case still holds does: one row stands for both. */
+async function payHeldByItAlone(
+  tx: Tx,
+  caseId: string,
+  paymentId: string,
+): Promise<string[]> {
+  const others = new Set<string>();
+  for (const hold of activeHolds(await caseHoldEvents(tx, [caseId]))) {
+    if (!hold.toValue || hold.toValue === paymentId) continue;
+    for (const id of await payBehind(tx, hold.toValue)) others.add(id);
+  }
+  return (await payBehind(tx, paymentId)).filter((id) => !others.has(id));
+}
+
 /** Releases the case's active holds, on one payment or on all of them. */
 export async function releaseCaseHoldRows(
   tx: Tx,
   input: { caseId: string; paymentId?: string; releasedById: string | null },
 ): Promise<HeldEarnings> {
-  const onPayment = input.paymentId
+  const paymentId = input.paymentId && {
+    in: await payHeldByItAlone(tx, input.caseId, input.paymentId),
+  };
+  const onPayment = paymentId
     ? {
         OR: [
-          { expertEarnings: { paymentId: input.paymentId } },
-          { organizationEarnings: { paymentId: input.paymentId } },
+          { expertEarnings: { paymentId } },
+          { organizationEarnings: { paymentId } },
         ],
       }
     : {};
@@ -168,17 +199,17 @@ export interface CaseHoldEvent {
   createdAt: Date;
 }
 
-/** The hold events of these cases, newest first; optionally for one payment. */
+/** The hold events of these cases, newest first; optionally for some payments. */
 export function caseHoldEvents(
   tx: Tx,
   caseIds: string[],
-  paymentId?: string,
+  paymentIds?: readonly string[],
 ): Promise<CaseHoldEvent[]> {
   return tx.supportCaseEvent.findMany({
     where: {
       caseId: { in: caseIds },
       kind: { in: HOLD_EVENT_KINDS },
-      ...(paymentId ? { toValue: paymentId } : {}),
+      ...(paymentIds && { toValue: { in: [...paymentIds] } }),
     },
     orderBy: { createdAt: "desc" },
     select: {
@@ -234,14 +265,26 @@ export async function releaseAllCaseHolds(
 }
 
 /**
- * Applies every open case's active hold on this payment to its earnings; run
- * after new earnings are written so they start frozen like their siblings.
+ * Applies every open case's active hold that reaches this payment's earnings, one
+ * on a member's own payment beside it included; run after new earnings are
+ * written so they start frozen like their siblings.
  */
 export async function applyCaseHoldsToNewEarnings(
   tx: Tx,
-  payment: { id: string; appointmentId: string | null },
+  payment: {
+    id: string;
+    appointmentId: string | null;
+    organizationId?: string | null;
+  },
 ): Promise<void> {
-  const paymentId = payment.id;
+  // Only a booking an organisation pays for has a payment of its member's beside it.
+  const beside = payment.organizationId
+    ? await tx.payment.findMany({
+        where: { parentPaymentId: payment.id },
+        select: { id: true },
+      })
+    : [];
+  const paymentIds = [payment.id, ...beside.map((p) => p.id)];
   const cases = await tx.supportCase.findMany({
     where: {
       deletedAt: null,
@@ -251,7 +294,9 @@ export async function applyCaseHoldsToNewEarnings(
           ? [{ appointmentId: payment.appointmentId }]
           : []),
         {
-          subjects: { some: { subjectType: "PAYMENT", subjectId: paymentId } },
+          subjects: {
+            some: { subjectType: "PAYMENT", subjectId: { in: paymentIds } },
+          },
         },
       ],
     },
@@ -262,10 +307,10 @@ export async function applyCaseHoldsToNewEarnings(
     await caseHoldEvents(
       tx,
       cases.map((c) => c.id),
-      paymentId,
+      paymentIds,
     ),
   );
   for (const hold of open) {
-    await placeCaseHold(tx, hold.caseId, paymentId, hold.note);
+    await placeCaseHold(tx, hold.caseId, payment.id, hold.note);
   }
 }

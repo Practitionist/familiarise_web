@@ -25,6 +25,7 @@ import { readPayoutSetupNeeded } from "@/lib/data/needs-you";
 import { payoutSettingsHref } from "@/lib/payments/payouts/payout-requirements";
 import { reportSentryError } from "@/lib/observability/report";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import type { Prisma } from "@prisma/client";
 import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import {
@@ -372,6 +373,7 @@ const appointmentSelect = {
       initiatorRole: true,
       initiatedById: true,
       originStatus: true,
+      releasedOccurrenceIds: true,
       proposedTimes: {
         orderBy: { startsAt: "asc" as const },
         take: 1,
@@ -495,6 +497,7 @@ export async function getExpertDashboard(
           where: {
             expertProfileId,
             status: { in: ["READY", "BATCHED"] },
+            payment: realPaymentWhere(),
           },
           _sum: { expertSharePaise: true, refundedSharePaise: true },
         }),

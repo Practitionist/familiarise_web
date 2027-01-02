@@ -330,7 +330,10 @@ describe("lib/prisma.ts", () => {
     vi.doMock("@prisma/adapter-pg", () => ({ PrismaPg }));
     vi.doMock("@prisma/client", () => ({
       PrismaClient: vi.fn(function () {
-        return { $on: vi.fn(), $extends: vi.fn() };
+        return {
+          $on: vi.fn(),
+          $extends: vi.fn(() => ({ $transaction: vi.fn() })),
+        };
       }),
     }));
     await import("../../lib/prisma");

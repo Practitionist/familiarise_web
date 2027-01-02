@@ -35,7 +35,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import {
   grantedWalletCreditPaise,
-  heldForOpenDisputesPaise,
+  keptFromCardRefundPaise,
 } from "@/lib/payments/wallet-dispute";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -240,13 +240,13 @@ async function bookIfSucceeded(
 }
 
 /**
- * The cached balance, the granted credit within it and what open disputes hold of it, read in one Repeatable Read
+ * The cached balance, the granted credit within it and what of it no refund may send back, read in one Repeatable Read
  * snapshot, so an operator adjustment committing meanwhile moves every figure or none.
  */
 async function spendableSnapshot(billingAccountId: string): Promise<{
   balancePaise: number;
   grantedCreditPaise: number;
-  heldPaise: number;
+  keptPaise: number;
 }> {
   return prisma.$transaction(
     async (tx) => {
@@ -254,13 +254,19 @@ async function spendableSnapshot(billingAccountId: string): Promise<{
         where: { id: billingAccountId },
         select: { walletBalancePaise: true, ownerOrgId: true },
       });
+      const balancePaise = Number(acct.walletBalancePaise ?? 0);
+      const grantedCreditPaise = await grantedWalletCreditPaise(
+        tx,
+        acct.ownerOrgId,
+      );
       return {
-        balancePaise: Number(acct.walletBalancePaise ?? 0),
-        grantedCreditPaise: await grantedWalletCreditPaise(tx, acct.ownerOrgId),
-        heldPaise: await heldForOpenDisputesPaise(
+        balancePaise,
+        grantedCreditPaise,
+        keptPaise: await keptFromCardRefundPaise(
           tx,
           acct.ownerOrgId,
-          Number(acct.walletBalancePaise ?? 0),
+          balancePaise,
+          grantedCreditPaise,
         ),
       };
     },
@@ -484,10 +490,7 @@ async function issueNewRefunds(
     const snapshot = await spendableSnapshot(state.billingAccountId);
     state.grantedCreditPaise = snapshot.grantedCreditPaise;
     const availablePaise =
-      snapshot.balancePaise -
-      snapshot.grantedCreditPaise -
-      snapshot.heldPaise -
-      state.pendingPaise;
+      snapshot.balancePaise - snapshot.keptPaise - state.pendingPaise;
     if (availablePaise <= 0) break;
     const amountPaise = sendablePaise(l, availablePaise);
     if (amountPaise <= 0) continue;

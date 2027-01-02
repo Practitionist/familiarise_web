@@ -5,6 +5,7 @@
  * Gets recording information for a meeting session.
  */
 
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import { NextRequest, NextResponse } from "next/server";
 import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
 import { RECORDING_PLANS_INCLUDE } from "@/lib/stream/recording-plans";
@@ -161,13 +162,17 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             },
           },
           select: {
+            id: true,
             amountPaise: true,
+            paymentIntent: true,
             refunds: { select: { amountPaise: true, status: true } },
           },
         });
 
         // #689 — a fully-refunded enrollment is no longer access.
-        hasAccess = enrollments.some(isPaymentEntitled);
+        hasAccess = (await atSessionPrice(prisma, enrollments)).some(
+          isPaymentEntitled,
+        );
       }
     }
 

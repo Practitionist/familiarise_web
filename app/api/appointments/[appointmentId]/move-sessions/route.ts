@@ -19,6 +19,7 @@ import { readSeatOrder } from "@/lib/booking/seat-session-refund";
 import { MOVES_SHOWN } from "@/lib/booking/session-moves";
 import prisma from "@/lib/prisma";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 // A notice names at most this many moves, and it must name every one.
 const BodySchema = z.object({
@@ -81,10 +82,9 @@ export async function GET(_request: Request, { params }: { params: Params }) {
         giveBackUntil: null,
         share: null,
       }));
-  return NextResponse.json(
-    { sessions, added },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
+  return NextResponse.json(withAmountCurrency({ sessions, added }), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }
 
 /**

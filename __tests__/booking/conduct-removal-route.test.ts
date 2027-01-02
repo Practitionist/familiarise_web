@@ -154,12 +154,15 @@ it.each([
 it.each([
   ["a crew collaborator", "EXPERT", "profile-crew"],
   ["another attendee", "LEARNER", null],
-])("%s may not remove", async (_who, role, profileId) => {
-  mockSession.current = { id: "caller", role, expertProfileId: profileId };
-  const response = await post();
-  expect(response.status).toBe(403);
-  expect(mockRemove).not.toHaveBeenCalled();
-});
+])(
+  "%s may not remove, and reads what a missing event answers",
+  async (_who, role, profileId) => {
+    mockSession.current = { id: "caller", role, expertProfileId: profileId };
+    const response = await post();
+    expect(response.status).toBe(404);
+    expect(mockRemove).not.toHaveBeenCalled();
+  },
+);
 
 it("on an organisation's plan the host may remove only while an active expert of that organisation", async () => {
   mockSession.current = {
@@ -186,7 +189,7 @@ it("on an organisation's plan the host may remove only while an active expert of
 
     mockRemove.mockClear();
     mockPlan.activeExpertMemberships = 0;
-    expect((await post()).status).toBe(403);
+    expect((await post()).status).toBe(404);
     expect(mockRemove).not.toHaveBeenCalled();
   } finally {
     mockPlan.organizationId = null;

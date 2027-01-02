@@ -7,7 +7,7 @@ import * as bookingRefund from "../../../lib/payments/operations/booking-refund"
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
-import { trackIncident } from "./harness-incident";
+import { freeShortWindow, trackIncident } from "./harness-incident";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 import {
@@ -255,22 +255,17 @@ export async function classEndsAfter(
   if (marker) await driveRefundOwed(marker);
 }
 
-/** The session, a few minutes long in a random early-hours window `daysAgo` back so no other suite's incident overlaps it, held. */
+/** The session, held in a short window `daysAgo` back that no other session touches. */
 export async function sessionHeldDaysAgo(
   occurrenceId: string,
   daysAgo: number,
 ) {
-  const startsAt = new Date(Date.now() - daysAgo * DAY_MS);
-  startsAt.setUTCHours(
-    3,
-    Math.floor(Math.random() * 55),
-    Math.floor(Math.random() * 60),
-  );
+  const { startsAt, endsAt } = await freeShortWindow(daysAgo);
   await prisma.appointmentOccurrence.update({
     where: { id: occurrenceId },
     data: {
       startsAt,
-      endsAt: new Date(startsAt.getTime() + 3 * 60_000),
+      endsAt,
       completionStatus: "COMPLETED",
     },
   });

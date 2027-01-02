@@ -16,6 +16,7 @@ import {
   publicExpertProfileWhere,
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/trials/check-eligibility
@@ -154,25 +155,27 @@ export async function GET(request: NextRequest) {
       reason = freeTrialLimitMessage(freeTrialFrom, session.user.timezone);
     }
 
-    return NextResponse.json({
-      data: {
-        isEligible,
-        hasExistingTrial: !!blockingTrial,
-        existingTrial: blockingTrial
-          ? {
-              id: blockingTrial.id,
-              status: blockingTrial.status,
-              mentorshipPlanId: blockingTrial.mentorshipPlanId,
-              requestedAt: blockingTrial.requestedAt,
-            }
-          : null,
-        planTrialEnabled,
-        planTrialDuration,
-        planTrialPriceInPaise,
-        plansWithTrialEnabled,
-        reason,
-      },
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: {
+          isEligible,
+          hasExistingTrial: !!blockingTrial,
+          existingTrial: blockingTrial
+            ? {
+                id: blockingTrial.id,
+                status: blockingTrial.status,
+                mentorshipPlanId: blockingTrial.mentorshipPlanId,
+                requestedAt: blockingTrial.requestedAt,
+              }
+            : null,
+          planTrialEnabled,
+          planTrialDuration,
+          planTrialPriceInPaise,
+          plansWithTrialEnabled,
+          reason,
+        },
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

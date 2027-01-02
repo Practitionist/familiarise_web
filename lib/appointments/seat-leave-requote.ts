@@ -38,6 +38,9 @@ export function shownSeatQuote(
   if (!preview?.seated || preview.refused) return undefined;
   return {
     estimatedRefundPaise: preview.estimatedRefundPaise,
+    paidByMember: preview.paidByMember,
+    memberRefundPaise: preview.memberRefundPaise,
+    memberCancelledPaise: preview.memberCancelledPaise,
     creditRestoresInFull: preview.creditRestoresInFull,
     expectedPaid: preview.paid,
     freeBooking: preview.freeBooking,
@@ -65,6 +68,8 @@ function applySeatRefundRequote(
         ? {
             ...prior,
             estimatedRefundPaise: requote.data.refundPaise,
+            memberRefundPaise: requote.data.memberRefundPaise,
+            memberCancelledPaise: requote.data.memberCancelledPaise,
             creditRestoresInFull: requote.data.creditRestoresInFull,
             paid: requote.data.paid,
             supportDecides: requote.data.supportDecides,

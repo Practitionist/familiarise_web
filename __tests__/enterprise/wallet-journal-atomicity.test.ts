@@ -139,6 +139,9 @@ describe("org wallet journal atomicity", () => {
   it("refuses a wallet checkout whose earnings early-returned without the Dr WALLET line", async () => {
     (resolvePaymentForEarnings as Mock).mockResolvedValue(null);
     const tx = {
+      paymentLeg: {
+        findUnique: vi.fn().mockResolvedValue({ amountPaise: 1000 }),
+      },
       ledgerEntry: { findFirst: vi.fn().mockResolvedValue(null) },
     } as unknown as Tx;
     const input = {

@@ -140,8 +140,8 @@ export function cellLimitReached(
 
 /**
  * Footer copy: "Week 3 of 26 · 2 of 3 booked" while the open week has room,
- * "Week 4 of 26 is set · next opens Mon 16 Mar" once this week and the next
- * are both full, "Plan ended on Fri 6 Mar" once it is over.
+ * "Week 4 of 26 is set · next opens Mon 9 Mar" once this week and the next
+ * are both full (the week after the named one opens when that one starts), "Plan ended on Fri 6 Mar" once it is over.
  */
 export function quotaFooterText(
   quota: GridQuota,
@@ -155,7 +155,6 @@ export function quotaFooterText(
   const which = `Week ${quota.weekNumber} of ${quota.weekCount}`;
   const held = `${which} · ${quota.filled} of ${quota.capacity} booked`;
   if (quota.remainingThisCycle > 0 || quota.allBooked) return held;
-  const nextOpensMs = Date.parse(quota.windowEnd);
-  if (nextOpensMs >= planEndMs) return `${which} is set`;
-  return `${which} is set · next opens ${formatDayLabel(new Date(nextOpensMs), { zone })}`;
+  if (quota.weekNumber >= quota.weekCount) return `${which} is set`;
+  return `${which} is set · next opens ${formatDayLabel(new Date(quota.windowStart), { zone })}`;
 }

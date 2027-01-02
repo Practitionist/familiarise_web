@@ -1,4 +1,7 @@
-import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -29,6 +32,8 @@ import {
   releaseDeclinedRequestHold,
   validateDetailRequestStatusPatch,
   answersAsPlanExpert,
+  refuseRequestStranger,
+  requestNotFoundResponse,
 } from "@/lib/booking/request-route-guards";
 import {
   HOST_PROFILE_SELECT,
@@ -66,11 +71,7 @@ import {
   stageDeclineTx,
 } from "@/lib/booking/decline-notice";
 import { PatchMentorshipStatusSchema } from "@/schemas/mentorships";
-import {
-  requireApiAuth,
-  isPrivileged,
-  forbiddenResponse,
-} from "@/lib/auth-helpers";
+import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
 import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 type Party = { id: string; name: string | null };
@@ -163,7 +164,10 @@ export async function GET(
       !!mentorshipData.requestedById &&
       mentorshipData.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return forbiddenResponse(
+      return await refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "mentorship", id: mentorshipId },
         "You can only view mentorships you are a participant in",
       );
     }
@@ -180,10 +184,7 @@ export async function GET(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2025"
     ) {
-      return NextResponse.json(
-        { error: "Mentorship not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("mentorship");
     }
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -278,10 +279,7 @@ export async function PATCH(
     });
 
     if (!existingMentorship) {
-      return NextResponse.json(
-        { error: "Mentorship not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("mentorship");
     }
 
     // Check authorization: must be a participant or privileged
@@ -294,7 +292,10 @@ export async function PATCH(
       !!existingMentorship.requestedById &&
       existingMentorship.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return forbiddenResponse(
+      return await refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "mentorship", id: mentorshipId },
         "You can only modify mentorships you are a participant in",
       );
     }
@@ -602,11 +603,13 @@ export async function PATCH(
       }
 
       // Named fields only: the result also carries the staged bells and rendered emails.
-      return NextResponse.json({
-        data: withPlanCurrency(result.data),
-        duplicate: result.duplicate,
-        refund: rejectionRefund,
-      });
+      return NextResponse.json(
+        withAmountCurrency({
+          data: withPlanCurrency(result.data),
+          duplicate: result.duplicate,
+          refund: rejectionRefund,
+        }),
+      );
     } catch (error) {
       // A rule refusal is the outer catch's 409, not a fault to capture.
       if (!(error instanceof BookingRuleError)) {

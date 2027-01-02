@@ -26,6 +26,7 @@ const row = (status: string, openRefunds = 0) => ({
   payment: {
     refunds: Array.from({ length: openRefunds }, (_, i) => ({ id: `r${i}` })),
     disputes: [],
+    childPayments: [],
   },
 });
 

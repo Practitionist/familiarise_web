@@ -23,7 +23,7 @@ import {
 } from "@/lib/backoffice/invoice-list-schemas";
 import {
   ORG_INVOICE_STATUS,
-  orgInvoiceStatus,
+  orgInvoiceBadge,
 } from "@/lib/labels/backoffice-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -100,7 +100,7 @@ function InvoiceDates({ invoice }: Readonly<{ invoice: OrgInvoiceListItem }>) {
       <OperatorTime value={invoice.issuedAt ?? invoice.createdAt} kind="date" />
       {invoice.paidAt ? (
         <>
-          {" · paid "}
+          {invoice.settledByCreditNote ? " · settled " : " · paid "}
           <OperatorTime value={invoice.paidAt} kind="date" />
         </>
       ) : (
@@ -184,7 +184,7 @@ export function OrgInvoicesTab() {
                   `${formatCurrencyAmount(invoice.outstandingPaise, invoice.currency)} owed`
                 }
               >
-                <StatusBadge {...orgInvoiceStatus(invoice.status)} />
+                <StatusBadge {...orgInvoiceBadge(invoice)} />
               </Figures>
             }
             actions={

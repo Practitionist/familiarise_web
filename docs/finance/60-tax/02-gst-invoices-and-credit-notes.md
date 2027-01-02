@@ -3,7 +3,7 @@ title: GST, tax invoices and credit notes
 type: reference
 audience: engineers changing checkout tax, invoices, credit notes or the GST register, and finance staff reading them
 status: live
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # GST, tax invoices and credit notes
@@ -89,6 +89,7 @@ The mint returns without a document when:
 
 - the payment is not `SUCCEEDED`, or is soft-deleted;
 - it is organisation-funded (`billableToOrgInvoiceId`, or a `WALLET`, `LICENSE`, `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` leg), which is invoiced on the organisation series;
+- it is a [test sale](../40-payouts/11-practice-money-and-the-go-live-moment.md#tax-documents);
 - it is not stamped `gstRegime = REGISTERED`, including a payment with no stamp ([why](05-gst-registration-and-tax-regime.md#invoices-never-become-retroactive));
 - the platform GSTIN is unset or malformed. The booking still stands, because a made-up GSTIN is worse than no invoice; the gap is logged once per process and downloads answer 503;
 - a `PENDING` or `SUCCEEDED` refund already exists. Its credit note can only be minted against an invoice, so ops raise that pair by hand. The check runs inside the mint's transaction before a number is taken;
@@ -117,11 +118,11 @@ sequenceDiagram
   R->>D: upload CSV, then stamp reported
 ```
 
-`heal-consumer-invoices` (`healConsumerInvoices`) runs at 01:50, 07:50, 13:50 and 19:50 UTC, up to 25 payments a run. It takes `SUCCEEDED`, non-deleted payments of the last 90 days with no invoice, not organisation-funded, with something to invoice, no pending or succeeded refund, and unchanged for 15 minutes (time for the capture's own mint). It starts at a random payment id and wraps, so payments it keeps declining cannot starve the rest. If the capture mints the same payment at once, the loser hits the unique `paymentId` and its counter increment rolls back, so no number is lost. An invoice is dated the day it is minted, and the register reads by that date, so a January payment healed on 2 February is in February's register, with its supply date still in January. It is a financial job with a fail-closed lock. While the GSTIN is unset it reads nothing and records a skip; a malformed or wrong-state GSTIN fails the run once, not once per payment; failures go to Sentry as one event per run.
+`heal-consumer-invoices` (`healConsumerInvoices`) runs at 01:50, 07:50, 13:50 and 19:50 UTC, up to 25 payments a run. It takes `SUCCEEDED`, non-deleted payments of any age with no invoice, not organisation-funded, with something to invoice, no pending or succeeded refund, and unchanged for 15 minutes (time for the capture's own mint). It starts at a random payment id between the oldest such payment and now, and wraps, so payments it keeps declining cannot starve the rest. If the capture mints the same payment at once, the loser hits the unique `paymentId` and its counter increment rolls back, so no number is lost. An invoice is dated the day it is minted, and the register reads by that date, so a January payment healed on 2 February is in February's register, with its supply date still in January. A sale's month and supply date are its signed capture's in IST, else the day we recorded it (`supply-date.ts`). It is a financial job with a fail-closed lock. While the GSTIN is unset it reads nothing and records a skip; a malformed or wrong-state GSTIN fails the run once, not once per payment; failures go to Sentry as one event per run.
 
-Every GST job (healer, register, e-invoice, accrual settlement) records an unset GSTIN as `skipped: "PLATFORM_GSTIN not configured"` with HTTP 200 and no Sentry event. While the GSTIN is unset the daily ops digest lists these as a note and `/api/health/jobs` does not page; once it is set, a config skip pages. `generate-subscription-invoices` logs the skip but records a completed run. A payment older than 90 days is minted by hand.
+Every GST job (healer, register, e-invoice, accrual settlement) records an unset GSTIN as `skipped: "PLATFORM_GSTIN not configured"` with HTTP 200 and no Sentry event. While the GSTIN is unset the daily ops digest lists these as a note and `/api/health/jobs` does not page; once it is set, a config skip pages. `generate-subscription-invoices` logs the skip but records a completed run.
 
-**Example.** Priya Anderson pays ₹1,180.00 on Monday 11 January 2027 at 15:00 IST and the server crashes after the commit. The 13:50 UTC run (19:20 IST) mints her invoice with supply date 11 January. Had she paid while the platform was unregistered, she would have paid ₹1,000.00 and no run would ever invoice it.
+**Example.** Priya Anderson pays ₹1,180.00 on Monday 11 January 2027 at 15:00 IST and the server crashes after the commit. The 13:50 UTC run (19:20 IST) mints her invoice with supply date 11 January.
 
 ## Numbering
 
@@ -132,7 +133,7 @@ Every GST job (healer, register, e-invoice, accrual settlement) records an unset
 | Organisation invoice     | `<PREFIX>-<FY>-<SEQ4>`    | `WIPRO-2026-0001`  | per organisation and financial year |
 | Organisation credit note | `<PREFIX>-CN-<FY>-<SEQ4>` | `WIP-CN-2026-0001` | per organisation and financial year |
 
-The consumer series is platform-wide, with prefix `PLATFORM_INVOICE_PREFIX` (`FAM`, `lib/company.ts`, not an environment variable). Organisation series take the organisation's `invoiceNumberPrefix` or slug. `fitPrefixToRule46` (`lib/payments/billing/invoice-numbering.ts`) cuts the prefix so no number passes the sixteen characters Rules 46(b) and 53 allow; `-CN-` costs three more, so `wipro` fits an invoice and becomes `WIP` on a credit note. The financial year is the year it starts, in India time, so 31 March 2027 at 23:00 IST is FY 2026.
+The consumer series is platform-wide, with prefix `PLATFORM_INVOICE_PREFIX` (`FAM`, `lib/company.ts`). Organisation series take the organisation's `invoiceNumberPrefix` or slug. `fitPrefixToRule46` (`lib/payments/billing/invoice-numbering.ts`) cuts the prefix so no number passes the sixteen characters Rules 46(b) and 53 allow; `-CN-` costs three more, so `wipro` fits an invoice and becomes `WIP` on a credit note. The financial year is the year it starts, in India time, so 31 March 2027 at 23:00 IST is FY 2026.
 
 ### Why a number comes from a per-year counter
 
@@ -146,8 +147,6 @@ The rule asks for numbers that are consecutive and unique within a financial yea
 | `MAX(number) + 1` at insert       | Two month-end runs read the same maximum, one fails on the unique index, and they retry |
 | Allocate when the PDF is rendered | The number is needed when the row commits, since the e-invoice registration hashes it   |
 
-**Example.** Wipro's first invoice of FY 2026 is `WIPRO-2026-0001` and its first credit note `WIP-CN-2026-0001`.
-
 **Look again when** the platform issues from a second legal entity, which needs its own series, or a series nears its ceiling.
 
 ## Credit notes
@@ -157,7 +156,7 @@ A refund never deletes or rewrites an invoice: a credit note beside it reverses 
 **Personal.** `mintConsumerCreditNote` runs from the refund cascade (`applyRefundCascade`), the credit-only refund path in `booking-refund.ts` and the lost-chargeback settlement in `app/api/webhooks/utils.ts`. It is idempotent on `refundId` or `disputeId`. `deriveConsumerCreditNoteAmounts` sizes it:
 
 - The reversal is proportional over the tax-inclusive total and keeps the invoice's heads; a note may not move a supply from one head to another.
-- The cap is cumulative. A partial refund and a later lost chargeback are two keys against one invoice, so earlier notes are summed under a row lock and only the remainder is credited. A fully credited invoice refuses, records a `SystemEvent` and returns nothing.
+- The cap is cumulative. A partial refund and a later lost chargeback are two keys against one invoice, so earlier notes are summed under a row lock and only the remainder is credited. A fully credited invoice refuses, records a `SystemEvent` and returns nothing. An organisation's notes split tax as its invoice did, summed over every note.
 - Each head is a running total: the note carries `round(invoice head × returned so far ÷ invoice total)` less what earlier notes carried, and its taxable value is the rest. A note may differ from plain pro-rata by a paisa. No head passes the invoice's, and a full return sums to it exactly: ₹11.80 with ₹1.80 IGST returned as ₹3.93, ₹3.93, ₹3.93 and ₹0.01 carries ₹0.60, ₹0.60, ₹0.60 and ₹0.00.
 - A note's tax never exceeds its total (`consumer_credit_note_amounts_nonnegative`), so tax that does not fit falls due on the next note. A shortfall left by notes issued before this rule is caught up only as far as later totals allow: with ₹1.77 of ₹1.80 credited and one paisa left to return, the last note carries ₹0.01 and the invoice ends ₹0.02 short.
 - A head that earlier notes credited past the invoice's gets nothing more, never a negative, and the invoice gets one `SystemEvent` (`credit-note-head-over:<invoice id>`) for reconciliation, raised once, also when a later refund finds the invoice already credited in full. A head that is ahead of what is due but within the invoice's gets nothing until the due amount catches up, with no finding.
@@ -222,18 +221,18 @@ IRN is mandatory from ₹5 crore aggregate turnover (since 1 August 2023), and a
 
 ## Rules and their enforcers
 
-| Rule                                                    | Enforcer                                | Test                                                                   | Repair                                                |
-| ------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------- |
-| An export is zero-rated only under a valid LUT          | `hasValidPlatformLut`                   | `__tests__/compliance/lut-gate.test.ts`                                | Configure a current LUT                               |
-| No invoice carries a made-up GSTIN                      | `getPlatformSupplier`                   | `__tests__/pdf/platform-supplier.test.ts`                              | Set the GSTIN; the healer catches up                  |
-| An unset GSTIN skips the GST jobs; a bad one fails them | `platformSupplierForJob`                | `__tests__/compliance/gst-register-requires-platform-supplier.test.ts` | Set or fix `PLATFORM_GSTIN`                           |
-| A number never exceeds sixteen characters               | `fitPrefixToRule46`                     | `__tests__/enterprise/gst-doc-number-length.test.ts`                   | Shorten the prefix                                    |
-| A redelivery burns no number                            | The `paymentId` probe before allocation | `__tests__/payments/currency-and-tax-gates.test.ts`                    | None needed                                           |
-| A missed invoice is healed                              | `healConsumerInvoices`                  | `__tests__/payments/consumer-invoice-healer.test.ts`                   | Set the GSTIN, or mint one older than 90 days by hand |
-| Credit notes never exceed their invoice                 | Cumulative cap under a row lock         | `__tests__/payments/currency-and-tax-gates.test.ts`                    | Review the `SystemEvent`                              |
-| Past the cutoff a note carries no tax                   | `isPastGstCreditNoteCutoff`             | `__tests__/compliance/gst-credit-note-cutoff.test.ts`                  | None needed                                           |
-| Only an uploaded document is stamped, after the upload  | Upload-then-stamp order, by document id | `__tests__/db/backoffice/statutory-exports.db.test.ts`                 | Re-run; the file is overwritten                       |
-| A document's date is its India date on every surface    | `formatInvoiceDate`                     | `__tests__/enterprise/invoice-dates-india-time.test.tsx`               | None needed; a cached PDF re-renders after 24 hours   |
+| Rule                                                    | Enforcer                                | Test                                                                   | Repair                                              |
+| ------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------- |
+| An export is zero-rated only under a valid LUT          | `hasValidPlatformLut`                   | `__tests__/compliance/lut-gate.test.ts`                                | Configure a current LUT                             |
+| No invoice carries a made-up GSTIN                      | `getPlatformSupplier`                   | `__tests__/pdf/platform-supplier.test.ts`                              | Set the GSTIN; the healer catches up                |
+| An unset GSTIN skips the GST jobs; a bad one fails them | `platformSupplierForJob`                | `__tests__/compliance/gst-register-requires-platform-supplier.test.ts` | Set or fix `PLATFORM_GSTIN`                         |
+| A number never exceeds sixteen characters               | `fitPrefixToRule46`                     | `__tests__/enterprise/gst-doc-number-length.test.ts`                   | Shorten the prefix                                  |
+| A redelivery burns no number                            | The `paymentId` probe before allocation | `__tests__/payments/currency-and-tax-gates.test.ts`                    | None needed                                         |
+| A missed invoice is healed                              | `healConsumerInvoices`                  | `__tests__/payments/consumer-invoice-healer.test.ts`                   | Set the GSTIN                                       |
+| Credit notes never exceed their invoice                 | Cumulative cap under a row lock         | `__tests__/payments/currency-and-tax-gates.test.ts`                    | Review the `SystemEvent`                            |
+| Past the cutoff a note carries no tax                   | `isPastGstCreditNoteCutoff`             | `__tests__/compliance/gst-credit-note-cutoff.test.ts`                  | None needed                                         |
+| Only an uploaded document is stamped, after the upload  | Upload-then-stamp order, by document id | `__tests__/db/backoffice/statutory-exports.db.test.ts`                 | Re-run; the file is overwritten                     |
+| A document's date is its India date on every surface    | `formatInvoiceDate`                     | `__tests__/enterprise/invoice-dates-india-time.test.tsx`               | None needed; a cached PDF re-renders after 24 hours |
 
 ## Where in code
 

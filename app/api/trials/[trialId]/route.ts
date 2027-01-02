@@ -1,4 +1,7 @@
-import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import {
   PROFILE_WITH_USER_SELECT,
@@ -203,7 +206,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const data = isStaffNonParty(session.user.role, isParty)
       ? { ...trial, learnerProfile: publicRequester(trial.learnerProfile) }
       : trial;
-    return NextResponse.json({ data: withPlanCurrency(data) });
+    return NextResponse.json(
+      withAmountCurrency({ data: withPlanCurrency(data) }),
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "bookings",
@@ -754,10 +759,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       });
     }
 
-    return NextResponse.json({
-      data: withPlanCurrency(updatedTrial),
-      ...(refund ? { refund } : {}),
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: withPlanCurrency(updatedTrial),
+        ...(refund ? { refund } : {}),
+      }),
+    );
   } catch (error) {
     // #1319 — the DB CAS refused the move (stale tab, raced webhook/sweep).
     if (error instanceof IllegalTransitionError) {
@@ -1022,10 +1029,12 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     );
 
     // An allowlist: every caller gets these two fields and no more of the row.
-    return NextResponse.json({
-      data: { id: updatedTrial.id, status: updatedTrial.status },
-      ...(refund ? { refund } : {}),
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: { id: updatedTrial.id, status: updatedTrial.status },
+        ...(refund ? { refund } : {}),
+      }),
+    );
   } catch (error) {
     // #1319 — the DB CAS refused the move (stale tab, raced webhook/sweep).
     // #1846 — the quote was not confirmed, or it changed since it was shown;

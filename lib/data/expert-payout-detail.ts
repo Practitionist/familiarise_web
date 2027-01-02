@@ -29,16 +29,38 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { PAYOUT_FAILURE_FACTS_SELECT } from "@/lib/payments/payouts/payout-service";
 import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
 import { payoutFailureLines } from "@/lib/data/payout-failure-lines";
+import {
+  earlierAccountOf,
+  failedForPracticeMoney,
+  PRACTICE_PAYOUT_WORDS,
+} from "@/lib/dashboard/payout-failure-words";
 
-/** A classified failed or returned payout's approved line; nothing more is read for any other payout. */
+/** A classified failed or returned payout's approved line, or a practice payout's; nothing more is read for any other payout. */
 async function detailFailureLine(
   expertProfileId: string,
-  payout: { id: string; status: PayoutStatus; failureClass: string | null },
+  payout: {
+    id: string;
+    status: PayoutStatus;
+    failureClass: string | null;
+    failureReason: string | null;
+    sentFundAccountId: string | null;
+    payoutAccount: {
+      isDefault: boolean;
+      accountNumberLast4: string | null;
+    } | null;
+  },
 ): Promise<string | null> {
+  if (
+    payout.status === "FAILED" &&
+    failedForPracticeMoney(payout.failureReason)
+  ) {
+    return PRACTICE_PAYOUT_WORDS;
+  }
   if (
     (payout.status !== "FAILED" && payout.status !== "REVERSED") ||
     (payout.failureClass !== "BAD_ACCOUNT" &&
-      payout.failureClass !== "TRANSIENT")
+      payout.failureClass !== "TRANSIENT" &&
+      !earlierAccountOf(payout))
   ) {
     return null;
   }
@@ -49,6 +71,7 @@ async function detailFailureLine(
       status: true,
       amountPaise: true,
       processedAt: true,
+      failureReason: true,
       ...PAYOUT_FAILURE_FACTS_SELECT,
       expertProfile: { select: { payoutsPausedAt: true } },
     },
@@ -86,6 +109,8 @@ export interface ExpertPayoutDetail {
   netPaise: number;
   /** Set only for a COMPLETED payout. */
   utr: string | null;
+  /** Set when it was sent to an account the expert has since replaced or removed. */
+  earlierAccount: { last4: string | null } | null;
   /** The gateway holds the payout; a PROCESSING one without it is only claimed for sending. */
   submitted: boolean;
   /** RazorpayX's own last status for the payout; null until it answers. */
@@ -142,6 +167,8 @@ export async function readExpertPayoutDetail(args: {
       tdsRateAppliedBps: true,
       tdsFinancialYear: true,
       gatewayUtr: true,
+      sentFundAccountId: true,
+      payoutAccount: { select: { isDefault: true, accountNumberLast4: true } },
       providerPayoutId: true,
       gatewayStatus: true,
       gatewayStatusAt: true,
@@ -224,6 +251,7 @@ export async function readExpertPayoutDetail(args: {
       payout.netAmountPaise ??
       payout.amountPaise - payout.tdsAmountPaise - recoveredPaise,
     utr: payout.status === "COMPLETED" ? payout.gatewayUtr : null,
+    earlierAccount: earlierAccountOf(payout),
     submitted: payout.submitted,
     gatewayStatus: payout.gatewayStatus,
     failure:

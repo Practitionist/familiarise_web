@@ -82,10 +82,8 @@ import { passkey } from "@better-auth/passkey";
 import { NextRequest } from "next/server";
 import type { PlatformRole } from "@prisma/client";
 import prisma from "../../lib/prisma";
-import {
-  emailOtpVerificationIdentifiers,
-  onPasswordChanged,
-} from "../../lib/auth/account-lifecycle";
+import { onPasswordChanged } from "../../lib/auth/account-lifecycle";
+import { emailOtpVerificationIdentifiers } from "../../lib/auth/verification-rows";
 import {
   assertOperatorMayRegisterPasskey,
   operatorPasskeyOptions,

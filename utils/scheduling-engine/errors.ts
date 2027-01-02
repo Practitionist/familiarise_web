@@ -5,6 +5,7 @@
  * codes via instanceof checks instead of brittle string-prefix matching.
  */
 
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import { AllocationErrorCode } from "./types";
 
 export abstract class AllocationError extends Error {
@@ -52,9 +53,19 @@ export class SlotShortageError extends AllocationValidationError {
     message: string,
     readonly placeableSessions: number,
     readonly requiredSessions: number,
+    /** A class's automatic search only: what it found, and the dates it could not fill. */
+    readonly shortPlan?: ShortClassPlan,
   ) {
     super(message, "SLOT_SHORTAGE");
   }
+}
+
+/** A booking the expert hosts at a picked time; only that expert is told what it is. */
+export interface HostClash {
+  appointmentId: string;
+  /** The picked 30-minute start, or the booking's own start. */
+  at: Date;
+  expertProfileId: string;
 }
 
 /** 400 — the pre-save check found picked times already booked, and names them (never who holds them). */
@@ -63,6 +74,7 @@ export class PickedTimesBookedError extends AllocationValidationError {
     message: string,
     readonly takenSlotStarts: string[],
     details?: Record<string, unknown>,
+    readonly hostClash?: HostClash,
   ) {
     super(message, "VALIDATION_ERROR", details);
   }
@@ -105,6 +117,18 @@ export class AllocationConflictError extends AllocationError {
   ) {
     super(message, details);
     this.errorCode = code;
+  }
+}
+
+/** 409 — the expert already hosts a confirmed session at a picked time. */
+export class HostBusyError extends AllocationConflictError {
+  constructor(
+    message: string,
+    readonly hostClash: HostClash,
+  ) {
+    super(message, "SLOT_TAKEN", {
+      takenStartsAt: hostClash.at.toISOString(),
+    });
   }
 }
 

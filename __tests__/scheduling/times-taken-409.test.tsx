@@ -89,6 +89,17 @@ const refusals = [
     },
   },
   {
+    name: "400 SLOT_TAKEN, naming the expert's own booking",
+    title: "That time is taken — pick another",
+    answer: {
+      httpStatus: 400,
+      errorCode: "SLOT_TAKEN",
+      error:
+        "Wed 12 Jun, 10:00 – 11:00 AM is taken by your class “Interview”. Pick another time.",
+      takenSlotStarts: [new Date(FIRST).toISOString()],
+    },
+  },
+  {
     name: "409 COHOST_OUTSIDE_HOURS, in the server's own words",
     title: "Outside a co-host's hours",
     answer: {
@@ -164,9 +175,49 @@ describe.each(refusals)("$name", ({ answer, title }) => {
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
         title,
-        description: expect.stringMatching(/10:00\s?am/i),
+        description: expect.stringMatching(/10:00(\s?am| – 11:00 AM)/i),
       }),
     );
     vi.useRealTimers();
+  });
+});
+
+describe("a schedule the search offered, saved as shown", () => {
+  const starts = (view: ReturnType<typeof render>) =>
+    view.container.querySelector("span")?.getAttribute("data-starts");
+  const saveOffered = async () => {
+    vi.useFakeTimers();
+    const view = render(<Probe />);
+    await act(async () => {
+      await api?.manualAllocate({
+        allowPartial: true,
+        slots: [...atoms(FIRST), ...atoms(SECOND)],
+      });
+      vi.runOnlyPendingTimers();
+    });
+    return view;
+  };
+
+  it("stays picked when the save fails, so it can be sent again", async () => {
+    mockManualAllocate.mockRejectedValue(new Error("Failed to fetch"));
+    expect(starts(await saveOffered())).toBe(
+      [FIRST, FIRST + ATOM, SECOND, SECOND + ATOM].join(","),
+    );
+  });
+
+  it("loses only the session someone took", async () => {
+    mockManualAllocate.mockResolvedValue({
+      success: false,
+      selectedSlots: [],
+      httpStatus: 409,
+      errorCode: "TIMES_TAKEN",
+      takenSlotStarts: [new Date(FIRST).toISOString()],
+    });
+    expect(starts(await saveOffered())).toBe([SECOND, SECOND + ATOM].join(","));
+  });
+
+  it("leaves nothing picked once it is saved", async () => {
+    mockManualAllocate.mockResolvedValue({ success: true, selectedSlots: [] });
+    expect(starts(await saveOffered())).toBe("");
   });
 });

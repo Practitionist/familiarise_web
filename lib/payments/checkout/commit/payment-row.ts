@@ -1,6 +1,7 @@
 // Writes the checkout's Payment row (or re-mints a buyer's dead seat payment
 // in place) and links the participants to it, on the checkout tx.
 
+import { releasePracticeWelcomeDiscount } from "@/lib/referrals/attribution";
 import type { Tx } from "@/lib/prisma";
 import {
   linkParticipantsToPayment,
@@ -82,10 +83,7 @@ export async function writeCheckoutPayment(
   let hostOrganizationId: string | null = null;
   if (ENABLE_HOST_ORGS) {
     const planOwnerOrgId = bookedPlan?.organizationId ?? null;
-    if (
-      bookedPlan?.expertProfileId &&
-      typeof tx.orgMembership?.findFirst === "function"
-    ) {
+    if (bookedPlan?.expertProfileId) {
       const ownerMembership = planOwnerOrgId
         ? await tx.orgMembership.findFirst({
             where: {
@@ -149,6 +147,10 @@ export async function writeCheckoutPayment(
     gstRegime,
   };
 
+  if (welcomeDiscountPaise > 0) {
+    await releasePracticeWelcomeDiscount(tx, userId);
+  }
+
   // Group events share one appointment, so a re-buy re-mints the buyer's dead row in place.
   const isEventSeat =
     validatedData.appointmentType === "WEBINAR" ||
@@ -195,7 +197,9 @@ export async function writeCheckoutPayment(
       data: {
         ...paymentData,
         gatewayPaymentId: null,
-        // A seat confirmed here is sold now; the row's createdAt is the lapsed attempt's.
+        // A new order: the payment pages, the orphan age and the allocation clock date it from now.
+        createdAt: new Date(),
+        // A seat confirmed here is sold now.
         capturedAt: skipPayment ? new Date() : null,
         deletedAt: null,
         description: null,

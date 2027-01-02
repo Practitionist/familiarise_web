@@ -27,6 +27,8 @@ export function mentorshipRow(
   over: {
     sessionsTotal?: number;
     planEndsAt?: Date;
+    status?: string;
+    payments?: unknown[];
     rescheduleRequests?: unknown[];
   } = {},
 ) {
@@ -35,7 +37,7 @@ export function mentorshipRow(
     appointmentType: "MENTORSHIP",
     mentorshipId: "sub-1",
     organizationId: null,
-    payments: [],
+    payments: over.payments ?? [],
     participants: [],
     rescheduleRequests: over.rescheduleRequests ?? [],
     statusHistory: [],
@@ -51,7 +53,7 @@ export function mentorshipRow(
     })),
     mentorship: {
       id: "sub-1",
-      status: "APPROVED",
+      status: over.status ?? "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
       schedulingPeriodStartsAt: PLAN_START,
       schedulingTimezone: "Asia/Kolkata",

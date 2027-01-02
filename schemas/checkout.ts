@@ -16,8 +16,9 @@ const GST_STATE_CODES: ReadonlySet<string> = new Set(
   GST_STATE_OPTIONS.map((option) => option.code),
 );
 
+/** Said whether or not the platform is GST-registered, so it never promises an invoice that is not minted. */
 export const BUYER_STATE_REQUIRED_MESSAGE =
-  "Select your billing state. It is needed for your GST invoice.";
+  "Select your billing state. It is needed for your invoice or receipt.";
 
 export const consumerStateCodeSchema = z
   .string({
@@ -113,6 +114,14 @@ const classSessionsShownSchema = z
     "List each class session number once, in ascending order",
   );
 
+/** The terms of a mentorship as its checkout page shows them, in the offering's own fields. */
+const planTermsShownSchema = z.object({
+  sessionsPerWeek: z.number().int().positive(),
+  sessionDurationInHours: z.number().positive(),
+  durationInMonths: z.number().int().positive(),
+  durationInWeeks: z.number().int().positive().nullable(),
+});
+
 // Main checkout schema (for API requests)
 export const checkoutSchema = z
   .object({
@@ -163,6 +172,10 @@ export const checkoutSchema = z
     classSessionsShown: classSessionsShownSchema.optional(),
     // The buyer confirmed this 1:1 over a class or webinar seat they hold at the same time.
     acceptSeatClash: z.boolean().optional(),
+    // How many of a mentorship's first weeks' sessions the buyer accepted may get no time.
+    acceptedUnplacedSessions: z.number().int().min(1).optional(),
+    // Refused when the plan is not on these terms now; a client that sends none is sold the plan as it is.
+    planTermsShown: planTermsShownSchema.optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -428,6 +441,8 @@ export const createCheckoutData = (params: {
   shownTotalPaise?: number;
   classSessionsShown?: number[];
   acceptSeatClash?: boolean;
+  acceptedUnplacedSessions?: number;
+  planTermsShown?: z.infer<typeof planTermsShownSchema>;
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -449,5 +464,7 @@ export const createCheckoutData = (params: {
     shownTotalPaise: params.shownTotalPaise,
     classSessionsShown: params.classSessionsShown,
     acceptSeatClash: params.acceptSeatClash,
+    acceptedUnplacedSessions: params.acceptedUnplacedSessions,
+    planTermsShown: params.planTermsShown,
   };
 };

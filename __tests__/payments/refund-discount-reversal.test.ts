@@ -167,6 +167,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
       }),
     },
     payment: {
+      findMany: vi.fn(async () => []),
       findUniqueOrThrow: vi.fn(async function () {
         return {
           ...payment,
@@ -207,7 +208,10 @@ function makeWorld(rail: "CARD" | "WALLET") {
         };
       }),
     },
-    organizationInvoice: { findUnique: vi.fn(async () => null) },
+    organizationInvoice: {
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
     creditNote: { findUnique: vi.fn(async () => null) },
     overageEvent: {
       findMany: vi.fn(async () => []),

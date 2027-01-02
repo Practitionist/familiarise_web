@@ -14,6 +14,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -451,7 +455,7 @@ describe("Reschedule — Response shape", () => {
         success: true,
         rescheduleType: "entire_booking",
         slotsAffected: expect.any(Number),
-        message: expect.stringContaining("marked for rescheduling"),
+        message: expect.stringContaining("until a new one is set"),
       }),
     );
   });

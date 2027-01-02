@@ -16,6 +16,7 @@ import { eventCapacityFromCount } from "@/lib/events/capacity";
 import type { TSessionStatus } from "../types";
 import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
+import { BuyerBusyHint } from "@/app/checkout/plans/components/BuyerBusyHint";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
 import {
@@ -26,6 +27,15 @@ import {
   PANEL_TITLE,
 } from "../../../components/panel";
 import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
+import {
+  UnfinishedSeatNotice,
+  unfinishedSeatBar,
+} from "../../../components/UnfinishedSeatNotice";
+import {
+  REFUSED_SEAT_BAR,
+  RefusedSeatNotice,
+} from "@/app/explore/programs/plans/components/RefusedSeatNotice";
+import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 const PANEL_ID = "register";
 
@@ -36,8 +46,12 @@ type ClientWebinarRegistrationProps = {
   currency?: string | null;
   nextSessionDate?: Date;
   sessionStatus: TSessionStatus;
-  /** The signed-in viewer holds a seat; read by the server, never the shared payload. */
+  /** The signed-in viewer is registered; read by the server, never the shared payload. */
   isRegistered: boolean;
+  /** The viewer's seat whose payment is still open; read by the server. */
+  unfinishedSeat?: UnfinishedSeat | null;
+  /** Why checkout would not sell the viewer a seat again; read by the server. */
+  seatRefusal?: string | null;
   /** The viewer is on the notify-me list; read by the server. */
   isWaiting: boolean;
   /** Who the server rendered for. */
@@ -62,6 +76,8 @@ export function ClientWebinarRegistration({
   nextSessionDate,
   sessionStatus,
   isRegistered,
+  unfinishedSeat,
+  seatRefusal,
   isWaiting,
   viewerUserId,
   waitlistEnabled,
@@ -99,6 +115,7 @@ export function ClientWebinarRegistration({
   const isFull = capacity.isFull;
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
   const canJoin = isFull && waitlistEnabled && sessionStatus === "Upcoming";
+  const firstTo = pricePaise > 0 ? "pay" : "register";
   const notifyMe =
     webinarId && (canJoin || isWaiting) ? (
       <NotifyMeButton
@@ -106,6 +123,7 @@ export function ClientWebinarRegistration({
         eventId={webinarId}
         waiting={isWaiting}
         signedIn={isLoggedIn}
+        isFree={pricePaise === 0}
       />
     ) : null;
 
@@ -338,6 +356,18 @@ export function ClientWebinarRegistration({
     );
   }
 
+  // Before "sold out": the viewer's own held seat counts as taken.
+  if (upcoming && unfinishedSeat) {
+    return shell(
+      <UnfinishedSeatNotice seat={unfinishedSeat} zone={sessionZone} />,
+      unfinishedSeatBar(unfinishedSeat),
+    );
+  }
+
+  if (upcoming && seatRefusal) {
+    return shell(<RefusedSeatNotice reason={seatRefusal} />, REFUSED_SEAT_BAR);
+  }
+
   // Sold out: registration is closed, and the notify-me list (when the host
   // takes one) tells every waiter at once when a seat frees.
   if (isFull) {
@@ -355,7 +385,7 @@ export function ClientWebinarRegistration({
         )}
         <p className={PANEL_FINE}>
           {notifyMe
-            ? "Registration for this session is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
+            ? `Registration for this session is closed. Ask to be notified and we will tell you the moment a seat opens; the first to ${firstTo} gets it.`
             : "Registration for this session is closed. Check back in case the host opens more seats, or browse the other sessions on this plan."}
         </p>
       </>,
@@ -365,6 +395,16 @@ export function ClientWebinarRegistration({
 
   return shell(
     <>
+      {checkoutUrl && webinarId && !buttonDisabled && (
+        <div className="mt-3 empty:hidden">
+          <BuyerBusyHint
+            appointmentType="WEBINAR"
+            planId={webinarPlanId}
+            eventId={webinarId}
+            zone={sessionZone}
+          />
+        </div>
+      )}
       {checkoutUrl && !buttonDisabled ? (
         <Link
           href={checkoutUrl}

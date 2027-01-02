@@ -218,6 +218,7 @@ import {
 } from "../../../lib/payments/payouts/org-payout-service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { lockExpertPayoutDefault } from "../../../lib/payments/payouts/payout-account-change";
+import { assertPayoutBalance } from "../../../lib/payments/payouts/balance-preflight";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COOLING_OFF_MS = 48 * 60 * 60 * 1000;
@@ -244,6 +245,8 @@ let adminId: string;
 let savedDebitAccount: string | undefined;
 beforeAll(async () => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
+  // Before every payment seeded here, so none of them is practice money.
+  process.env.PAYMENTS_LIVE_FROM = "2026-12-31T00:00:00+05:30";
   savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
   buyerId = (await seedLearner()).userId;
@@ -251,6 +254,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await prisma.platformPayoutConfig.deleteMany();
+  delete process.env.PAYMENTS_LIVE_FROM;
   if (savedDebitAccount === undefined) {
     delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
   } else {
@@ -1026,6 +1030,58 @@ describe("the daily caps", () => {
       large,
     ]);
   });
+
+  it.each([
+    // The check summed the oldest ₹500 alone. Skipped at its claim, it gives its share back, and ₹10,000 was read.
+    [
+      "a ₹10,000 balance read starts the ₹6,000 behind it",
+      10_000,
+      "PROCESSING",
+    ],
+    // ₹5,000 read does not cover the ₹6,000, so it waits for the next run.
+    [
+      "a ₹5,000 balance read leaves the ₹6,000 for the next run",
+      5_000,
+      "APPROVED",
+    ],
+  ])(
+    "no daily cap: a one-send run whose oldest ₹500 is skipped at its claim sums the rows behind it again (%s)",
+    async (_label, balanceRupees, largeStatus) => {
+      atTime(TEN_AM_IST);
+      await setControls({
+        autoApproveLimitPaise: rupees(1_00_000),
+        perPayoutCapPaise: null,
+        platformDailyCapPaise: null,
+      });
+      const first = await trustedExpert();
+      const small = await approved(first, 500);
+      const large = await approved(await trustedExpert(), 6_000);
+      await approvedInOrder([small, large]);
+      await onlyInTheRun([small, large]);
+      createPayout.mockClear();
+      vi.mocked(assertPayoutBalance).mockResolvedValueOnce({
+        ok: true,
+        balancePaise: rupees(balanceRupees),
+      });
+      // The ₹500's expert is paused after the run's own read of the controls, before its claim.
+      mockBeforeControlsRead = {
+        skip: 1,
+        run: async () => {
+          await prisma.$transaction((tx) =>
+            pauseExpertPayouts(tx, first, new Date()),
+          );
+        },
+      };
+
+      await processApprovedPayouts({ limit: 1 });
+
+      expect(await status(small)).toBe("APPROVED");
+      expect(await status(large)).toBe(largeStatus);
+      expect(vi.mocked(assertPayoutBalance)).toHaveBeenLastCalledWith(
+        rupees(500),
+      );
+    },
+  );
 
   it("cap ₹10,000: a ₹9,000 claimed and then paused before its staging gives its place back, and another expert's ₹2,000 goes in the same run", async () => {
     atTime(TEN_AM_IST);

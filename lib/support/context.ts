@@ -4,6 +4,10 @@
  * them re-query or diverge, and a hand-off never loses context.
  */
 
+import {
+  asPersonRefunds,
+  PAID_BY_MEMBER_WHERE,
+} from "@/lib/payments/billing/paid-by-member";
 import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma from "@/lib/prisma";
 import { computeRefundPct } from "@/lib/payments/operations/cancellation-policy";
@@ -108,8 +112,12 @@ export async function buildSupportContext(
       },
       // The caller's own capture: on a group session every attendee has one.
       payments: {
-        where: { userId, paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
-        select: { id: true, amountPaise: true },
+        where: {
+          userId,
+          paymentStatus: "SUCCEEDED",
+          OR: [{ amountPaise: { gt: 0 } }, PAID_BY_MEMBER_WHERE],
+        },
+        select: { id: true, amountPaise: true, paymentIntent: true },
         orderBy: { createdAt: "asc" },
         take: 1,
       },
@@ -117,7 +125,10 @@ export async function buildSupportContext(
       participants: {
         where: { ...liveLearnerSeat(), userId },
         orderBy: { id: "asc" },
-        select: SEAT_HELD_SESSION_SELECT,
+        select: {
+          ...SEAT_HELD_SESSION_SELECT,
+          cancellationPolicy: POLICY_TERMS_INCLUDE,
+        },
       },
       consultation: {
         select: {
@@ -296,7 +307,10 @@ export async function buildSupportContext(
     const hoursUntilStart =
       (cancellableFrom.getTime() - Date.now()) / 3_600_000;
     refundPctIfCancelledNow = computeRefundPct(
-      termsFromPolicyRow(appt.cancellationPolicy),
+      // A class seat keeps the ladder it was sold under; every other booking's is on the booking.
+      termsFromPolicyRow(
+        learnerSeat?.cancellationPolicy ?? appt.cancellationPolicy,
+      ),
       hoursUntilStart,
       false,
     );
@@ -323,6 +337,8 @@ export async function buildSupportContext(
   // #1852 — an attendee of a group session talks to support about THEIR
   // seat, which may be B2C or funded by another org than the host.
   const seatOrgId = await seatOrganizationId(prisma, appt, userId);
+  const paid =
+    appt.payments[0] && (await asPersonRefunds(prisma, appt.payments[0]));
 
   return {
     threadId,
@@ -341,9 +357,9 @@ export async function buildSupportContext(
     reportOccurrenceId:
       reportSessions.length === 1 ? reportSessions[0].id : null,
     refundPctIfCancelledNow,
-    paymentId: appt.payments[0]?.id ?? null,
+    paymentId: paid?.id ?? null,
     // moneyResultExtensions has already converted the BigInt column → number paise.
-    paymentAmountPaise: appt.payments[0]?.amountPaise ?? null,
+    paymentAmountPaise: paid?.amountPaise ?? null,
     hasRecording: !!recording,
     planTitle:
       appt.consultation?.consultationPlan?.title ??

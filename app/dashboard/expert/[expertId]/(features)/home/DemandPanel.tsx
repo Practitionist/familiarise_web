@@ -20,7 +20,7 @@ export function DemandPanel({ expertId }: Readonly<{ expertId: string }>) {
   if (!notice) return null;
 
   return (
-    <Panel title="You're in demand" padded>
+    <Panel title={notice.title} padded>
       <ul className="space-y-1 text-sm text-muted-foreground">
         {notice.lines.map((line) => (
           <li key={line}>{line}</li>

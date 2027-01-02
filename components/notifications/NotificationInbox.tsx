@@ -10,6 +10,7 @@ import { useSession } from "@/lib/auth-client";
 import { useToast } from "@/hooks/use-toast";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useNovuSubscriberSync } from "@/hooks/useNovuSubscriberSync";
+import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import { resolveInboxAuth } from "@/lib/novu/inbox-auth";
 import {
   Popover,
@@ -310,9 +311,11 @@ export function NotificationInbox() {
                     throw new Error("unsupported notification protocol");
                   }
                   if (parsed.origin === window.location.origin) {
-                    router.push(
+                    const path = safeSameOriginPath(
                       `${parsed.pathname}${parsed.search}${parsed.hash}`,
                     );
+                    if (!path) throw new Error("not a page of this site");
+                    router.push(path);
                   } else {
                     window.open(parsed.href, "_blank", "noopener,noreferrer");
                   }

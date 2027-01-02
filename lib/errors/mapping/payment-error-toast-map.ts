@@ -150,6 +150,10 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     description:
       "Your organisation has no programme for you that covers this kind of session, usually because it has ended. Ask your organisation admin to add you to one, or book it yourself. You weren't charged.",
   },
+  [ErrorTypes.PROGRAM_COVER_NOT_STARTED]: {
+    title: "Your cover hasn’t started yet",
+    description: null,
+  },
   [ErrorTypes.BILLING_SUSPENDED_DUNNING]: {
     title: "Organisation billing suspended",
     description:
@@ -196,8 +200,20 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "You already have this plan",
     description: null,
   },
-  [ErrorTypes.NOT_PLACEABLE]: {
-    title: "No free time in the first week",
+  [ErrorTypes.ROOM_UNCONFIRMED]: {
+    title: "Some sessions may not get a time",
+    description: null,
+  },
+  [ErrorTypes.PLAN_START_MOVED]: {
+    title: "Your plan starts later",
+    description: null,
+  },
+  [ErrorTypes.EXPERT_NO_FREE_TIME]: {
+    title: "This expert has no free time",
+    description: null,
+  },
+  [ErrorTypes.PLAN_TERMS_CHANGED]: {
+    title: "The plan changed",
     description: null,
   },
   [ErrorTypes.PLAN_CLIENTS_FULL]: {

@@ -48,7 +48,9 @@ vi.mock("../../lib/prisma", () => ({
     // The closed-order cohort's ids; empty unless a test says otherwise.
     $queryRaw: vi.fn().mockResolvedValue([]),
     payment: {
-      findMany: vi.fn(),
+      // The pass reads its stale orders first, then its orphans, any closed orders, then those not read since their hold ended.
+      findMany: vi.fn(async () => []),
+      fields: { expiresAt: {} },
       // A row another door moved first: already confirmed.
       findUnique: vi.fn().mockResolvedValue({
         paymentStatus: "SUCCEEDED",
@@ -692,7 +694,7 @@ describe("reconcile-payment-status — manual-recovery rows and pre-mint rows", 
     updateMany.mockResolvedValue({ count: 1 });
   });
 
-  it("excludes stamped and pre-mint rows from both cohorts, so neither is touched again", async () => {
+  it("excludes stamped and pre-mint rows from every cohort of pending rows, so neither is touched again", async () => {
     findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
 
     await POST(request());
@@ -718,7 +720,7 @@ describe("reconcile-payment-status — manual-recovery rows and pre-mint rows", 
         ]),
       );
     }
-    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(findMany).toHaveBeenCalledTimes(3);
     expect(updateMany).not.toHaveBeenCalled();
   });
 });
@@ -736,8 +738,11 @@ describe("payment polling progress after interrupted runs", () => {
     findMany
       .mockReset()
       .mockImplementation(
-        async (q: { where: { paymentGateway?: string }; take: number }) =>
-          q.where.paymentGateway
+        async (q: {
+          where: { paymentGateway?: string; expiresAt?: unknown };
+          take: number;
+        }) =>
+          q.where.paymentGateway && !q.where.expiresAt
             ? [...rows]
                 .sort(
                   (a, b) =>
@@ -851,10 +856,10 @@ describe("payment polling progress after interrupted runs", () => {
         .mockReset()
         .mockImplementation(
           async (query: {
-            where: { paymentGateway?: string };
+            where: { paymentGateway?: string; expiresAt?: unknown };
             take: number;
           }) =>
-            query.where.paymentGateway
+            query.where.paymentGateway && !query.where.expiresAt
               ? [...rows]
                   .sort(
                     (a, b) =>

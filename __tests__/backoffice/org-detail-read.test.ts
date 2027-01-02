@@ -61,6 +61,13 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 const mockFrozen = vi.hoisted(() => vi.fn());
+// Pinned on Postgres with the pages that show it.
+vi.mock("../../lib/payments/billing/invoice-balance", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/billing/invoice-balance")
+  >("../../lib/payments/billing/invoice-balance")),
+  readCreditedSettlements: async () => new Map(),
+}));
 vi.mock("../../lib/payments/wallet-freeze", () => ({
   isWalletFrozen: (...args: unknown[]) => mockFrozen(...args),
 }));
@@ -271,6 +278,7 @@ const SECTION_CASES: {
       status: "OVERDUE",
       totalPaise: 1_800_000,
       outstandingPaise: 1_300_000,
+      settledByCreditNote: false,
       creditTaken: [
         {
           invoiceId: "inv-0",

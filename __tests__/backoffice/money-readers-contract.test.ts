@@ -109,6 +109,8 @@ vi.mock("../../lib/prisma", () => ({
           needsReconciliationAt: null,
           sendStartedAt: null,
           gatewayStatus: null,
+          gatewayUtr: null,
+          sentFundAccountId: null,
         },
       ]),
     },
@@ -192,12 +194,12 @@ vi.mock("../../lib/prisma", () => ({
       ]),
     },
     tDSRecord: {
+      findMany: async () => [],
       groupBy: async (args: { where: { isReportedInForm26Q?: boolean } }) => {
         const group = (id: string, tds: number) => ({
           expertProfileId: id,
           organizationId: null,
           _sum: { tdsAmountPaise: tds },
-          _max: { cumulativeAmountCreditedPaise: tds * 100 },
           _count: 2,
         });
         // cp-b has an unfiled record; cp-a and cp-c are filed.
@@ -375,6 +377,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
   const raw = await get(earningsGet, "/api/admin/earnings");
   expect(Object.keys(raw.earnings[0]).sort()).toEqual(
     [
+      "currency",
       "expertProfile",
       "expertProfileId",
       "expertSharePaise",

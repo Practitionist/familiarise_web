@@ -7,6 +7,7 @@ import { readOrgSection } from "@/lib/backoffice/org-sections";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import { searchId } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const sectionSchema = z.enum(ORG_SECTIONS);
 
@@ -36,7 +37,7 @@ export async function GET(
       });
       if (!organization) return notFound();
     }
-    return NextResponse.json(body, {
+    return NextResponse.json(withAmountCurrency(body), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

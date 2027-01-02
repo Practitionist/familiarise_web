@@ -101,7 +101,7 @@ A 200 means only that nothing in the run is still failing. `recovered` is a coun
 
 A 500 with `Razorpay credentials not configured` means the keys are missing there and no row was read.
 
-**Requeue a terminal row.** Deploy a handler that can process it first. Then press **Requeue**, or call `POST /api/admin/webhook-events/[webhookEventId]/requeue` with a `reason` (surface `systemJobs.manage`). It clears the terminal error by compare-and-set and leaves the replay to the next sweep. It answers 409 `NOT_TERMINAL` for a processed or still-retried row. A requeued row past its age cap gets one try. If you cannot fix the handler, drive the money effect through its own job or door instead: `reconcile-refunds`, `reconcile-disputes`, `reconcile-payout-status` or the refund door.
+**Requeue a terminal row.** Deploy a handler that can process it first. Then press **Try again** on its row under "Messages from Razorpay we couldn’t use", or call `POST /api/admin/webhook-events/[webhookEventId]/requeue` with a `reason` (surface `systemJobs.manage`). It clears the terminal error by compare-and-set and leaves the replay to the next sweep. It answers 409 `NOT_TERMINAL` for a processed or still-retried row. A requeued row past its age cap gets one try. If you cannot fix the handler, drive the money effect through its own job or door instead: `reconcile-refunds`, `reconcile-disputes`, `reconcile-payout-status` or the refund door.
 
 **A paid row with no appointment** is refunded in full, by the capture itself or by `reconcile-orphaned-payments` ([runbook 1](05-money-runbooks.md#1-a-buyer-paid-but-has-no-booking)).
 

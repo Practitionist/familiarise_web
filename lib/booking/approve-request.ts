@@ -90,13 +90,15 @@ export type MintApprovalOutcome =
 /**
  * #1780 R-4 — a mint failure that is a state answer, not a fault: another
  * action minted the order first (PAYMENT_ALREADY_EXISTS), the request is
- * already paid (ALREADY_PAID), or the expert is not verified. Read by code so
+ * already paid (ALREADY_PAID), the expert is not verified, or another booking
+ * took the time after the pay window closed (SCHEDULE_CONFLICT). Read by code so
  * this light module never loads the payments barrel. Null means a real fault (502).
  */
 const MINT_CONFLICT_CODES = new Set([
   "PAYMENT_ALREADY_EXISTS",
   "ALREADY_PAID",
   "EXPERT_NOT_VERIFIED",
+  "SCHEDULE_CONFLICT",
 ]);
 
 export function approvalMintConflict(

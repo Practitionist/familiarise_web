@@ -76,6 +76,8 @@ export interface SingleTimePickerProps {
   fullDays?: FullDays;
   /** The writer refuses a time outside the host's published hours, so none is offered. */
   ownHoursOnly?: boolean;
+  /** The viewer is the expert, so each time they have proposed to a learner says so. */
+  proposals?: boolean;
   /** Times the moving event's other sessions keep. */
   staying?: readonly { startMs: number; endMs: number }[];
   /** The viewer as a learner, so their own busy times read taken. */
@@ -108,6 +110,9 @@ export interface SingleTimePickerProps {
 
 export const TIME_JUST_TAKEN_MESSAGE =
   "That time was just taken — pick another.";
+
+const TIME_VIEWER_BUSY_MESSAGE =
+  "You are already busy at that time — pick another.";
 
 const TIME_COHOST_CLOSED_MESSAGE =
   "That time is now outside a co-host's hours — pick another.";
@@ -226,6 +231,7 @@ export function SingleTimePicker({
   latestStart,
   fullDays,
   ownHoursOnly,
+  proposals = audience === "host",
   staying,
   learnerUserId,
   overOwnSeats,
@@ -338,6 +344,7 @@ export function SingleTimePicker({
     overOwnSeats,
     event,
     lead,
+    proposals,
     bypassRef,
   });
   // A refusal overrides only a grid answer read before it.
@@ -446,13 +453,14 @@ export function SingleTimePicker({
     !valueLive &&
     (audience === "buyer" || valueStartMs === seenLiveStart);
   const closedByCoHost = valueOption?.state === "outside-cohost-hours";
+  const viewerBusyThen = valueOption?.viewerBusy === true;
   const dropTaken = useCallback(() => {
     onChange(null);
-    setNotice(
-      closedByCoHost ? TIME_COHOST_CLOSED_MESSAGE : TIME_JUST_TAKEN_MESSAGE,
-    );
+    if (viewerBusyThen) setNotice(TIME_VIEWER_BUSY_MESSAGE);
+    else if (closedByCoHost) setNotice(TIME_COHOST_CLOSED_MESSAGE);
+    else setNotice(TIME_JUST_TAKEN_MESSAGE);
     setTakenOpen(true);
-  }, [onChange, closedByCoHost]);
+  }, [onChange, closedByCoHost, viewerBusyThen]);
   const justTaken = useJustTaken(
     stale && value ? [value.startsAt] : [],
     dropTaken,
@@ -767,7 +775,12 @@ export function SingleTimePicker({
                             type="button"
                             aria-pressed={selected}
                             aria-disabled={!option.selectable || undefined}
-                            aria-label={`${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}`}
+                            aria-label={[
+                              `${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}`,
+                              option.proposed,
+                            ]
+                              .filter(Boolean)
+                              .join(". ")}
                             data-state={option.state}
                             onClick={() => pick(option)}
                             className={timeClass(option, selected)}
@@ -779,6 +792,11 @@ export function SingleTimePicker({
                               tag && <span className="text-xs">{tag}</span>
                             )}
                           </button>
+                          {option.proposed && (
+                            <p className={cn("text-xs", tokens.muted)}>
+                              {option.proposed}, not held
+                            </p>
+                          )}
                         </div>
                       );
                     })}
@@ -841,7 +859,12 @@ export function SingleTimePicker({
                                 , {STATE_WORDS.buyer[option.state]}
                               </span>
                             </span>
-                            {notifyPlan && (
+                            {option.viewerBusy && (
+                              <span className={cn("text-xs", tokens.muted)}>
+                                You are already busy then
+                              </span>
+                            )}
+                            {notifyPlan && !option.viewerBusy && (
                               <NotifyWhenFreeButton
                                 window={{
                                   expertProfileId: expertId,

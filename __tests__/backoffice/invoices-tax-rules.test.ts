@@ -131,39 +131,17 @@ describe("a quarter's deductees", () => {
     isReportedInForm26Q: false,
   };
 
-  it("credit each deductee the rise in their year-to-date figure, never less than nothing", () => {
+  it("carry what the credit reading says each was credited, nothing for one it does not name", () => {
+    const row = (expertProfileId: string, tdsPaise: number) => ({
+      ...records,
+      expertProfileId,
+      organizationId: null,
+      tdsPaise,
+      recordCount: 1,
+    });
     const rows = foldQuarterDeductees(
-      [
-        {
-          ...records,
-          expertProfileId: "cp-a",
-          organizationId: null,
-          tdsPaise: 30_000,
-          creditedToDatePaise: 9_000_000,
-          recordCount: 2,
-        },
-        {
-          ...records,
-          expertProfileId: "cp-b",
-          organizationId: null,
-          tdsPaise: -1_000,
-          // A reversal alone can leave the figure below the earlier quarter's.
-          creditedToDatePaise: 2_000_000,
-          recordCount: 1,
-        },
-      ],
-      [
-        {
-          expertProfileId: "cp-a",
-          organizationId: null,
-          creditedToDatePaise: 5_000_000,
-        },
-        {
-          expertProfileId: "cp-b",
-          organizationId: null,
-          creditedToDatePaise: 2_500_000,
-        },
-      ],
+      [row("cp-a", 30_000), row("cp-b", -1_000)],
+      new Map([["EXPERT:cp-a", 4_000_000]]),
     );
     expect(rows.map((r) => [r.id, r.creditedPaise, r.tdsPaise])).toEqual([
       ["expert:cp-a", 4_000_000, 30_000],
@@ -182,7 +160,6 @@ describe("a quarter's deductees", () => {
           certificateNumber: "CERT-1",
           isReportedInForm26Q: true,
           tdsPaise: 100,
-          creditedToDatePaise: 1_000,
           recordCount: 1,
         },
         {
@@ -193,11 +170,10 @@ describe("a quarter's deductees", () => {
           certificateNumber: "CERT-1",
           isReportedInForm26Q: false,
           tdsPaise: 200,
-          creditedToDatePaise: 2_000,
           recordCount: 2,
         },
       ],
-      [],
+      new Map([["ORGANIZATION:org-1", 2_000]]),
     );
     expect(row).toMatchObject({
       id: "org:org-1",

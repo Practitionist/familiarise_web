@@ -32,6 +32,7 @@ import {
 import { formatFileSize } from "@/lib/documents/document-utils";
 import { fileTypeLabel } from "@/lib/documents/file-policy";
 import { formatPerson } from "@/lib/backoffice/person";
+import { formatReportReference } from "@/lib/moderation/report-reference";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
@@ -265,7 +266,8 @@ export default async function BackofficeProductDetailPage({
                         {r.reason}
                       </span>
                       <span className="block">
-                        Reported <OperatorTime value={r.createdAt} />, closed{" "}
+                        {formatReportReference(r.id)}, reported{" "}
+                        <OperatorTime value={r.createdAt} />, closed{" "}
                         <OperatorTime value={r.resolvedAt} />
                       </span>
                     </>

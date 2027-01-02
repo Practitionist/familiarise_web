@@ -117,6 +117,14 @@ const SESSIONS = {
     bookings: 3,
     payments: 2,
   },
+  addressMoves: [],
+  addressCheck: {
+    onCompanyAddress: false,
+    needsOwnFacts: false,
+    ownFacts: [],
+    moveObjectedAt: null,
+  },
+  addressMoveRequest: null,
 };
 
 interface Write {
@@ -211,6 +219,7 @@ const invoice = (status: OrgInvoiceRow["status"]): OrgInvoiceRow => ({
   id: "inv-1",
   invoiceNumber: "ACME/26-27/0007",
   outstandingPaise: 1_800_000,
+  settledByCreditNote: false,
   creditTaken: [],
   creditSent: [],
   status,

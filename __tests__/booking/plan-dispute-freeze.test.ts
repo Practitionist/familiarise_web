@@ -108,6 +108,7 @@ vi.mock("@/lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(),
 }));
 vi.mock("@/lib/novu/humanize", () => ({
+  planTitleOrSessionLabel: (title?: string | null) => title ?? "Session",
   DEFAULT_NOTIFICATION_TIMEZONE: "Asia/Kolkata",
   formatNotificationDateTime: (at: Date) => at.toISOString(),
   resolveRecipientTimezones: async () => new Map(),
@@ -154,6 +155,7 @@ function planTx(
         return {
           id: "pay-1",
           userId: "u-learner",
+          disputes: [],
           appointment: {
             id: "apt-1",
             organizationId: null,
@@ -164,7 +166,8 @@ function planTx(
         };
       }),
     },
-    mentorship: { updateMany },
+    // The plan has no renewal.
+    mentorship: { updateMany, findFirst: vi.fn(async () => null) },
     bookingStatusHistory: {
       findFirst: vi.fn(async () => world.mark ?? null),
       create: writeMark,

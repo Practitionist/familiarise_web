@@ -9,7 +9,7 @@
  * - authorizeEventAccess: expert, learner, stranger, admin for all 4 event types
  * - Reschedule route: participant check via if-else chain, ADMIN/STAFF only
  *   through the platform door's grant
- * - Cancel route: participant check, ADMIN/STAFF bypass, stranger gets 403
+ * - Cancel route: participant check, ADMIN/STAFF bypass, stranger gets an unknown id's 404
  *
  * Verifies Part 1 Bug 02 (allocate/validate auth), Part 1 Bug 03 (reschedule auth),
  * Part 2 Bug 01 (if-else if chain for mutually exclusive event types),
@@ -18,6 +18,12 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is but the stranger.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(
+    async (_db: unknown, userId: string) => userId !== "stranger-user",
+  ),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -60,6 +66,7 @@ vi.mock("../../lib/prisma", () => ({
 
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
   classSeriesLedgers: vi.fn().mockResolvedValue(new Map()),
+  previewEventSeats: vi.fn(async () => ({ plans: new Map() })),
   stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
@@ -73,6 +80,13 @@ vi.mock("../../lib/payments/operations/event-refunds", () => ({
 import "../fixtures/appointment-route-edges";
 import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
+vi.mock("../../lib/email/senders/booking", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-cancel-emails")>(
+      "../fixtures/no-cancel-emails",
+    )
+  ).noCancelEmails(),
+);
 vi.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
@@ -876,7 +890,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(res.status).toBe(401);
   });
 
-  it("should return 403 when stranger reschedules consultation", async () => {
+  it("should answer a stranger rescheduling a consultation as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -886,12 +900,12 @@ describe("Reschedule Route — Authorization", () => {
     const req = makeRescheduleRequest("apt-1", "CONSULTATION");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
     const body = await res.json();
-    expect(body.error).toContain("not authorized");
+    expect(body.error).toBe("Appointment not found");
   });
 
-  it("should return 403 when stranger reschedules mentorship", async () => {
+  it("should answer a stranger rescheduling a mentorship as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeMentorshipAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -901,10 +915,10 @@ describe("Reschedule Route — Authorization", () => {
     const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
-  it("should return 403 when stranger reschedules webinar", async () => {
+  it("should answer a stranger rescheduling a webinar as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeWebinarAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -914,10 +928,10 @@ describe("Reschedule Route — Authorization", () => {
     const req = makeRescheduleRequest("apt-1", "WEBINAR");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
-  it("should return 403 when stranger reschedules class", async () => {
+  it("should answer a stranger rescheduling a class as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeClassAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -927,7 +941,7 @@ describe("Reschedule Route — Authorization", () => {
     const req = makeRescheduleRequest("apt-1", "CLASS");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
   it("should allow expert to reschedule own consultation", async () => {
@@ -1134,7 +1148,7 @@ describe("Cancel Route — Authorization", () => {
     expect(res.status).toBe(401);
   });
 
-  it("should return 403 when stranger cancels consultation", async () => {
+  it("should answer a stranger cancelling a consultation as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
@@ -1143,12 +1157,12 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
     const body = await res.json();
-    expect(body.error).toContain("not authorized");
+    expect(body.code).toBe("NOT_FOUND");
   });
 
-  it("should return 403 when stranger cancels mentorship", async () => {
+  it("should answer a stranger cancelling a mentorship as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeMentorshipAppointment(),
@@ -1157,10 +1171,10 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
-  it("should return 403 when stranger cancels webinar", async () => {
+  it("should answer a stranger cancelling a webinar as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),
@@ -1169,10 +1183,10 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
-  it("should return 403 when stranger cancels class", async () => {
+  it("should answer a stranger cancelling a class as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeClassAppointment(),
@@ -1181,7 +1195,7 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
   it("should allow expert to cancel own consultation", async () => {

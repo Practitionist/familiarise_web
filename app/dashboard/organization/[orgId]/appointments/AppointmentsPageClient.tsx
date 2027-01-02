@@ -31,7 +31,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { OrgAppointmentStatusSchema } from "@/lib/appointments/org-list-filters";
-import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import {
   bookingStatus,
@@ -39,6 +39,7 @@ import {
   type OpenRescheduleInput,
 } from "@/lib/appointments/booking-status";
 import { moveSide } from "@/lib/appointments/move-side";
+import type { PayerAttendance } from "@/lib/booking/payer-attendance";
 
 interface AppointmentSlot {
   id: string;
@@ -113,6 +114,8 @@ export interface AppointmentRow {
   }[];
   /** Delivered by one of this org's owners (shown so finance can review it). */
   relatedParty?: boolean;
+  /** Set on a booking this organisation pays for and does not host. */
+  attendance?: PayerAttendance;
   /** The row's own member is suspended here. */
   suspendedMember?: boolean;
 }
@@ -254,6 +257,7 @@ export function rowStatus(stored: AppointmentRow): {
       parkedSessions: row.parkedSessions,
       planEnded: row.planEnded,
       missed: missedSessionOf(row.appointmentType, live),
+      attendance: row.attendance,
       sessions: {
         live: live.length,
         allTentative: live.length > 0 && live.every((o) => o.isTentative),
@@ -286,7 +290,9 @@ function Row({
       <div className="w-24 shrink-0 text-sm tabular-nums">
         <p className="font-medium">{slot ? at("d MMM yyyy") : "No time"}</p>
         <p className="text-xs text-muted-foreground">
-          {slot ? at("h:mm a") : "not set"}
+          {slot
+            ? `${at("h:mm a")} ${zoneLabel(slot.startsAt, zone)}`
+            : "not set"}
         </p>
       </div>
       <div className="min-w-0 flex-1">

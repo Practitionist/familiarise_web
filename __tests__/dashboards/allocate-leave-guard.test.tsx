@@ -42,6 +42,11 @@ vi.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   ),
 }));
 
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}));
+
 import { AllocateClient } from "@/app/dashboard/expert/[expertId]/(features)/requests/[requestId]/allocate/AllocateClient";
 
 const NEXT = "/in-app/requests/r2/allocate?type=subscription";

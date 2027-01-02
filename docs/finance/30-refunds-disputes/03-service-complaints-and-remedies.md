@@ -43,7 +43,7 @@ sequenceDiagram
 
 ## 2. The hold seam
 
-A hold is an `EarningsHold` of reason `SUPPORT_CASE` whose source is the case. The case's timeline owns the intent: the latest `HOLD_APPLIED` or `HOLD_RELEASED` event for a payment says whether the case still holds it, so earnings written later for a held payment are frozen too.
+A hold is an `EarningsHold` of reason `SUPPORT_CASE` whose source is the case. The case's timeline owns the intent: the latest `HOLD_APPLIED` or `HOLD_RELEASED` event for a payment says whether the case still holds it, so earnings written later for a held payment are frozen too. A hold on a member's own payment beside a booking freezes the booking's pay. When one case holds both payments, that pay is free once both are let go.
 
 - **Applying** (`support.hold.apply`, `supportHolds.manage`, fresh session, maintenance gate) first cancels any payout holding the earnings whose request to the bank has not started ([the rule](05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent)), refuses with `PAYOUT_IN_FLIGHT` if one went to the bank or may have, then freezes `PENDING`, `PENDING_TRUST`, `READY` and `HELD` earnings.
 - **Releasing** one payment (`support.hold.release`) takes the same checks.

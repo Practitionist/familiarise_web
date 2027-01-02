@@ -5,7 +5,12 @@
  */
 
 import prisma from "@/lib/prisma";
-import { isPriceFreePayment } from "@/lib/payments/funding-rail";
+import {
+  fundingRailForIntent,
+  isPriceFreePayment,
+  REFUND_RETURNED_TO,
+  type RefundReturnedTo,
+} from "@/lib/payments/funding-rail";
 import {
   paymentDisplayStatus,
   seatPaymentsByUser,
@@ -23,11 +28,26 @@ export type SeatPaymentWire = {
   priceFree: boolean;
 };
 
+/** Where a removal's refund would go; null when nothing was paid or all of it is back. */
+export type SeatRefundPlace = {
+  userId: string;
+  returnedTo: RefundReturnedTo | null;
+};
+
 /** The best Payment per seat across an event's appointments, serialised. */
 export async function readSeatPayments(
   appointmentIds: string[],
   userIds: string[],
 ): Promise<SeatPaymentWire[]> {
+  const seats = await readSeatMoney(appointmentIds, userIds);
+  return seats.map((seat) => seat.payment);
+}
+
+/** Each paid seat's payment, and where its refund would go. */
+export async function readSeatMoney(
+  appointmentIds: string[],
+  userIds: string[],
+): Promise<{ payment: SeatPaymentWire; refund: SeatRefundPlace }[]> {
   if (appointmentIds.length === 0 || userIds.length === 0) return [];
   const rows = await prisma.payment.findMany({
     where: {
@@ -48,15 +68,30 @@ export async function readSeatPayments(
       },
     },
   });
-  return Array.from(seatPaymentsByUser(rows).values()).map((p) => ({
-    userId: p.userId,
-    paymentStatus: paymentDisplayStatus(p),
-    amountPaise: p.amountPaise.toString(),
-    currency: SETTLEMENT_CURRENCY,
-    priceFree: isPriceFreePayment({
+  return Array.from(seatPaymentsByUser(rows).values()).map((p) => {
+    const paymentStatus = paymentDisplayStatus(p);
+    const priceFree = isPriceFreePayment({
       paymentIntent: p.paymentIntent,
       amountPaise: Number(p.amountPaise),
       listPricePaise: Number(p.originalAmountPaise),
-    }),
-  }));
+    });
+    const refundable =
+      !priceFree &&
+      (paymentStatus === "SUCCEEDED" || paymentStatus === "PARTIALLY_REFUNDED");
+    return {
+      payment: {
+        userId: p.userId,
+        paymentStatus,
+        amountPaise: p.amountPaise.toString(),
+        currency: SETTLEMENT_CURRENCY,
+        priceFree,
+      },
+      refund: {
+        userId: p.userId,
+        returnedTo: refundable
+          ? REFUND_RETURNED_TO[fundingRailForIntent(p.paymentIntent)]
+          : null,
+      },
+    };
+  });
 }

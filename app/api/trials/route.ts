@@ -1,4 +1,7 @@
-import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -306,15 +309,17 @@ export async function GET(request: NextRequest) {
             }
           : trial,
       );
-    return NextResponse.json({
-      data: data.map(withPlanCurrency),
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: data.map(withPlanCurrency),
+        meta: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      }),
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "trials",
@@ -837,7 +842,7 @@ export async function POST(request: NextRequest) {
       : null;
 
     return NextResponse.json(
-      { data: withPlanCurrency(trial), checkoutUrl },
+      withAmountCurrency({ data: withPlanCurrency(trial), checkoutUrl }),
       { status: 201 },
     );
   } catch (error) {

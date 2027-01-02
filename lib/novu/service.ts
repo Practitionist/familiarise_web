@@ -18,6 +18,7 @@ import {
 } from "./outbox";
 import { bellRecipientZones, resolveRecipientBellPolicy } from "./policy";
 import type { NovuWorkflowId } from "./templates/types";
+import { planShortfallLine } from "@/schemas/plan-feasibility";
 import { shownMoves } from "@/lib/booking/session-moves";
 import {
   REQUIRED_NOTICE_FIELD,
@@ -76,6 +77,7 @@ import {
   type RefundPayload,
   type ReviewPayload,
   type RescheduleOutcomeFields,
+  type MentorshipEndingPayload,
   type MentorshipPayload,
   type SupportTicketPayload,
   type TrialInput,
@@ -88,7 +90,6 @@ import {
   cancelledByLabel,
   DEFAULT_NOTIFICATION_TIMEZONE,
   disputeReasonLabel,
-  disputeStatusLabel,
   failureReasonLabel,
   formatNotificationAmountBare,
   formatNotificationDateTime,
@@ -96,6 +97,7 @@ import {
   groupRecipientsByTimezone,
   refundReasonLabel,
   resolveRecipientTimezones,
+  releasedEndsText,
 } from "./humanize";
 
 // ============================================================================
@@ -397,11 +399,15 @@ function bookedWire(
   input: AppointmentBookedInput,
   timezone: string,
 ): AppointmentBookedPayload {
-  const { paidBy, subscribed, ...appointment } = input;
+  const { paidBy, subscribed, shortfall, ...appointment } = input;
+  const refundAt = formatNotificationDateTime(shortfall?.refundAt, timezone);
   return {
     ...appointmentWire(appointment, timezone),
     ...(paidBy ? { paidBy } : {}),
     ...(subscribed ? { subscribed } : {}),
+    ...(shortfall && refundAt
+      ? { shortfallText: planShortfallLine(shortfall, refundAt) }
+      : {}),
   };
 }
 
@@ -464,6 +470,10 @@ function rescheduledWire(
     input.outcome === "PROPOSED"
       ? formatNotificationDateTime(rawRespondBy, timezone)
       : undefined;
+  const endsText =
+    input.outcome === "RELEASED"
+      ? releasedEndsText(input.appointmentType)
+      : undefined;
   const movesText =
     input.outcome === "MOVED" && moves && moves.length > 1
       ? sessionMovesText(moves, timezone)
@@ -473,6 +483,7 @@ function rescheduledWire(
     outcome: input.outcome,
     ...(oldDateTime ? { oldDateTime, oldDateTimeIso: rawOld } : {}),
     newDateTime: newDateTime ?? RESCHEDULE_AWAITING_TIME[input.outcome],
+    ...(endsText ? { endsText } : {}),
     ...(newDateTime ? { newDateTimeIso } : {}),
     ...(leaveBy ? { leaveBy, leaveByIso: rawLeaveBy } : {}),
     ...(respondBy ? { respondBy, respondByIso: rawRespondBy } : {}),
@@ -615,15 +626,13 @@ function payoutWire(payload: PayoutInput): PayoutPayload {
 }
 
 function disputeWire(payload: DisputeInput): DisputePayload {
-  const { reason: rawReason, status: rawStatus, ...rest } = payload;
+  const { reason: rawReason, ...rest } = payload;
   const reason = disputeReasonLabel(rawReason);
-  const status = disputeStatusLabel(rawStatus);
   return {
     ...rest,
     amount: formatNotificationMoney(payload.amount, payload.currency),
     amountPaise: payload.amount,
     ...(reason ? { reason } : {}),
-    ...(status ? { status } : {}),
   };
 }
 
@@ -848,6 +857,8 @@ export const notifyMentorshipStarted = defineSingleNotifier<MentorshipPayload>(
 export const notifyMentorshipRenewed = defineSingleNotifier<MentorshipPayload>(
   W.MENTORSHIP_RENEWED,
 );
+export const notifyMentorshipEnding =
+  defineSingleNotifier<MentorshipEndingPayload>(W.MENTORSHIP_ENDING);
 
 // Expert-Specific
 export const notifyUnscheduledMentorshipNudge = defineZonedSingleNotifier<

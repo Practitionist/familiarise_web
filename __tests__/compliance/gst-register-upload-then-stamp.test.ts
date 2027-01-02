@@ -57,8 +57,15 @@ const stamp = vi.hoisted(
 );
 const db = vi.hoisted(() => ({
   payment: {
-    findMany: vi.fn(async () => [{ id: "p1" }, { id: "p2" }]),
-    count: vi.fn(async () => 3),
+    findMany: vi.fn(async () =>
+      ["p1", "p2", "p3"].map((id) => ({
+        id,
+        paymentIntent: `order_${id}`,
+        gatewayPaymentId: null,
+        capturedAt: null,
+        createdAt: new Date("2027-10-10T06:00:00Z"),
+      })),
+    ),
   },
   consumerInvoice: { findMany: vi.fn(async () => []), updateMany: stamp() },
   organizationInvoice: {
@@ -87,9 +94,12 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { runGstOutwardRegisterExport } from "@/jobs/compliance/gst-outward-register-export";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 beforeEach(() => {
-  vi.useFakeTimers().setSystemTime(new Date("2026-11-02T04:45:00Z"));
+  vi.useFakeTimers().setSystemTime(new Date("2027-11-02T04:45:00Z"));
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.clearAllMocks();
   order.length = 0;
@@ -101,7 +111,6 @@ it("bounds the healer, uploads the period CSV, then stamps", async () => {
 
   expect(db.payment.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      take: 2,
       where: expect.objectContaining({ billableToOrgInvoiceId: null }),
     }),
   );
@@ -109,9 +118,9 @@ it("bounds the healer, uploads the period CSV, then stamps", async () => {
   expect(result.mintedByHealer).toBe(2);
   expect(result.withoutInvoice).toBe(3);
   expect(mockUpload.mock.calls[0][0].storagePath).toBe(
-    "compliance/gst/2026-10-01_2026-10-31.csv",
+    "compliance/gst/2027-10-01_2027-10-31.csv",
   );
-  expect(result.storagePath).toBe("compliance/gst/2026-10-01_2026-10-31.csv");
+  expect(result.storagePath).toBe("compliance/gst/2027-10-01_2027-10-31.csv");
   expect(order).toEqual(["upload", "stamp", "stamp", "stamp", "stamp"]);
 });
 
@@ -131,7 +140,7 @@ it("stamps only the documents the uploaded file carries, not one issued in the p
   const notes: Note[] = [
     {
       id: "ccn_in_file",
-      issuedAt: new Date("2026-11-01T06:00:00Z"),
+      issuedAt: new Date("2027-11-01T06:00:00Z"),
       gstr1ExportedAt: null,
     },
   ];
@@ -164,7 +173,7 @@ it("stamps only the documents the uploaded file carries, not one issued in the p
   mockUpload.mockImplementationOnce(async () => {
     notes.push({
       id: "ccn_after_read",
-      issuedAt: new Date("2026-11-02T04:45:30Z"),
+      issuedAt: new Date("2027-11-02T04:45:30Z"),
       gstr1ExportedAt: null,
     });
     order.push("upload");
@@ -187,7 +196,7 @@ it("stamps only the documents the uploaded file carries, not one issued in the p
     return { count: hit.length };
   }) as never);
 
-  await runGstOutwardRegisterExport({ limit: 2, period: "2026-11" });
+  await runGstOutwardRegisterExport({ limit: 2, period: "2027-11" });
 
   const csv = String(mockUpload.mock.calls[0][0].body);
   expect(csv).toContain("ccn_in_file");

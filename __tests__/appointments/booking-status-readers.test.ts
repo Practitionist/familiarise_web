@@ -37,6 +37,8 @@ vi.mock("@/lib/prisma", () => {
       findMany: () => Promise.resolve([]),
       groupBy: () => Promise.resolve([]),
     },
+    supportCase: { findMany: () => Promise.resolve([]) },
+    bookingStatusHistory: { findMany: () => Promise.resolve([]) },
     learnerProfile: {
       findUnique: () => Promise.resolve({ userId: "u-l" }),
     },

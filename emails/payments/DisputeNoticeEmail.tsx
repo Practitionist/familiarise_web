@@ -17,8 +17,7 @@ export interface DisputeNoticeEmailProps {
   disputeId: string;
   paymentId?: string | null;
   reason?: string | null;
-  outcome?: "WON" | "LOST" | string | null;
-  respondByText?: string | null;
+  outcome?: string | null;
   dashboardUrl: string;
 }
 
@@ -30,13 +29,12 @@ export const DisputeNoticeEmail = ({
   paymentId,
   reason,
   outcome,
-  respondByText,
   dashboardUrl,
 }: DisputeNoticeEmailProps) => {
   const title =
     kind === "OPENED"
       ? `Payment dispute opened (${amountText})`
-      : `Payment dispute resolved (${amountText})`;
+      : `Your bank's decision on the dispute of ${amountText}`;
 
   return (
     <EmailLayout preview={title} requiredNotice showSupport>
@@ -50,25 +48,16 @@ export const DisputeNoticeEmail = ({
           payment provider.
         </Text>
       ) : (
-        <Text style={paragraph}>
-          Dispute <strong>{disputeId}</strong> ({amountText}) has been resolved
-          {outcome ? (
-            <>
-              {" "}
-              with outcome: <strong>{outcome}</strong>
-            </>
-          ) : null}
-          .
-        </Text>
+        <>
+          <Text style={paragraph}>{outcome}</Text>
+          <Text style={paragraph}>
+            Dispute reference: <strong>{disputeId}</strong>
+          </Text>
+        </>
       )}
       {reason ? (
         <Text style={paragraph}>
           Reason: <strong>{reason}</strong>
-        </Text>
-      ) : null}
-      {kind === "OPENED" && respondByText ? (
-        <Text style={paragraph}>
-          Evidence due by: <strong>{respondByText}</strong>.
         </Text>
       ) : null}
       <Section style={buttonContainer}>

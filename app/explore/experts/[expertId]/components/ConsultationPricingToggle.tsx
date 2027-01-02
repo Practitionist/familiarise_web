@@ -23,6 +23,8 @@ import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
 import {
   bookTimeHref,
   requestForApprovalBody,
+  seatClashAnswerSchema,
+  type ClashingSeat,
 } from "@/lib/booking/picked-time";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import {
@@ -42,7 +44,7 @@ import {
 import { PricingOption } from "../defaults";
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
-import { formatDayLabel } from "@/lib/time/display";
+import { formatClockTime, formatDayLabel } from "@/lib/time/display";
 import { canonicalZone } from "@/lib/time/viewer-zone";
 import { consultationKeyFacts, hoursShort } from "@/lib/explore/plan-facts";
 import { cn } from "@/utils/tailwind";
@@ -95,6 +97,8 @@ const NO_HELD: {
 const chooseAgainLinkSchema = z.object({
   conflict: z.literal("1"),
   plan: z.string().min(1),
+  /** The refused time; anything unreadable opens the picker on its usual day. */
+  day: z.string().datetime().optional().catch(undefined),
 });
 
 interface ExpertDetailsForBooking {
@@ -133,7 +137,14 @@ function ConsultationReview({
   option,
   pick,
   zone,
-}: Readonly<{ option: PricingOption; pick: SingleTimeValue; zone: string }>) {
+  seat,
+}: Readonly<{
+  option: PricingOption;
+  pick: SingleTimeValue;
+  zone: string;
+  /** The learner's own class or webinar then, once the request door has named it. */
+  seat: ClashingSeat | null;
+}>) {
   const { formatBuyerPrice, noteFor } = useBuyerPrice();
   const startsAt = new Date(pick.startsAt);
   const endsAt = new Date(pick.endsAt);
@@ -153,6 +164,15 @@ function ConsultationReview({
         <p>{option.duration} consultation</p>
         <p>No booking fee. The total is shown before you pay.</p>
       </BookingSummary>
+      {seat && (
+        <p
+          role="alert"
+          className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm font-bold"
+        >
+          You already have a {seat.event} at{" "}
+          {formatClockTime(new Date(seat.startsAt), { zone })}. Ask anyway?
+        </p>
+      )}
       <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
         <p className="font-bold">If you cancel</p>
         <ul>
@@ -165,6 +185,12 @@ function ConsultationReview({
       </div>
     </div>
   );
+}
+
+/** The learner's own seat a refused request names; null for any other refusal. */
+function seatNamedBy(error: unknown): ClashingSeat | null {
+  const body = error instanceof ApiResponseError ? error.body : null;
+  return seatClashAnswerSchema.safeParse(body).data?.seat ?? null;
 }
 
 const STEP_BUTTON_CLASS = cn(DIALOG_PRIMARY, "w-full sm:w-auto sm:px-8");
@@ -336,6 +362,13 @@ export default function ConsultationPricingToggle({
       setPlanPick(value ? { planId: activeConsultationOption, value } : null),
     [activeConsultationOption],
   );
+  // The learner's own seat at the picked time, kept with the start it was named for.
+  const [clash, setClash] = useState<{
+    pickedStart: string;
+    seat: ClashingSeat;
+  } | null>(null);
+  const clashingSeat =
+    pick && clash?.pickedStart === pick.startsAt ? clash.seat : null;
   const [step, setStep] = useState(DATE_STEP);
   const [sent, setSent] = useState<SentRequest | null>(null);
   // Review needs a time: a pick dropped there (taken, or sent) shows the times again.
@@ -345,7 +378,7 @@ export default function ConsultationPricingToggle({
   const heldStarts =
     held.planId === activeConsultationOption ? held.starts : NO_HELD.starts;
   const [isRequestingApproval, setIsRequestingApproval] = useState(false);
-  // A taken time the visitor asked to wait on before signing in.
+  // A taken time to open on: asked to wait on before signing in, or refused at checkout.
   const [revealTakenAt, setRevealTakenAt] = useState<string | null>(null);
 
   const activePlanOption = useMemo(
@@ -464,6 +497,7 @@ export default function ConsultationPricingToggle({
     if (choosingAgain) {
       query.delete("conflict");
       query.delete("plan");
+      query.delete("day");
     }
     const search = query.toString();
     const callbackUrl = `${window.location.pathname}${search ? `?${search}` : ""}`;
@@ -510,7 +544,11 @@ export default function ConsultationPricingToggle({
           }
         : null,
     );
-    setStep(link.success ? REVIEW_STEP : DATE_STEP);
+    const refused = chooseAgain.success ? chooseAgain.data.day : undefined;
+    const reopenDay = refused && Date.parse(refused) > Date.now();
+    if (reopenDay) setRevealTakenAt(refused);
+    if (link.success) setStep(REVIEW_STEP);
+    else setStep(reopenDay ? TIME_STEP : DATE_STEP);
   }, [searchParams, consultationOptions, onSelectPlanId]);
 
   const handleRequestForApproval = async (planId: string) => {
@@ -569,6 +607,7 @@ export default function ConsultationPricingToggle({
             expertProfileId: expertDetails.id,
             consultationPlanId: activePlan.id,
             pick,
+            acceptSeatClash: clashingSeat ? true : undefined,
           }),
         ),
       });
@@ -598,6 +637,11 @@ export default function ConsultationPricingToggle({
         error.code === "ONBOARDING_REQUIRED"
       ) {
         router.push(onboardingHref(keepPickInAddress(planId, pick)));
+        return;
+      }
+      const seat = seatNamedBy(error);
+      if (seat) {
+        setClash({ pickedStart: pick.startsAt, seat });
         return;
       }
       console.warn("Request for approval failed", error);
@@ -643,6 +687,10 @@ export default function ConsultationPricingToggle({
       setIsRequestingApproval(false);
     }
   };
+
+  let confirmLabel: string = cta.label;
+  if (isRequestingApproval) confirmLabel = "Submitting...";
+  else if (clashingSeat) confirmLabel = "Ask anyway";
 
   const handleBookNowClick = (planId: string) => {
     if (planId !== activeConsultationOption) choosePlan(planId);
@@ -802,8 +850,7 @@ export default function ConsultationPricingToggle({
                             purpose={requestMode ? "request" : "book"}
                             settled={Number(option.pricePaise ?? 0) <= 0}
                             learnerUserId={learnerUserId}
-                            // Approving a request still refuses this overlap.
-                            overOwnSeats={!requestMode}
+                            overOwnSeats
                             heldStarts={heldStarts}
                             notifyPlan={{
                               planKind: "CONSULTATION",
@@ -829,6 +876,7 @@ export default function ConsultationPricingToggle({
                             option={option}
                             pick={pick}
                             zone={displayZone.zone}
+                            seat={clashingSeat}
                           />
                         )}
                       </DialogBody>
@@ -836,9 +884,7 @@ export default function ConsultationPricingToggle({
                         step={shownStep}
                         hasPick={pick !== null}
                         hint={paused ? EXPERT_PAUSED_HINT : cta.hint}
-                        confirmLabel={
-                          isRequestingApproval ? "Submitting..." : cta.label
-                        }
+                        confirmLabel={confirmLabel}
                         confirmDisabled={
                           !pick || paused || isRequestingApproval
                         }

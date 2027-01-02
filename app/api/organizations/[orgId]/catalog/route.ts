@@ -25,6 +25,7 @@ import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import { classFacts, webinarFacts } from "@/lib/data/org-offerings";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
@@ -129,6 +130,16 @@ const groupSelect = () =>
     },
   }) satisfies Prisma.WebinarSelect & Prisma.ClassSelect;
 
+/** A group's first session that still counts, which tells two groups of one offering apart. */
+const firstStart = (
+  appointment: {
+    occurrences: (Parameters<typeof isDeadOccurrence>[0] & {
+      startsAt: Date;
+    })[];
+  } | null,
+) =>
+  appointment?.occurrences.find((o) => !isDeadOccurrence(o))?.startsAt ?? null;
+
 const RemoveBodySchema = z.object({
   kind: PlanKindSchema,
   planIds: z.array(z.string().min(1)).min(1).max(100),
@@ -202,7 +213,11 @@ export async function GET(
     webinars: webinars.map((w) => ({
       ...withSettlementCurrency(w),
       pricePaise: w.pricePaise.toString(),
-      webinars: w.webinars.map(({ status }) => ({ status })),
+      webinars: w.webinars.map(({ id, status, appointment }) => ({
+        id,
+        status,
+        startsAt: firstStart(appointment),
+      })),
       facts: webinarFacts(w.webinars, w, now),
     })),
     classes: classes.map((c) => ({
@@ -212,6 +227,7 @@ export async function GET(
       classes: c.classes.map(({ id, status, appointment }) => ({
         id,
         status,
+        startsAt: firstStart(appointment),
         sold: (appointment?._count.participants ?? 0) > 0,
       })),
       facts: classFacts(c.classes, c, now),

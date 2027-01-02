@@ -36,6 +36,11 @@ import {
   seatShareRowSchema,
 } from "@/lib/payments/operations/seat-share-row";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { recordedOn } from "@/lib/payments/billing/member-paid-record";
+import {
+  atSessionPrice,
+  inPayersMoney,
+} from "@/lib/payments/billing/paid-by-member";
 import { OpsRefusal } from "./ops-refusal-error";
 
 const LIVE_REFUND_STATUSES = [
@@ -293,6 +298,15 @@ function paidOfSharePaise(
   );
 }
 
+/** The live refunds another door made after the row was written. */
+const refundsSince = (
+  row: UnrecordedShareRow,
+  refunds: PaymentMoney["refunds"],
+) =>
+  refunds.filter(
+    (r) => !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
+  );
+
 /** The row's own figure less every refund that paid of that share, never more than the payment's balance, which counts them all. */
 export function shareMoneyOf(
   row: UnrecordedShareRow,
@@ -300,9 +314,7 @@ export function shareMoneyOf(
 ): ShareMoney {
   const sum = (of: typeof refunds) =>
     of.reduce((total, r) => total + r.amountPaise, 0);
-  const since = refunds.filter(
-    (r) => !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
-  );
+  const since = refundsSince(row, refunds);
   const paidSincePaise = since.reduce(
     (total, r) => total + paidOfSharePaise(row, r),
     0,
@@ -318,6 +330,40 @@ export function shareMoneyOf(
         balancePaise,
       ),
     ),
+  };
+}
+
+type LiveShare = { message: string; sharePaise: number; share: ShareMoney };
+
+/** An open row in the money of whoever gets it: where the member paid the booking whole, a share of its price is theirs in the same part. */
+async function shareAsSent(
+  db: PrismaLike,
+  row: UnrecordedShareRow,
+  payment: { id: string; paymentIntent: string } & Parameters<
+    typeof paymentMoney
+  >[0],
+): Promise<LiveShare> {
+  const [priced] = await atSessionPrice(db, [payment]);
+  const money = paymentMoney(priced);
+  const share = shareMoneyOf(row, money);
+  const message = row.messageOf(money);
+  const by = priced.paidByMember;
+  if (!by) return { message, sharePaise: row.sharePaise, share };
+  const sentPaise = (refunds: PaymentMoney["refunds"]) =>
+    refunds.reduce(
+      (sum, r) => sum + (recordedOn(r.metadata)?.sentPaise ?? 0),
+      0,
+    );
+  const theirs = (paise: number) => inPayersMoney(priced, paise);
+  return {
+    message: `${message} The learner paid all of this booking, so these figures are parts of its price of ${formatCurrencyAmount(by.pricePaise, "INR")}, and what is sent is that part of their own payment.`,
+    sharePaise: theirs(row.sharePaise),
+    share: {
+      refundedPaise: sentPaise(money.refunds),
+      refundedSincePaise: sentPaise(refundsSince(row, money.refunds)),
+      balancePaise: theirs(share.balancePaise),
+      capPaise: theirs(share.capPaise),
+    },
   };
 }
 
@@ -340,7 +386,7 @@ export async function assertShareRefundFits(
   if (!payment) {
     throw new OpsRefusal("PAYMENT_NOT_FOUND", "Payment not found.", 404);
   }
-  const { capPaise } = shareMoneyOf(row, paymentMoney(payment));
+  const { capPaise } = (await shareAsSent(db, row, payment)).share;
   if (amountPaise > capPaise) {
     throw new OpsRefusal(
       "AMOUNT_OVER_SHARE",
@@ -354,27 +400,20 @@ export async function assertShareRefundFits(
 export async function liveUnrecordedShares(
   db: PrismaLike,
   events: readonly ShareEvent[],
-): Promise<Map<string, { message: string; share: ShareMoney }>> {
+): Promise<Map<string, LiveShare>> {
   const rows = events.flatMap((e) => unrecordedShareRowOf(e) ?? []);
   if (rows.length === 0) return new Map();
   const payments = await db.payment.findMany({
     where: { id: { in: rows.map((r) => r.paymentId) } },
     relationLoadStrategy: "join",
-    select: { id: true, ...PAYMENT_MONEY_SELECT },
+    select: PAYMENT_MONEY_SELECT,
   });
-  return new Map(
-    rows.flatMap((row) => {
-      const payment = payments.find((p) => p.id === row.paymentId);
-      if (!payment) return [];
-      const money = paymentMoney(payment);
-      return [
-        [
-          row.id,
-          { message: row.messageOf(money), share: shareMoneyOf(row, money) },
-        ] as const,
-      ];
-    }),
-  );
+  const live = new Map<string, LiveShare>();
+  for (const row of rows) {
+    const payment = payments.find((p) => p.id === row.paymentId);
+    if (payment) live.set(row.id, await shareAsSent(db, row, payment));
+  }
+  return live;
 }
 
 /** "Nothing owed": closes the row with the operator's reason, ends its hold on the earnings and sends nothing; refused once a refund under the row's key is reserved. */

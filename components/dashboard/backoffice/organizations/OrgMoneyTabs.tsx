@@ -13,7 +13,7 @@ import type {
   OrgPaymentRow,
   OrgPayoutRow,
 } from "@/lib/backoffice/org-detail-schemas";
-import { orgInvoiceStatus } from "@/lib/labels/backoffice-labels";
+import { orgInvoiceBadge } from "@/lib/labels/backoffice-labels";
 import {
   paymentStatusBadge,
   payoutStatusBadge,
@@ -39,7 +39,7 @@ const INVOICE_COLUMNS: ResponsiveColumn<OrgInvoiceRow>[] = [
   {
     key: "status",
     header: "Status",
-    cell: (invoice) => <StatusBadge {...orgInvoiceStatus(invoice.status)} />,
+    cell: (invoice) => <StatusBadge {...orgInvoiceBadge(invoice)} />,
   },
   {
     key: "total",

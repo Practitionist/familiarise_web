@@ -4,7 +4,12 @@
  * seat opened.
  */
 
+import {
+  planShortfallLine,
+  type PlanShortfall,
+} from "@/schemas/plan-feasibility";
 import { planTypeWord } from "@/lib/labels/plan-labels";
+import { releasedEndsText } from "@/lib/novu/humanize";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
   appointmentReminderEntityRef,
@@ -131,6 +136,8 @@ export interface AppointmentBookedEmailArgs {
   startsAt: Date | null;
   /** A mentorship bought before any session: only its expert is told, to schedule them. */
   subscribed?: boolean;
+  /** With `subscribed`: its first sessions do not all fit the expert's open hours. */
+  shortfall?: PlanShortfall | null;
   /** The organisation that paid, named to the learner alone. */
   paidBy?: string;
   /** The next session ahead, which the attendee's calendar links name; none means no links. */
@@ -164,6 +171,12 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
         appointmentType: type,
         startsAtText: args.startsAt ? whenText(args.startsAt, r.zone) : null,
         subscribed: args.subscribed,
+        shortfallText: args.shortfall
+          ? planShortfallLine(
+              args.shortfall,
+              whenText(args.shortfall.refundAt, r.zone),
+            )
+          : undefined,
         paidBy: role(r) === "learner" ? args.paidBy : undefined,
         dashboardUrl: absolute(args.dashboardUrl),
         cancellationWindowText: args.cancellationWindowText,
@@ -218,6 +231,8 @@ interface CancelledEmailFields {
   refundUserIds?: string[];
   /** Whose booking it is: the buyer or attendee, for whom the cancellation is service mail. */
   attendeeUserIds: readonly (string | null | undefined)[];
+  /** RELEASED: a new time was only asked for; the session keeps its own until one is set. */
+  keepsTime?: boolean;
   /** Recipients the other party's change makes this a required notice for. */
   requiredFor?: readonly string[];
   /** The session could be in the attendees' calendars: their copy carries the file that takes it out. */
@@ -370,6 +385,8 @@ export interface AppointmentRescheduledEmailArgs {
   shareBack?: true;
   /** A series move: every moved session, old time and new. */
   moves?: readonly SessionMove[];
+  /** RELEASED: a new time was only asked for; the session keeps its own until one is set. */
+  keepsTime?: boolean;
   /** Recipients the other party's change makes this a required notice for. */
   requiredFor?: readonly string[];
   dashboardUrl: string;
@@ -385,7 +402,9 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
     MOVED: args.onlySessions
       ? `A session of your ${type} has moved`
       : `Your ${type} has moved`,
-    RELEASED: `Your ${type} time was released`,
+    RELEASED: args.keepsTime
+      ? `New time asked for your ${type}`
+      : `Your ${type} time was released`,
     DECLINED: `Proposed time declined for your ${type}`,
     WITHDRAWN: `Reschedule request withdrawn for your ${type}`,
     EXPIRED: `Your ${type} keeps its original time`,
@@ -411,6 +430,8 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
             ? whenText(args.newStartsAt, r.zone)
             : undefined,
           proposedBy: args.proposedBy,
+          endsText: releasedEndsText(args.appointmentType),
+          keepsTime: args.keepsTime,
           respondByText:
             args.outcome === "PROPOSED" && args.respondBy
               ? whenText(args.respondBy, r.zone)
@@ -874,6 +895,50 @@ export function stageClassDatesLowEmail(
   );
 }
 
+// ── A mentorship nobody can buy ─────────────────────────────────────────────
+
+export interface MentorshipNoFreeTimeEmailArgs {
+  expertUserId: string;
+  /** The bell's own words, its last line being the button. */
+  subject: string;
+  line: string;
+  actionLabel: string;
+  href: string;
+}
+
+const buildMentorshipNoFreeTimeEmail = (
+  args: MentorshipNoFreeTimeEmailArgs,
+) => ({
+  userIds: [args.expertUserId],
+  spec: {
+    emailType: "MENTORSHIP_NO_FREE_TIME",
+    category: "APPOINTMENTS" as const,
+    entityRef: `expert:${args.expertUserId}:no-free-time`,
+    subject: () => args.subject,
+    render: (r: EmailRecipient) =>
+      React.createElement(SessionOutcomeNoticeEmail, {
+        recipientName: greet(r),
+        subject: args.subject,
+        lines: [args.line],
+        actionLabel: args.actionLabel,
+        actionHref: absolute(args.href),
+        unsubscribeUrl: r.unsubscribeUrl,
+      }),
+  },
+});
+
+/** Renders the notice before the transaction that claims it. */
+export const prepareMentorshipNoFreeTimeEmail = (
+  args: MentorshipNoFreeTimeEmailArgs,
+) => prepareBuiltSpec(buildMentorshipNoFreeTimeEmail, args);
+
+/** Stages it beside its bell; an email that did not render stages nothing. */
+export const stageMentorshipNoFreeTimeEmail = (
+  tx: StagingTx,
+  args: MentorshipNoFreeTimeEmailArgs,
+  pre: PreparedSpecEmails,
+) => stageBuiltSpec(tx, buildMentorshipNoFreeTimeEmail, args, pre);
+
 // ── Class dates added ───────────────────────────────────────────────────────
 
 export interface ClassDatesAddedEmailArgs {
@@ -1263,6 +1328,8 @@ export interface PlanSessionNoticeEmailArgs {
     "PLAN_SESSION_DROPPED" | "PLAN_SESSION_MISSED" | "TRIAL_WITHOUT_A_TIME";
   appointmentId: string;
   userIds: string[];
+  /** RELEASED: a new time was only asked for; the session keeps its own until one is set. */
+  keepsTime?: boolean;
   /** Recipients the other party's change makes this a required notice for. */
   requiredFor?: readonly string[];
   /** One recipient's words and link, built in their own zone. */
@@ -1480,6 +1547,43 @@ export const prepareMentorshipLifecycleEmail =
   defineLifecyclePreparer<MentorshipLifecycleEmailArgs>(
     buildMentorshipLifecycleEmail,
   );
+
+// ── After a booking and near a mentorship's end ─────────────────────────────
+
+export interface LearnerFollowUpEmailArgs {
+  emailType: "REVIEW_REQUEST" | "MENTORSHIP_ENDING";
+  entityRef: string;
+  userId: string;
+  copy: NoticeCopy;
+  href: string;
+}
+
+/** Optional mail of the learner's own switches, at most once under `claim`; the job reports render failures once. */
+export function stageLearnerFollowUpEmailOnce(
+  args: LearnerFollowUpEmailArgs,
+  claim: RecipientClaim,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  return stageSpecOncePerRecipientQuietly(
+    {
+      emailType: args.emailType,
+      category:
+        args.emailType === "REVIEW_REQUEST" ? "FEEDBACK" : "MENTORSHIPS",
+      entityRef: args.entityRef,
+      subject: () => args.copy.subject,
+      render: (r) =>
+        React.createElement(SessionOutcomeNoticeEmail, {
+          recipientName: greet(r),
+          subject: args.copy.subject,
+          lines: args.copy.lines,
+          actionLabel: args.copy.actionLabel,
+          actionHref: absolute(args.href),
+          unsubscribeUrl: r.unsubscribeUrl,
+        }),
+    },
+    [args.userId],
+    claim,
+  );
+}
 
 // ── Shared documents & session recordings ───────────────────────────────────
 

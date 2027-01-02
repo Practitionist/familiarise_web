@@ -18,7 +18,10 @@ let mockRole: OrgRole = vi.hoisted(() => "MAINTAINER");
 vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn(async function () {
     return {
-      session: { user: { id: "u-1", timezone: "Asia/Kolkata" } },
+      session: {
+        session: { createdAt: new Date() },
+        user: { id: "u-1", timezone: "Asia/Kolkata" },
+      },
       // A platform admin reads through a stub membership that names no row.
       member: { id: "__admin_stub_u-1", role: mockRole },
       org: { id: "org" },

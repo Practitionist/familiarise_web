@@ -14,6 +14,7 @@ import {
   STAFF_REFUND_PER_PAYMENT_PAISE,
   STAFF_REFUND_ROLLING_PAISE,
 } from "@/lib/support/staff-refund-limits";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   const auth = await requireBackofficeSurface("supportRefunds.executeBounded");
@@ -29,9 +30,12 @@ export async function GET() {
             perPaymentPaise: STAFF_REFUND_PER_PAYMENT_PAISE,
           }
         : null;
-    return NextResponse.json(refundRoomSchema.parse({ room }), {
-      headers: { "Cache-Control": "private, no-store" },
-    });
+    return NextResponse.json(
+      withAmountCurrency(refundRoomSchema.parse({ room })),
+      {
+        headers: { "Cache-Control": "private, no-store" },
+      },
+    );
   } catch (cause) {
     return supportError({
       status: 500,

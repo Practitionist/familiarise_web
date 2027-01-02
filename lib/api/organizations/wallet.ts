@@ -20,7 +20,7 @@
  *      Cr ORG_RECEIVABLE / Cr WALLET) — all in one transaction.
  *
  * Booking debit flow (at checkout):
- *   1. `walletDebit` atomically decrements the cached balance.
+ *   1. `walletDebit` atomically decrements the cached balance by the organisation's own part.
  *   2. Throws `WalletInsufficientFundsError` if balance would go negative.
  *   3. The Dr WALLET line posts in the same checkout transaction, inside the
  *      `booking:<paymentId>` journal; `assertWalletDebitJournaled` refuses the
@@ -205,11 +205,17 @@ export class WalletDebitUnjournaledError extends Error {
 /**
  * The checkout's wallet debit commits only with its Dr WALLET journal line, so
  * an earnings early return rolls the cache move back instead of drifting it.
+ * The wallet gives nothing for a booking its member pays whole, so its leg is ₹0 and no line is due.
  */
 export async function assertWalletDebitJournaled(
   tx: Tx,
   paymentId: string,
 ): Promise<void> {
+  const leg = await tx.paymentLeg.findUnique({
+    where: { paymentId_source: { paymentId, source: "WALLET" } },
+    select: { amountPaise: true },
+  });
+  if (leg?.amountPaise === 0) return;
   const line = await tx.ledgerEntry.findFirst({
     where: {
       direction: "DEBIT",
@@ -465,6 +471,8 @@ async function settleTopUp(
   confirmed: true;
   balanceAfter: number;
   receivableSettledPaise: number;
+  /** What the gateway had already refunded of the capture: the wallet keeps the capture less this. */
+  refundedPaise: number;
 } | null> {
   return prisma.$transaction(async (tx) => {
     // Exactly one racing delivery sees count === 1 and credits the wallet.
@@ -573,11 +581,33 @@ async function settleTopUp(
       where: { id: topUp.billingAccountId },
       select: { walletBalancePaise: true },
     });
+    const { returnedPaise } = await tx.walletTopUp.findUniqueOrThrow({
+      where: { id: topUp.id },
+      select: { returnedPaise: true },
+    });
     return {
       confirmed: true as const,
       balanceAfter: walletBalancePaise ?? 0,
       receivableSettledPaise,
+      refundedPaise: returnedPaise,
     };
+  });
+}
+
+/** Keeps what the gateway took for a top-up on its row; until it is credited or refunded it is stuck work for a person. */
+export async function noteTopUpCapture(
+  prisma: Db,
+  capture: Pick<TopUpCapture, "clientIdempotencyKey" | "gatewayPaymentId">,
+): Promise<void> {
+  await prisma.walletTopUp.updateMany({
+    where: {
+      clientIdempotencyKey: capture.clientIdempotencyKey,
+      capturedAt: null,
+    },
+    data: {
+      capturedAt: new Date(),
+      gatewayPaymentId: capture.gatewayPaymentId,
+    },
   });
 }
 
@@ -597,25 +627,13 @@ export async function confirmTopUp(
   confirmed: boolean;
   balanceAfter?: number;
   receivableSettledPaise?: number;
+  /** What the gateway had already refunded of the capture when it was credited. */
+  refundedPaise?: number;
   /** Set when a late capture goes back to the card; `refundIssued` once the gateway holds the refund. */
   lateCaptureRefund?: { reason: LateTopUpRefundReason; refundIssued: boolean };
 }> {
-  // #785 — record the gateway capture OUTSIDE the tx below so it survives a
-  // ledger-post rollback. The whole confirm body is one $transaction, so a
-  // walletCredit/postLedgerTxn failure reverts the CONFIRMED claim back to
-  // PENDING; without this the abandoned-cleanup cron reaps the row and the
-  // captured money's only trace is lost. capturedAt + gatewayPaymentId persist
-  // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
-  await prisma.walletTopUp.updateMany({
-    where: {
-      clientIdempotencyKey: params.clientIdempotencyKey,
-      capturedAt: null,
-    },
-    data: {
-      capturedAt: new Date(),
-      gatewayPaymentId: params.gatewayPaymentId,
-    },
-  });
+  // Outside the transaction below, so a failed credit keeps the capture's trace for the sweep.
+  await noteTopUpCapture(prisma, params);
 
   const credited = await settleTopUp(prisma, params, null);
   if (credited) return credited;

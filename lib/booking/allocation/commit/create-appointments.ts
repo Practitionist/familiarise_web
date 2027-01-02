@@ -7,6 +7,7 @@ import { Prisma } from "@prisma/client";
 import { EventType, EventConfig } from "@/utils/scheduling-engine/types";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import {
+  isDeadOccurrence,
   nextOrdinal,
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
@@ -142,8 +143,8 @@ export async function createAppointments(
   // classifyError can stay typed-only rather than sniffing Postgres error
   // strings (#837).
   let appointments: AppointmentWithSlots[];
-  // The rows THIS batch wrote, by ordinal: a reused wrapper's include also
-  // returns the occurrences it already had (#1554).
+  // The rows THIS batch wrote, by live ordinal: a reused wrapper's include also
+  // returns the rows it already had, a moved session kept as history among them.
   let newOccurrenceIds: string[] = [];
   try {
     const relationField = eventType;
@@ -227,9 +228,14 @@ export async function createAppointments(
     await recomputeEarningsHold(tx, wrapper.id);
     const written = new Set(occurrencesToCreate.map((row) => row.ordinal));
     newOccurrenceIds = (
-      wrapper.occurrences as { id: string; ordinal: number }[]
+      wrapper.occurrences as {
+        id: string;
+        ordinal: number;
+        completionStatus?: string | null;
+        deletedAt?: Date | null;
+      }[]
     )
-      .filter((row) => written.has(row.ordinal))
+      .filter((row) => written.has(row.ordinal) && !isDeadOccurrence(row))
       .map((row) => row.id);
     // #1319 A9 — allocation writes confirmed occurrences, so the participants
     // are CONFIRMED from the start; a reused wrapper already has its rows

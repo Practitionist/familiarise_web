@@ -9,11 +9,13 @@
 import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { trialProposalAtoms } from "../../../lib/trials/proposal-atoms";
+import { HOUR_MS, seedLearner, seedOneToOne } from "./harness";
 import {
   hoursAhead,
   postToAppointment as post,
   seedScheduledFreeTrial,
 } from "./harness-host";
+import { asReleasedFirst } from "./harness-moves";
 
 const sessionUser = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
@@ -78,7 +80,7 @@ async function scheduledTrial() {
       name: "Expert",
     };
   };
-  return { trial, startsAt, asLearner, asExpert };
+  return { host, trial, startsAt, asLearner, asExpert };
 }
 
 const sessionOf = (appointmentId: string) =>
@@ -133,10 +135,11 @@ describe("trial reschedule on the database", () => {
     );
     expect(proposed.status).toBe(200);
     expect((await proposed.json()).outcome).toBe("AWAITING_ANSWER");
+    // On at its own time until the learner answers.
     expect(await sessionOf(trial.appointmentId)).toEqual({
       startsAt,
-      completionStatus: "RESCHEDULED",
-      isTentative: true,
+      completionStatus: "SCHEDULED",
+      isTentative: false,
     });
 
     asLearner();
@@ -166,7 +169,7 @@ describe("trial reschedule on the database", () => {
     expect((await again.json()).code).toBe("EXPERT_RESCHEDULE_CAP");
   });
 
-  it("a declined move restores the original time and costs the expert nothing", async () => {
+  it("a declined move keeps the original time and costs the expert nothing", async () => {
     const { trial, startsAt, asLearner, asExpert } = await scheduledTrial();
     asExpert();
     await post(
@@ -200,6 +203,44 @@ describe("trial reschedule on the database", () => {
       proposal(hoursAhead(24 * 6 + 1)),
     );
     expect(again.status).toBe(200);
+  });
+
+  it("a trial an older build released, its time taken since, is said to end when the move is declined", async () => {
+    const { host, trial, startsAt, asLearner, asExpert } =
+      await scheduledTrial();
+    asExpert();
+    await post(
+      reschedule,
+      "/reschedule",
+      trial.appointmentId,
+      proposal(hoursAhead(24 * 6)),
+    );
+    await asReleasedFirst(trial.appointmentId, { wholeBooking: false });
+    await seedOneToOne(
+      "consultation",
+      host,
+      await seedLearner(),
+      { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+      {
+        status: "APPROVED",
+        isTentative: false,
+        payment: { status: "SUCCEEDED", expiresAt: null },
+      },
+    );
+
+    asLearner();
+    const declined = await post(
+      respond,
+      "/reschedule/respond",
+      trial.appointmentId,
+      { action: "decline" },
+    );
+
+    expect(await declined.json()).toMatchObject({
+      outcome: "RELEASED",
+      message:
+        "Proposal declined. That original time has since been booked. No new time was agreed, so it ends in 7 days and anything paid is refunded in full.",
+    });
   });
 
   it("a session under 24 hours away does not move", async () => {

@@ -11,7 +11,10 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
+import {
+  outstandingPaiseByInvoice,
+  readCreditedSettlements,
+} from "@/lib/payments/billing/invoice-balance";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const InvoiceStatusSchema = z.enum([
@@ -102,10 +105,15 @@ export async function GET(
   ]);
 
   const outstanding = await outstandingPaiseByInvoice(prisma, invoices);
+  const credited = await readCreditedSettlements(
+    prisma,
+    invoices.map((inv) => inv.id),
+  );
   return NextResponse.json({
     data: invoices.map((inv) => ({
       ...withSettlementCurrency(inv),
       outstandingPaise: outstanding.get(inv.id) ?? 0,
+      settledByCreditNote: credited.get(inv.id)?.byCreditNote ?? false,
     })),
     meta: {
       total,

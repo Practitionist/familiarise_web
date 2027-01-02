@@ -42,6 +42,8 @@ sequenceDiagram
 | 5 wrong codes, or 10 minutes                                     | The code stops working; ask for a new one              |
 | A second request                                                 | It replaces the first one                              |
 
+Somebody who has left the organisation asks support to [move the account](./leaving-a-company-address.md).
+
 The password and connected sign-ins stay. Google and LinkedIn know the account by their own id, so an account that has only Google signs in as before. A newsletter subscription of the account moves with it, unless the new address already made its own choice. An invitation sent to the old address stays with that address. The phone app is signed out too, because it uses the same sessions.
 
 **Example.** On 12 January 2027 Priya Anderson moves her account from `priya@old.example` to `priya@new.example`. She enters the code at 10:04 and every device is signed out. The old address gets the notice and can undo the change until 10:04 on 19 January.

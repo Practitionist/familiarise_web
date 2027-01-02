@@ -223,8 +223,8 @@ live hold's `expiresAt`, unpaid trial's `paymentDueAt` or unanswered request's h
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
 and, when the overlay is asked for, the mentorship quota fold. The change
-marker (`MARKER_VERSION` `av9`) reads what a learner who is an expert hosts and
-co-hosts beside the grid's expert, and also reads the newest seat row
+marker (`MARKER_VERSION`) reads what a learner who is an expert hosts and
+co-hosts beside the grid's expert, and the newest seat row
 (`AppointmentParticipant.updatedAt`) of the expert and the learner on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
@@ -245,20 +245,19 @@ attention"); a learner's or a co-host's busy time out there is never flagged.
 unconfirmed hold (`isUnconfirmedHold` and `buildHeldBuckets` in
 `lib/booking/overlap-meta.ts`): a tentative `SCHEDULED` row (an unpaid checkout,
 a request awaiting an answer, an unpaid trial) or any row of an
-`APPROVED_PENDING_PAYMENT` request. A row released for a reschedule and a
-confirmed row of a booking being moved are not holds, and a half-hour that the
+`APPROVED_PENDING_PAYMENT` request. A confirmed row of a booking being moved is
+not a hold, nor is one an older build released for a move, and a half-hour that the
 learner being booked for or a co-host also occupies stays "Booked": their rows
-are busy time and nothing more, so the route never reads whether they are
-holds. The same viewer's `overlappingAppointments` entry carries `draft: true`
+are busy time and nothing more. The same viewer's `overlappingAppointments` entry carries `draft: true`
 when the booking is a webinar or class still in `DRAFT` whose plan the grid's
 expert owns (`isOwnDraftEvent` in `lib/booking/overlap-meta.ts`); a draft the
 expert only co-hosts is an ordinary entry. For every other viewer
-(the public, a learner, an organisation operator, who gets the busy/free grid
-without detail) the body carries none of these keys, so a draft is busy time
-and nothing more, pinned in
+(the public, a learner, an organisation operator) the body carries none of
+these keys, pinned in
 `__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
-revalidated into place. A free cell outside an accepted co-host's published hours is flagged
+revalidated into place. `proposals=1` adds the times
+proposed for a move (`docs/calendar/02-picking-a-session.md`). A free cell outside an accepted co-host's published hours is flagged
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
 may see names): it is labelled and not selectable, because the allocator
 refuses a webinar or class time a co-host has not published
@@ -380,7 +379,7 @@ mentorship (`requestHoldCutoff`, from the same `requestHoldDeadline` window
 the request caps count by, so the cap and the calendar let go at the same
 instant). Past it the time is free by the clock, swept or not. A booking being
 moved (an open reschedule request or a released session, `BEING_MOVED_COUNTS`)
-keeps its hold, because a reschedule puts the parent back to `PENDING`. An
+keeps its hold until the move ends. An
 `AWAITING_PAYMENT` trial lapses by its own `paymentDueAt`, because its order is
 minted after the hold and may be missing; it keeps its time with no deadline or
 with a `SUCCEEDED` payment. Two holds on one time cannot both confirm: the capture
@@ -396,7 +395,7 @@ and the mode comes from the body, not the URL: `useRequestedSlots` wins, else
 of ISO datetimes. `AllocationMode` is the union `"auto" | "manual" |
 "requested"` in `utils/scheduling-engine/types.ts`.
 
-As of wave 5 (#1329), `allowPartial` lets the expert say "place what fits
+`allowPartial` lets the expert say "place what fits
 now, the rest later". It defaults to false, is honoured only for the event's
 expert or a privileged caller (`body.allowPartial === true && canOverride`),
 reaches the `auto` and `manual` paths, and applies only to recurring event
@@ -434,11 +433,10 @@ request keeps its time for every approver. `manualAllocate` computes
 new times, unless the caller may and does set `override` (the expert or
 staff), which skips that check for new times too. The override covers the
 host's own hours only: an accepted co-host's published hours and busy time are
-checked whether or not it is set. On the grid it is set only by the allocate
-page's "Place outside my hours", which places a 1:1 or a mentorship
-(`TimePickerPolicy.placesOutsideHours`) and sends it only while a pick sits on
-closed time; the grid behind "Set times" never offers or sends it, and the
-class weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
+checked whether or not it is set. On a grid it is set only by "Place outside my
+hours" (`TimePickerPolicy.placesOutsideHours`: the allocate page and "Set
+times"), which sends it only while a pick sits on closed time; the class
+weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as
 acceptable. A consultation validator has no same-day rule: one consecutive
@@ -548,8 +546,8 @@ add a placing pass to it or to any other job. Every allocation writes how its
 batch was placed on the approval's `BookingStatusHistory.reason` as a stable
 token (`SCHEDULE_REASON` / `scheduleReason` in
 `lib/booking/allocation/schedule-choice.ts`): `schedule:auto`,
-`schedule:by-hand`, or `schedule:reschedule` when released sessions are
-re-placed or a reschedule is confirmed, derived on the server and never from a
+`schedule:by-hand`, or `schedule:reschedule` when a session on the move gets
+its new time, derived on the server and never from a
 client flag. `scheduleReasonWords` turns a token into the timeline's words and
 still reads `schedule:week-auto`, `schedule:week-by-hand` and `schedule:top-up`
 on stored history rows; never write those three, and never read a token to
@@ -683,6 +681,8 @@ owns it. Rules an agent must keep:
   `data-slot-*` attributes; cells carry no visible text.
 - The click and the hover ghost share `expandToSession`; a click on a picked
   session removes the whole session (`splitIntoSessions`).
+- A class's pattern opens on the host's hours, and the pattern and the calendar
+  both stay mounted: `docs/calendar/01-class-pattern-and-calendar.md`.
 - Picks, meters, the shortage, the ways forward and the actions live in
   `SessionTray`; the legend opens from the "Key" button (`SlotKeyButton`);
   facts about the plan live in `SchedulingContextBar`, never in stacked
@@ -739,11 +739,11 @@ never offered to a buyer, because every writer refuses a half-taken half-hour.
 A time over a booking is counted as taken; one the request door reported held
 is shown taken with "Notify me". It reads one month through `useAvailabilityMonth`.
 
-The expert's allocate and availability grids stay desktop-only behind
-`DesktopOnlyNotice`. On a phone the allocate page shows "Auto-schedule in my open
-hours" under the notice (`components/scheduling/MobileAutoSchedule.tsx`): one
-auto-mode allocation of a consultation or mentorship, with `topUp` (and
-`allowPartial`) for a plan that already holds confirmed sessions. The timings
+The expert's week grids need 1024 px (`DesktopOnlyNotice`). Below it the allocate
+page shows `MobilePickTimes` for a consultation or mentorship: one auto-mode
+allocation (`MobileAutoSchedule`, with `topUp` for a plan that holds confirmed
+sessions), or a hand save from the learner's day list, which sends what the grid
+sends for the same picks. The timings
 page of a webinar or class shows `MobileSetTimes` instead of the grid: one time
 at a time through `SingleTimePicker`, and for a part-scheduled class only the
 missing sessions, which the allocator adds.

@@ -42,6 +42,8 @@ export const AUDIT_ACTIONS = {
     APPOINTMENT_RESCHEDULE_REQUESTED_FOR_ORG:
       "APPOINTMENT_RESCHEDULE_REQUESTED_FOR_ORG",
     APPOINTMENT_ALLOCATED_FOR_ORG: "APPOINTMENT_ALLOCATED_FOR_ORG",
+    // A manager removed a learner from a webinar or class the organisation hosts.
+    EVENT_LEARNER_REMOVED: "EVENT_LEARNER_REMOVED",
   },
   CONTRACT: {
     CONTRACT_CREATED: "CONTRACT_CREATED",
@@ -115,6 +117,8 @@ export const AUDIT_ACTIONS = {
     INVOICE_PAYMENT_INITIATED: "INVOICE_PAYMENT_INITIATED",
     INVOICE_PAYMENT_ORDER_RETIRED: "INVOICE_PAYMENT_ORDER_RETIRED",
     INVOICE_PAID: "INVOICE_PAID",
+    // Its credit notes took off the last of it, so no money arrived for that part.
+    INVOICE_SETTLED_BY_CREDIT_NOTE: "INVOICE_SETTLED_BY_CREDIT_NOTE",
     // A platform admin recorded a bank transfer (UTR) against an invoice.
     INVOICE_RECEIPT_RECORDED: "INVOICE_RECEIPT_RECORDED",
     // Unused credit of earlier invoices paid part or all of a new one.
@@ -181,6 +185,8 @@ export const AUDIT_ACTIONS = {
     SSO_SIGN_IN_REFUSED: "SSO_SIGN_IN_REFUSED",
     // Support removed one person's stale identity at the provider, at an owner's request.
     SSO_IDENTITY_UNLINKED: "SSO_IDENTITY_UNLINKED",
+    // Support moved a former member's account off the organisation's address, or back.
+    MEMBER_ADDRESS_MOVED: "MEMBER_ADDRESS_MOVED",
     DOMAIN_CLAIMED: "DOMAIN_CLAIMED",
     // Emitted by POST /organizations/[orgId]/domain-claims/[domain]/verify
     // after the DNS TXT record at `_familiarise-verify.<domain>` matches

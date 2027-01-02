@@ -144,7 +144,14 @@ interface Row {
 }
 const rows: Row[] = vi.hoisted(() => []);
 const relationshipFind = vi.hoisted(() =>
-  vi.fn(async (_args: unknown): Promise<{ source: string } | null> => null),
+  vi.fn(
+    async (
+      _args: unknown,
+    ): Promise<{
+      source: string;
+      firstPayment: { capturedAt: Date | null; createdAt: Date };
+    } | null> => null,
+  ),
 );
 const referralFind = vi.hoisted(() => vi.fn(async () => null));
 const referralUpdate = vi.hoisted(() =>
@@ -651,9 +658,16 @@ describe("the fee source a paid purchase of an expert's product stores", () => {
   });
 
   it("keeps the buyer's stored relationship over the cookie either way", async () => {
-    relationshipFind.mockResolvedValueOnce({ source: "MARKETPLACE" });
+    const firstPayment = { capturedAt: new Date(), createdAt: new Date() };
+    relationshipFind.mockResolvedValueOnce({
+      source: "MARKETPLACE",
+      firstPayment,
+    });
     expect(await mintedSource(via("cp_owner"))).toBe("MARKETPLACE");
-    relationshipFind.mockResolvedValueOnce({ source: "OWN_LINK" });
+    relationshipFind.mockResolvedValueOnce({
+      source: "OWN_LINK",
+      firstPayment,
+    });
     expect(await mintedSource()).toBe("OWN_LINK");
   });
 

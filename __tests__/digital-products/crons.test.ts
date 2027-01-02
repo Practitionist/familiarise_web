@@ -189,6 +189,7 @@ it("routes captured orders, fails empty ones after 24 hours and leaves live ones
     amountPaise: 59_000,
     currency: "INR",
     gatewayPaymentId: "pay_1",
+    captureTime: { kind: "payment_started", at: undefined },
   });
   expect(dpUpdate).toHaveBeenCalledWith({
     where: { id: "dpp_old", status: "PENDING" },

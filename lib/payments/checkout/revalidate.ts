@@ -11,7 +11,7 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
-import { getInvoiceCreditLimitPaise } from "@/lib/enterprise/governance";
+import { suspendingInvoiceWhere } from "@/lib/payments/checkout/org-funding";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -21,6 +21,7 @@ import {
   assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
+import { tellingSponsorOfLimit } from "@/lib/payments/checkout/limit-refused-notice";
 import { assertMentorshipFitsLimit } from "@/lib/payments/checkout/mentorship-limit";
 import { coveringSeatWhere } from "@/lib/payments/billing/covering-seat";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
@@ -49,20 +50,18 @@ export interface OrgFundingContext {
 /**
  * The org money state RE-READ under the lock. Everything rail-dependent is
  * derived from this, never from the pre-lock value: `PATCH
- * /api/organizations/[orgId]/billing-account` can flip `fundingSource` and
- * resize `creditLimitPaise` at any moment behind a FINANCE_MUTATORS permission, with
- * no coordination with a checkout in flight.
+ * /api/organizations/[orgId]/billing-account` can flip `fundingSource` at any
+ * moment behind a FINANCE_MUTATORS permission, with no coordination with a
+ * checkout in flight.
  */
 export interface OrgFundingRead {
   /** The rail as it stands under the lock; "PERSONAL" when there is no account. */
   fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE";
   /** The account actually read — null once the org has none. */
   billingAccountId: string | null;
-  /** INVOICE credit ceiling folded with the unverified-org governance cap. */
-  creditEffectiveLimit: number | null;
 }
 
-export async function revalidateInsideLock(
+async function revalidateTx(
   data: CheckoutInput,
   userId: string,
   // Program funding this org-sponsored booking; null for
@@ -149,7 +148,7 @@ export async function revalidateInsideLock(
       // the account even if one appeared (or vanished) between the two reads.
       const billingAccount = await tx.billingAccount.findFirst({
         where: { ownerOrgId: orgContext.organizationId },
-        select: { id: true, fundingSource: true, creditLimitPaise: true },
+        select: { id: true, fundingSource: true },
       });
       // An account that was there pre-lock and is gone now (sponsorship turned
       // off mid-flight) would otherwise leave the caller debiting and stamping
@@ -166,23 +165,9 @@ export async function revalidateInsideLock(
           { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
         );
       }
-      // Same fold as the pre-lock gate (#687): the explicit ceiling, capped by
-      // the governance ceiling while the org is unverified. Recomputed rather
-      // than carried, because `creditLimitPaise` is editable at any moment too — and
-      // the in-transaction re-check compares the org's accrual against exactly
-      // this number, so a stale one is a credit-limit hole, not a cosmetic one.
-      const freshGovernanceLimit =
-        org.status === "ACTIVE" ? null : getInvoiceCreditLimitPaise();
-      const freshExplicitLimit = billingAccount?.creditLimitPaise ?? null;
       freshOrgFunding = {
         fundingSource: billingAccount?.fundingSource ?? "PERSONAL",
         billingAccountId: billingAccount?.id ?? null,
-        creditEffectiveLimit:
-          freshExplicitLimit === null
-            ? freshGovernanceLimit
-            : freshGovernanceLimit === null
-              ? freshExplicitLimit
-              : Math.min(freshExplicitLimit, freshGovernanceLimit),
       };
       const membership = await tx.orgMembership.findUnique({
         where: { id: orgContext.callerMembershipId },
@@ -235,11 +220,7 @@ export async function revalidateInsideLock(
       }
       if (ENABLE_DUNNING_SUSPEND) {
         const suspended = await tx.organizationInvoice.findFirst({
-          where: {
-            organizationId: orgContext.organizationId,
-            status: "OVERDUE",
-            dunningSuspendedAt: { not: null },
-          },
+          where: suspendingInvoiceWhere(orgContext.organizationId),
           select: { id: true },
         });
         if (suspended) {
@@ -539,3 +520,11 @@ export async function revalidateInsideLock(
     return freshOrgFunding;
   }, txOptions);
 }
+
+/** The checks again under the lock; a mentorship that no longer fits its sponsor's limit is told to the sponsor. */
+export const revalidateInsideLock = (
+  ...args: Parameters<typeof revalidateTx>
+): Promise<OrgFundingRead | null> =>
+  tellingSponsorOfLimit(args[3]?.programAssignmentId, () =>
+    revalidateTx(...args),
+  );

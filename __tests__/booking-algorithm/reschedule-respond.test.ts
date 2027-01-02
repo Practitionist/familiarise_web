@@ -161,12 +161,16 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...args: unknown[]) => reportSentryMessage(...args),
 }));
 
-// #1846 — the email twin of the notification. The real sender resolves
-// recipients and hands off to the provider, which has nothing to talk to here.
-vi.mock("../../lib/email", () => ({
+// Who hears and what it says is pinned with the notice itself.
+const stageMoveEnding = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/reschedule-outcome-notice", () => ({
   __esModule: true,
-  EMAIL_BUDGET_MS: { REQUEST: 250, JOB: 250 },
-  sendAppointmentRescheduledEmail: vi.fn().mockResolvedValue(undefined),
+  stageMoveEnding: async (_tx: unknown, ending: unknown) => {
+    stageMoveEnding(ending);
+    return {};
+  },
+  stageMoveAccepted: async () => ({}),
+  sendMoveNotices: async () => undefined,
 }));
 
 // #1846 — a decline whose restore could not land records its durable operator
@@ -227,7 +231,6 @@ const HELD_LOCK = { key: "appointment-lock:appt-1" } as ApprovalLock;
 // #1846 — the durable operator trace and the notification, both of which the
 // decline reaches now that it restores.
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { notifyAppointmentRescheduled } from "@/lib/novu";
 import { POST as respondHandler } from "@/app/api/appointments/[appointmentId]/reschedule/respond/route";
 
 const HOUR = 3_600_000;
@@ -779,7 +782,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
  * they do not have: the original time has since been taken, so the slots cannot
  * go back and the booking has to be parked and said out loud.
  */
-describe("decline ends the request and restores what it released", () => {
+describe("decline ends the request and restores what an older build released first", () => {
   it("transitions to DECLINED and puts every released session back", async () => {
     useDeclineRow();
 
@@ -848,13 +851,11 @@ describe("decline ends the request and restores what it released", () => {
 
     await decline();
 
-    expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.arrayContaining([LEARNER_USER, EXPERT_USER]),
-      expect.objectContaining({ outcome: "DECLINED" }),
-      expect.objectContaining({
-        required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
-      }),
-    );
+    expect(stageMoveEnding).toHaveBeenCalledWith({
+      requestId: REQ,
+      outcome: "DECLINED",
+      declinedById: LEARNER_USER,
+    });
   });
 
   /**
@@ -886,12 +887,8 @@ describe("decline ends the request and restores what it released", () => {
         context: expect.objectContaining({ restored: 1, restoreMiss: false }),
       }),
     );
-    expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.any(Array),
+    expect(stageMoveEnding).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "RELEASED" }),
-      expect.objectContaining({
-        required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
-      }),
     );
   });
 
@@ -1041,12 +1038,8 @@ describe("the respond route drives the loop for the counterparty", () => {
     expect(body.outcome).toBe("DECLINED");
     // The same code the notification for this same event carries, so the toast
     // the decliner reads and the one the initiator gets agree.
-    expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.any(Array),
+    expect(stageMoveEnding).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: body.outcome }),
-      expect.objectContaining({
-        required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
-      }),
     );
   });
 

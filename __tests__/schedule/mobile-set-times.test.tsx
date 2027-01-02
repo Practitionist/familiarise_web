@@ -156,6 +156,18 @@ it("adds only the missing sessions of a class, and keeps the scheduled ones out 
   ]);
 });
 
+it("names the class's first and last day, the picks included", () => {
+  partClass();
+  expect(
+    screen.getByText("First session Tue, 1 Apr · last session Wed, 2 Apr"),
+  ).toBeVisible();
+  picker.next = [APRIL(8)];
+  press("pick");
+  expect(
+    screen.getByText("First session Tue, 1 Apr · last session Tue, 8 Apr"),
+  ).toBeVisible();
+});
+
 it("a full day is not offered once the picks fill it", () => {
   partClass();
   picker.next = [APRIL(1, 14)];
@@ -209,4 +221,23 @@ it("an organisation acting for the expert gets the same picker on a wide screen,
   expect(
     screen.getByText("weekly pattern, the expert's hours only"),
   ).toBeInTheDocument();
+});
+
+it("holds the picks still while they are being saved, and frees them when the save fails", async () => {
+  partClass();
+  let fail: (reason: Error) => void = () => undefined;
+  fetchMock.mockImplementation(
+    () => new Promise((_resolve, reject) => (fail = reject)),
+  );
+  picker.next = [APRIL(8), APRIL(9)];
+  press("pick");
+  press("Set 1 of 2");
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(screen.getByRole("button", { name: "pick" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Remove/ })).toBeDisabled();
+
+  fail(new Error("Failed to fetch"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  press("pick");
+  expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(2);
 });

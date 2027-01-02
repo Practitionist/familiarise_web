@@ -57,6 +57,9 @@ const ONE = {
   approvedBy: null,
   bank: { name: "HDFC Bank", last4: "4821" },
   accountChanged: false,
+  earlierAccount: false,
+  utr: null,
+  moneyWaiting: false,
   failedBecause: null,
   approval: { how: "press" },
   needsFamiliarise: null,
@@ -160,7 +163,6 @@ beforeEach(() => {
         return Response.json({
           data: shares,
           standard: { platformBps: 1000, orgBps: 1000, expertBps: 8000 },
-          scopedInUse: false,
         });
       case "/earnings":
         return Response.json(
@@ -346,6 +348,15 @@ describe("deciding on a payout", () => {
     expect(sent).toEqual([]);
   });
 
+  it("says a payout that held practice bookings is not sent, and never that they join the next one", async () => {
+    one = { ...ONE, status: "FAILED", failedBecause: "practice" };
+    payout();
+    expect(
+      await screen.findByText(/Practice bookings aren't paid out\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The money is safe/)).toBeNull();
+  });
+
   it("cancels one that waits", async () => {
     payout();
     await press("Cancel it");
@@ -366,6 +377,66 @@ describe("deciding on a payout", () => {
     expect(screen.getByRole("button", { name: "Cancel it" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
   });
+
+  it("says a payout that landed in the earlier account counts as paid, with the bank’s reference", async () => {
+    one = {
+      ...ONE,
+      status: "COMPLETED",
+      bank: null,
+      earlierAccount: true,
+      utr: "UTR-77",
+      approval: null,
+      canCancel: false,
+    };
+    payout();
+    expect(await screen.findByText(/It counts as paid\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The bank account you had before · bank reference UTR-77",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names no bank reference for one that landed there while none has come", async () => {
+    one = {
+      ...ONE,
+      status: "COMPLETED",
+      bank: null,
+      earlierAccount: true,
+      approval: null,
+      canCancel: false,
+    };
+    payout();
+    expect(
+      await screen.findByText(
+        /It counts as paid\. Its bank reference hasn’t reached us yet/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/reference on this page/)).toBeNull();
+  });
+
+  it.each([
+    [true, /join the next payout, to your current account/],
+    [false, /Its bookings have moved on since/],
+  ])(
+    "says where the money of one sent back is, while it waits = %s",
+    async (moneyWaiting, says) => {
+      one = {
+        ...ONE,
+        status: "REVERSED",
+        bank: null,
+        earlierAccount: true,
+        moneyWaiting,
+        approval: null,
+        canCancel: false,
+      };
+      payout();
+      expect(await screen.findByText(says)).toBeInTheDocument();
+      if (!moneyWaiting) {
+        expect(screen.queryByText(/next payout/)).toBeNull();
+      }
+    },
+  );
 
   it("says we’re checking a held one, and never to cancel what can’t be cancelled", async () => {
     one = {
@@ -491,12 +562,11 @@ describe("the shares", () => {
     list();
   };
 
-  it("offers one share for every booking while nothing else is used", async () => {
+  it("offers one share for every booking, or for one kind of session", async () => {
     open();
     await press("Change it");
     await screen.findByRole("dialog");
-    expect(screen.queryByText("Webinars only")).toBeNull();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("combobox")).toHaveTextContent("Every booking");
     const type = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     type("You %", "15");
@@ -522,13 +592,13 @@ describe("the shares", () => {
     });
   });
 
-  it("shows no share for one kind of session, because none is in use", async () => {
+  it("shows the share in use for one kind of session", async () => {
     open();
     expect(
       await screen.findByText(/Familiarise 10%, Academy 10%, the expert 80%/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/one kind of session/)).toBeNull();
-    expect(screen.queryByText("Webinars")).toBeNull();
+    expect(screen.getByText(/one kind of session/)).toBeInTheDocument();
+    expect(screen.getByText("Webinars")).toBeInTheDocument();
   });
 });
 

@@ -13,7 +13,6 @@ import {
   mentorshipCycleHeading,
   type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
-import { canonicalZone } from "@/lib/time/viewer-zone";
 import { PartialOfferDialog } from "./PartialOfferDialog";
 
 /** What the next run places: the released sessions, else the open plan week's. */
@@ -107,12 +106,12 @@ export function MobileAutoSchedule({
         setNothingFits(short);
         setRefusal(
           response.error ??
-            "We couldn't place the times just now. Try again, or pick them on a computer.",
+            "We couldn't place the times just now. Try again, or pick them yourself.",
         );
         return;
       }
       setOffer(null);
-      toast(autoScheduleOutcome(eventType, response));
+      toast(autoScheduleOutcome(eventType, response, entitlement?.total));
       onDone();
     } catch {
       setOffer(null);
@@ -127,14 +126,9 @@ export function MobileAutoSchedule({
   return (
     <div className="flex w-full max-w-xs flex-col items-center gap-2">
       {entitlement && (
-        <div className="space-y-1 text-sm">
-          <p className="font-medium text-foreground">
-            {mentorshipCycleHeading(entitlement, { zone })}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Dates are in {canonicalZone(zone)}.
-          </p>
-        </div>
+        <p className="text-sm font-medium text-foreground">
+          {mentorshipCycleHeading(entitlement, { zone })}
+        </p>
       )}
       {toPlace !== 0 && (
         <>
@@ -173,6 +167,7 @@ export function MobileAutoSchedule({
       <PartialOfferDialog
         offer={offer}
         eventType={eventType}
+        zone={zone}
         busy={busy}
         onDismiss={() => setOffer(null)}
         onConfirm={() => void run(true)}

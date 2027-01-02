@@ -67,6 +67,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "fleet-switch.set": "Changed where jobs run",
   "disputeFeeCredit.sent": "Noted a bank fee sent back",
   "invoiceCredit.sent": "Noted unused invoice credit sent back",
+  "refund.sentByBank": "Noted a refund paid by bank",
   "gatewayReceivable.settle": "Closed money the bank took twice",
   "incident.declare": "Said our side was broken",
   "incident.settle": "Finished putting an outage right",
@@ -152,6 +153,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "support.complaint.record": "Noted a complaint",
   "support.hold.apply": "Kept a case’s records",
   "support.hold.release": "Stopped keeping a case’s records",
+  "support.charge.waive": "Waived a member’s unpaid extra charge",
   "support.recommendation.void": "Took back a refund recommendation",
   "support.refund.review": "Decided on a case’s refund",
   "sweep.settle-session": "Settled a cancelled class session",
@@ -172,6 +174,11 @@ export const ACTION_WORDS: Record<string, string> = {
   "user.background.update": "Changed someone’s background",
   "user.profile.update": "Changed someone’s details",
   "user.revoke-sessions": "Signed someone out everywhere",
+  "user.move-company-address":
+    "Moved someone’s account off a company address, or back",
+  "user.send-address-code":
+    "Asked for a move or sent a code to someone’s new email address",
+  "user.object-address-move": "Someone stopped a move of their account",
   "user.unlink-sso-identity": "Removed someone’s old company sign-in",
   "user.view-dashboard": "Opened someone’s dashboard",
   "verification.review": "Decided on an expert’s application",

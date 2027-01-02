@@ -3,6 +3,7 @@
  * Provides methods to manage video call recordings
  */
 
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import {
   getStreamVideoClient,
   isExpectedStreamError,
@@ -605,7 +606,9 @@ export class RecordingService {
     const ownPayments = {
       where: paidByUser,
       select: {
+        id: true,
         amountPaise: true,
+        paymentIntent: true,
         refunds: { select: { amountPaise: true, status: true } },
       },
     };
@@ -637,9 +640,16 @@ export class RecordingService {
     });
     const { page, nextCursor } = splitSyncPage(rows);
     // A fully refunded enrollment no longer reaches its recordings.
+    const orders = await atSessionPrice(
+      prisma,
+      page.flatMap(
+        (meeting) => governingBooking(meeting.occurrence.appointment).payments,
+      ),
+    );
+    const kept = new Set(orders.filter(isPaymentEntitled).map((p) => p.id));
     const entitled = page.filter((meeting) =>
-      governingBooking(meeting.occurrence.appointment).payments.some(
-        isPaymentEntitled,
+      governingBooking(meeting.occurrence.appointment).payments.some((p) =>
+        kept.has(p.id),
       ),
     );
     const { recordings, failed } = await this.syncMeetingPage(entitled);

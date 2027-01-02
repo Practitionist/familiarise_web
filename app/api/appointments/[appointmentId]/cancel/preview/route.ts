@@ -1,13 +1,15 @@
+import { shownRefundPaise } from "@/lib/payments/billing/paid-by-member";
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 
-import { requireApiAuth } from "@/lib/auth-helpers";
+import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
 import {
   bookingAppointmentFilter,
   readCancelWindowState,
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
+import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -19,6 +21,7 @@ import {
   isSuspendedInFundingOrg,
   membershipSuspendedResponse,
 } from "@/lib/enterprise/suspended-member-sessions";
+import { knowsBooking } from "@/lib/booking/knows-booking";
 import { quoteSeatLeave } from "@/lib/booking/seat-leave";
 import {
   classSeriesLedgers,
@@ -36,6 +39,13 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // A money read: never cached (repo rule for edited money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
+
+/** The answer for an unknown id and for a stranger alike, so a status never says an id exists. */
+const appointmentNotFound = () =>
+  NextResponse.json(
+    { error: "Appointment not found", code: "NOT_FOUND" },
+    { status: 404 },
+  );
 
 /** The plan fields `resolveCancelActor` reads. */
 const CANCEL_ACTOR_PLAN_SELECT = {
@@ -101,6 +111,8 @@ async function quoteWholeEventRefund(
   const quote = await quoteWholeEventRefunds(kind, eventId, ledgers);
   return {
     estimatedRefundPaise: quote.owedPaise,
+    memberRefundPaise: quote.members.refundPaise,
+    memberCancelledPaise: quote.members.cancelledPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
     /** Paid seats whose refund a person decides. */
@@ -218,7 +230,8 @@ async function quoteIndividualBooking(
   return {
     refundPct: quote.refundPct,
     lessEarlierRefunds: quote.lessEarlierRefunds,
-    estimatedRefundPaise: quote.refundPaise,
+    estimatedRefundPaise: shownRefundPaise(ctx.paidPayment, quote.refundPaise),
+    paidByMember: !!ctx.paidPayment?.paidByMember,
     // The part of the estimate for sessions a platform problem took, named to whoever cancels.
     outageSessions: quote.outage.sessions,
     outageRefundPaise: quote.outage.paise,
@@ -283,6 +296,8 @@ async function wholeEventPreview(kind: "class" | "webinar", eventId: string) {
   return {
     refundPct: 100,
     estimatedRefundPaise: quote.estimatedRefundPaise,
+    memberRefundPaise: quote.memberRefundPaise,
+    memberCancelledPaise: quote.memberCancelledPaise,
     currency: quote.currency,
     // The whole-event rail never consults the clock, so no notice window is
     // computed for it.
@@ -326,12 +341,7 @@ export async function GET(
 
     const appointment = await loadPreviewAppointment(appointmentId);
 
-    if (!appointment) {
-      return NextResponse.json(
-        { error: "Appointment not found", code: "NOT_FOUND" },
-        { status: 404 },
-      );
-    }
+    if (!appointment) return appointmentNotFound();
 
     // #1780 D-4 — `?scope=seat`: what the viewer leaving their OWN seat pays
     // back. It reads only the caller's seat, so it precedes the whole-event
@@ -342,17 +352,26 @@ export async function GET(
       // `&mode=exit` quotes the class exit right, the plan its DELETE commits.
       const exit =
         seatEvent.kind === "class" && searchParams.get("mode") === "exit";
-      return NextResponse.json(
-        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id, {
-          exit,
-        }),
-        NO_STORE,
+      const quote = await quoteSeatLeave(
+        seatEvent.kind,
+        seatEvent.id,
+        session.user.id,
+        { exit },
       );
+      if (
+        !quote.seated &&
+        !isPrivileged(session.user.role) &&
+        !(await knowsBooking(prisma, session.user.id, appointmentId))
+      ) {
+        return appointmentNotFound();
+      }
+      return NextResponse.json(quote, NO_STORE);
     }
 
     // One actor derivation with the POST, so the preview neither refuses a
     // viewer the cancel admits nor quotes a tier the cancel would not charge.
     const actor = await resolveCancelActor(appointment, session.user);
+    if (!actor.knowsBooking) return appointmentNotFound();
     if (!actor.authorized) {
       return NextResponse.json(
         {
@@ -360,6 +379,14 @@ export async function GET(
           code: "FORBIDDEN",
         },
         { status: 403 },
+      );
+    }
+
+    if (actor.orgActor) {
+      await refusePayerBeforeVerdict(
+        prisma,
+        { appointmentId, userId: session.user.id },
+        new Date(),
       );
     }
 

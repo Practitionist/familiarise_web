@@ -4,11 +4,12 @@
  * through `vi.importActual`. Nothing here imports app code.
  */
 
-/** `next/navigation` on the learner's appointments route. */
 import { vi } from "vitest";
+/** `next/navigation` on the learner's appointments route; {@link learnerRouter} holds what the page asked of it. */
+export const learnerRouter = { push: vi.fn(), refresh: vi.fn() };
 export function learnerNavigationModule(): object {
   return {
-    useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+    useRouter: () => learnerRouter,
     useParams: () => ({ learnerId: "cee-1" }),
   };
 }

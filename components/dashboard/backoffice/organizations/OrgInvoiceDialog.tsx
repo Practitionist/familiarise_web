@@ -35,7 +35,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { OrgInvoiceRow } from "@/lib/backoffice/org-detail-schemas";
 import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
 import { istDateKey } from "@/lib/compliance/ist-period";
-import { orgInvoiceStatus } from "@/lib/labels/backoffice-labels";
+import { orgInvoiceBadge } from "@/lib/labels/backoffice-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 /** The bank's reference as the door takes it. */
@@ -71,6 +71,7 @@ export function OrgInvoiceDialog({
     | "totalPaise"
     | "currency"
     | "outstandingPaise"
+    | "settledByCreditNote"
     | "creditTaken"
     | "creditSent"
   >;
@@ -169,7 +170,7 @@ export function OrgInvoiceDialog({
           <DialogHeader className="text-left">
             <DialogTitle>Invoice {invoice.invoiceNumber}</DialogTitle>
             <DialogDescription>
-              {total} for {orgName}. {orgInvoiceStatus(invoice.status).label}
+              {total} for {orgName}. {orgInvoiceBadge(invoice).label}
               {unpaid && `, ${rupees(outstandingPaise)} still owed`}.
               <CreditLines
                 taken={invoice.creditTaken}

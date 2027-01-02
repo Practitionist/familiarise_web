@@ -13,7 +13,9 @@ import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { BookingRuleError } from "./booking-rule-error";
 import { recordExpertStrike } from "./expert-reliability";
 import type { ExpertStrikeCause } from "./expert-reliability-rules";
-import { droppedNoticeCopy } from "./plan-session-notice-copy";
+import { mentorshipPlanEnd } from "./entitlement";
+import { droppedNoticeCopy, renewalLine } from "./plan-session-notice-copy";
+import { followPlanEnd } from "./renewal-window";
 import {
   flushPlanSessionNotices,
   stagePlanSessionNotices,
@@ -158,6 +160,11 @@ export async function dropSessionToPlan(args: {
           if (spent.count === 0) {
             throw new BookingRuleError("SESSION_NOT_DROPPABLE", NOT_DROPPABLE);
           }
+          const renewal = await followPlanEnd(tx, {
+            mentorshipId: sub.id,
+            from: mentorshipPlanEnd(sub),
+            to: endsAt,
+          });
           if (strike) {
             await recordExpertStrike(tx, {
               expertProfileId: plan.expertProfileId,
@@ -194,6 +201,7 @@ export async function dropSessionToPlan(args: {
                 sessionWhen: when(occ.startsAt),
                 expertName: expert?.name ?? "Your expert",
                 strike,
+                renewalLine: renewalLine(side, renewal, when),
               }),
           });
           return {

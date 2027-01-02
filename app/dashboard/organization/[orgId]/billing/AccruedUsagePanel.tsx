@@ -18,6 +18,7 @@ import type {
   OrgReceivablePosting,
   OrgReceivablesPayload,
 } from "@/lib/data/org-receivables";
+import { SETTLED_BY_CREDIT_NOTE_LABEL } from "@/lib/labels/org-labels";
 import type { OrgInvoiceStatus } from "./billing-api";
 import { ZonedDay } from "./ZonedDay";
 
@@ -41,8 +42,11 @@ const INVOICE_WORD: Record<OrgInvoiceStatus, string> = {
 /** The invoice a charge is on and where it stands; a draft's number comes only to a role that sees drafts. */
 function where(p: OrgReceivablePosting): string | null {
   if (!p.invoiceStatus) return p.awaitingInvoice ? "not invoiced yet" : null;
+  const word = p.invoiceSettledByCreditNote
+    ? SETTLED_BY_CREDIT_NOTE_LABEL.toLowerCase()
+    : INVOICE_WORD[p.invoiceStatus];
   return p.invoiceNumber
-    ? `invoice ${p.invoiceNumber}, ${INVOICE_WORD[p.invoiceStatus]}`
+    ? `invoice ${p.invoiceNumber}, ${word}`
     : "on an invoice not sent yet";
 }
 

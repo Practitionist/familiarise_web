@@ -357,6 +357,31 @@ describe("where the charge was billed", () => {
     },
   );
 
+  it.each([
+    ["the plan ends, owing no refund", endPlan],
+    ["the learner cancels it", byLearner],
+  ])(
+    "alone on an unpaid invoice, %s: nothing is left to pay, so it closes",
+    async (_, close) => {
+      const plan = await scheduled("LICENSE", { cap: 3 });
+      const { invoiceId } = await bill(plan);
+      const statusNow = async () =>
+        (
+          await prisma.organizationInvoice.findUniqueOrThrow({
+            where: { id: invoiceId! },
+            select: { status: true },
+          })
+        ).status;
+      await held(plan, 3);
+      await drop(plan);
+      expect(await statusNow()).toBe("ISSUED");
+      await close(plan);
+      expect(await statusNow()).toBe("PAID");
+      expect(await readUnusedCreditPaise(prisma, plan.orgId)).toBe(0);
+      expect(await allFindingsOf(plan)).toEqual([]);
+    },
+  );
+
   it("on a paid invoice: ₹3,354.00 of credit for the next one", async () => {
     const plan = await scheduled("LICENSE", { cap: 3 });
     const { invoiceId } = await bill(plan);

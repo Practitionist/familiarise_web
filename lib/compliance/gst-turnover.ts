@@ -11,6 +11,7 @@ import type { Db } from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { istFinancialYearStart } from "@/lib/compliance/ist-period";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { NOT_DEVELOPMENT_MOCK_WHERE } from "@/lib/payments/operations/mock";
 
 /** CGST s.22 aggregate-turnover threshold for a services supplier: ₹20,00,000. */
@@ -27,7 +28,7 @@ export interface GstTurnoverCheck {
 }
 
 /**
- * Succeeded sales in the current financial year, except development mocks: by
+ * Succeeded sales in the current financial year, except development mocks and practice payments: by
  * capture time, else creation time for rails confirmed at checkout. A re-mint
  * resets capturedAt. A licensed seat is billed by its licence invoice, so its
  * booking payment, which keeps the list price, is not a sale here.
@@ -38,6 +39,8 @@ export function financialYearPaymentWhere(financialYearStart: Date) {
     deletedAt: null,
     AND: [
       NOT_DEVELOPMENT_MOCK_WHERE,
+      // Practice payments from before the go-live moment are no supply.
+      realPaymentWhere(),
       {
         OR: [
           { paymentMethod: { not: "NONE" } },

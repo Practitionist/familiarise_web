@@ -14,6 +14,7 @@ const exhausted = {
   retried: false,
   moneyWaiting: true,
   retryPossible: true,
+  earlierAccount: false,
 };
 
 it("a third transient failure promises the weekly payout only while one can pay the money", () => {

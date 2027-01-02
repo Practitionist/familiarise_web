@@ -9,6 +9,7 @@ import {
   DISCOUNT_CODE_SUMMARY_SELECT,
   FUNDING_LEG_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import { asPersonRefunds } from "@/lib/payments/billing/paid-by-member";
 import { isDevelopmentMockPayment } from "@/lib/payments/operations/mock";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
@@ -88,6 +89,7 @@ export async function readPaymentDetail(paymentId: string) {
   });
   if (!row) return null;
   const { appointment, earnings, ...payment } = row;
+  const byHand = await asPersonRefunds(prisma, payment);
   return {
     ...withSettlementCurrency(payment),
     isMockPayment: isDevelopmentMockPayment(payment),
@@ -98,6 +100,16 @@ export async function readPaymentDetail(paymentId: string) {
       appointmentType: appointment.appointmentType,
     },
     booking: bookingRefOf(appointment),
+    memberPays:
+      byHand === payment
+        ? null
+        : {
+            amountPaise: byHand.amountPaise,
+            paymentIntent: byHand.paymentIntent,
+            refunds: byHand.refunds,
+            disputes: byHand.disputes,
+            awaitsMember: byHand.awaitsMember ?? false,
+          },
     earnings: earnings.map(({ expertProfile, ...earning }) => ({
       ...earning,
       expert: expertProfile.user,

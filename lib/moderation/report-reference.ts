@@ -1,5 +1,5 @@
 /**
- * Deterministic human-readable moderation report reference token, taken from
+ * Deterministic human-readable reference of a content or product report, taken from
  * the random end of the UUIDv7 id: its first characters are only the time.
  */
 export function formatReportReference(reportId: string): string {

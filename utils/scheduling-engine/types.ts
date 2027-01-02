@@ -5,6 +5,7 @@
  * consistency and reduce duplication.
  */
 
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
@@ -145,6 +146,8 @@ export interface AllocationRequest {
   actorUserId?: string | null;
   /** Manual mode: run every check before the locks' write and stop; nothing is written. */
   checkOnly?: boolean;
+  /** Nobody pressed save: a proposal that confirms itself. Its refusal is told to no sponsor. */
+  automatic?: boolean;
   /**
    * The caller's request deadline: every lock wait, the search and the write
    * end by it. Absent, the budget runs from the allocator's own entry.
@@ -217,6 +220,11 @@ export interface SlotConflictResult {
     slot: string;
   }>;
   validSlots: string[];
+  /**
+   * The allocator's own answer for the whole set: null when a save of these
+   * times would pass its checks, else why it would be refused.
+   */
+  refusal?: { message: string; errorCode: AllocationErrorCode } | null;
 }
 
 /**
@@ -310,6 +318,8 @@ export interface AllocationResult {
    * COULD have placed. Zero means offering a partial allocation is pointless.
    */
   placeableSessions?: number;
+  /** On a class's SLOT_SHORTAGE: what the search found, and the dates it could not fill. */
+  shortPlan?: ShortClassPlan;
   /**
    * The picked 30-minute interval starts (ISO) that are not free: held by
    * another writer on TIMES_TAKEN, already booked on a pre-save refusal, or the
@@ -373,6 +383,8 @@ export interface EventConfig {
   /** sessions this allocation may place: the mentorship's current
    * cycle `nextBatch`. When set, the period below is that cycle's window. */
   cycleTargetSessions?: number;
+  /** A mentorship's own start, which its approval checks again. */
+  planStartsAt?: Date;
   schedulingPeriodStartsAt?: Date; // For subscriptions/classes
   schedulingPeriodEndsAt?: Date; // For subscriptions/classes
   // Timezone defining the limit day/week buckets (ADR B9). Subscription/Class

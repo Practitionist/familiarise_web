@@ -23,6 +23,7 @@ import {
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
+import { knowsBooking } from "@/lib/booking/knows-booking";
 import { platformRescheduleGrant } from "@/lib/booking/platform-reschedule";
 import type {
   RescheduleInitiatorRole,
@@ -65,14 +66,11 @@ import {
 } from "@/lib/booking/reschedule-auto-confirm";
 import { withdrawRescheduleRequest } from "@/lib/booking/reschedule-withdraw";
 import { hasActiveDisputeForAppointment } from "@/lib/payments/dispute-guard";
-import {
-  RESCHEDULABLE_FROM,
-  transitionConsultationRequest,
-  transitionOccurrenceCompletion,
-  transitionMentorshipRequest,
-} from "@/lib/booking/transitions";
+import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
+import { RESCHEDULABLE_FROM } from "@/lib/booking/transitions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { recordActForOrg, resolveOrgActor } from "@/lib/booking/org-actor";
+import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import {
   isNamedExpertOfPlan,
   trialPlanOf,
@@ -81,9 +79,7 @@ import {
   isSuspendedInFundingOrg,
   membershipSuspendedError,
 } from "@/lib/enterprise/suspended-member-sessions";
-import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
-import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
 import {
   MAX_LEARNER_RESCHEDULES,
   expertProposalRefusedMessage,
@@ -98,7 +94,6 @@ import {
   proposedTrialWindow,
   type TrialConfirmOutcome,
 } from "@/lib/booking/trial-reschedule";
-import type { AppointmentType } from "@/lib/payments/payouts/constants";
 import {
   readCommittedRelease,
   releaseAnswer,
@@ -118,13 +113,11 @@ import {
 } from "@/lib/api/request-budget";
 import { asOutOfTime, lockWaitUntilOrRefuse } from "@/lib/booking/out-of-time";
 
-/** What the release's commit leaves of the request for the auto-confirm and the notices that follow it. */
+/** What the request's commit leaves of the request for the auto-confirm and the notices that follow it. */
 const AFTER_RELEASE_RESERVE_MS = WRITE_FLOOR_MS + WRITE_RUN_RESERVE_MS;
 
 const RELEASE_WRITE = "the reschedule";
 import { bookingSettled } from "@/lib/booking/settled";
-
-const RESCHEDULE_REALLOCATION_BUFFER_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** "1 hour 30 minutes" for a duration in whole minutes. */
 function durationWords(minutes: number): string {
@@ -166,13 +159,13 @@ function roleOf(
 /**
  * POST /api/appointments/[appointmentId]/reschedule
  *
- * Releases a consultation, a whole mentorship, chosen mentorship sessions
- * (`slotIds`) or a trial's one session, and opens the booking's one
+ * Asks to move a consultation, a whole mentorship, chosen mentorship sessions
+ * (`slotIds`) or a trial's one session, by opening the booking's one
  * reschedule request: with
  * `proposedSlots` it is a proposal (a learner's may auto-confirm), without
  * them it is preference-only ("any time works") and the expert places the
  * time; a trial always names its one new window and moves once per side.
- * Either way the request expires back to the original time. Webinars
+ * Each session keeps its time, booked and joinable, until the move is accepted. Webinars
  * re-time and class sessions cancel + make-up instead. A 1:1 move from or to a
  * time inside 24 h needs proposed times and the other side's acceptance.
  */
@@ -238,6 +231,14 @@ async function requestReschedule(
     if (apptLimited) return apptLimited;
     const { searchParams } = new URL(request.url);
     const appointmentType = searchParams.get("type");
+
+    // Before any other read answers: a stranger learns nothing of the booking, and never waits on its lock.
+    if (
+      !isPrivileged(session.user.role) &&
+      !(await knowsBooking(prisma, session.user.id, appointmentId))
+    ) {
+      throw new AppointmentNotFoundError("appointment", appointmentId);
+    }
 
     // #1008 — an appointment with a live payment dispute is frozen: its state is
     // evidence and must not move while the dispute is contested.
@@ -383,10 +384,20 @@ async function requestReschedule(
     const fundingOrgActor = orgScope
       ? await resolveOrgActor(session.user.id, orgScope, "reschedule")
       : null;
+    if (fundingOrgActor && !isHostOrgOperator) {
+      await refusePayerBeforeVerdict(
+        prisma,
+        { appointmentId, userId: session.user.id },
+        new Date(),
+      );
+    }
     const actorSuspendedInFundingOrg = await isSuspendedInFundingOrg(
       session.user.id,
       orgScope?.organizationId,
     );
+
+    // A move past its deadline is over: end it here, not at the next job run.
+    if (!committed) await settleLapsedProposal(appointmentId);
 
     // The door's whole lock wait, slow Redis calls included, ends at one
     // deadline, in time for the release to start before `releaseBy`.
@@ -396,7 +407,7 @@ async function requestReschedule(
     const released = await withAppointmentLock(appointmentId, (lock) =>
       bookingTransaction(
         async (tx) => {
-          // The earlier run already released the booking: only the rest is owed.
+          // The earlier run already opened the request: only the rest is owed.
           if (committed) {
             return { openedRequestId: operationId, answer: committed.answer };
           }
@@ -602,7 +613,6 @@ async function requestReschedule(
 
           // One open reschedule per booking: a second release (a double
           // submit, the other side, a second tab) waits for the first to end.
-          // Asked first: the open request has already released the session it names.
           const alreadyOpen = await tx.rescheduleRequest.findFirst({
             where: { openForAppointmentId: appointmentId },
             select: { id: true },
@@ -626,7 +636,7 @@ async function requestReschedule(
             });
           }
 
-          // Only confirmed sessions are released; a parked or cancelled row
+          // Only confirmed sessions move; a parked or cancelled row
           // waits for the expert to place a new time. A requested-but-completed
           // id reports as missing, and the 24-hour gate never reads a past one.
           const liveOccurrences = appointment.occurrences.filter(
@@ -712,8 +722,8 @@ async function requestReschedule(
             });
           }
 
-          // A released batch is re-placed into one plan week, so a release
-          // across two weeks is refused before any confirmed time moves.
+          // A batch is re-placed into one plan week, so a move across two
+          // weeks is refused here.
           const plan = appointment.mentorship?.mentorshipPlan;
           if (
             appointment.mentorship &&
@@ -735,9 +745,8 @@ async function requestReschedule(
             });
           }
 
-          // The parent's status as read under the lock: the CAS below is
-          // pinned to it and the request records it, so a restore puts back
-          // exactly what this release moved.
+          // The parent's status as read under the lock: the touch below is
+          // pinned to it.
           const parentStatus =
             appointment.consultation?.status ??
             appointment.mentorship?.status ??
@@ -828,35 +837,11 @@ async function requestReschedule(
             });
           }
 
-          // Audit attribution for every BookingStatusHistory row this
-          // reschedule writes (#1322 A12).
-          const auditMeta = {
-            actorUserId: session.user.id,
-            reason: reason ?? null,
-            organizationId: appointment.organizationId,
-            at: new Date(),
-          };
-          // Every slot flip releases the row in place: RESCHEDULED plus
-          // tentative, never a tombstone, because the request's
-          // releasedOccurrenceIds point at them and a restore flips them back.
-          // `allowZero` keeps a release that matches no live row a 200 with
-          // `slotsAffected: 0` on a booking with no sessions yet.
-          const slotsMoved = await transitionOccurrenceCompletion(tx, {
-            ...auditMeta,
-            where: isPerSessionReschedule
-              ? {
-                  appointmentId,
-                  id: { in: slotsToReschedule.map((s) => s.id) },
-                }
-              : { appointmentId },
-            to: "RESCHEDULED",
-            data: { isTentative: true },
-            fromIn: ["SCHEDULED"],
-            allowZero: true,
-          });
-
-          // Reject rescheduling bookings whose allocated slots all reached terminal status before lock.
-          if (appointment.occurrences.length > 0 && slotsMoved === 0) {
+          // Every session was delivered or cancelled before the lock.
+          if (
+            appointment.occurrences.length > 0 &&
+            slotsToReschedule.length === 0
+          ) {
             throw Object.assign(
               new Error(
                 "There's no session left to move on this booking. Message the other party or contact support to agree a new time.",
@@ -865,100 +850,42 @@ async function requestReschedule(
             );
           }
 
-          if (slotsToReschedule.length > 0) {
-            const holdHours = holdHoursFor(
-              (derivedType ??
-                appointment.appointmentType ??
-                "CONSULTATION") as AppointmentType,
-            );
-            const maxReleasedEnd = slotsToReschedule.reduce(
-              (max, s) => Math.max(max, new Date(s.endsAt).getTime()),
-              now.getTime(),
-            );
-            const maxProposedEnd = (proposedSlots ?? []).reduce(
-              (max, s) => Math.max(max, s.endsAt.getTime()),
-              0,
-            );
-            const anchorMs = Math.max(
-              maxReleasedEnd + RESCHEDULE_REALLOCATION_BUFFER_MS,
-              maxProposedEnd,
-            );
-            const rescheduledHoldUntil = new Date(
-              anchorMs + holdHours * 60 * 60 * 1000,
-            );
-            // A mentorship tranche keeps the date its delivered cycle stamped.
-            const pendingEarningsWhere = {
-              status: "PENDING" as const,
-              holdUntilAt: { not: null, lt: rescheduledHoldUntil },
-              cycleOrdinal: null,
-              payment: { appointmentId },
-            };
-            await tx.expertEarnings?.updateMany?.({
-              where: pendingEarningsWhere,
-              data: { holdUntilAt: rescheduledHoldUntil },
+          // Nothing about the booking changes yet: each session keeps its time
+          // and status until the move is accepted. Touching the sessions and
+          // the parent, pinned to what was read, holds their rows until commit,
+          // so a lockless sweep or capture cannot end them in between.
+          const held = await tx.appointmentOccurrence.updateMany({
+            where: {
+              id: { in: slotsToReschedule.map((s) => s.id) },
+              completionStatus: "SCHEDULED",
+              deletedAt: null,
+            },
+            data: { updatedAt: new Date() },
+          });
+          const touch = { data: { updatedAt: new Date() } };
+          let parentHeld = { count: 0 };
+          if (appointment.trial) {
+            parentHeld = await tx.trial.updateMany({
+              where: { id: appointment.trial.id, status: "SCHEDULED" },
+              ...touch,
             });
-            await tx.organizationEarnings?.updateMany?.({
-              where: pendingEarningsWhere,
-              data: { holdUntilAt: rescheduledHoldUntil },
+          } else if (appointment.consultation) {
+            const { id, status } = appointment.consultation;
+            parentHeld = await tx.consultation.updateMany({
+              where: { id, status },
+              ...touch,
+            });
+          } else if (appointment.mentorship) {
+            const { id, status } = appointment.mentorship;
+            parentHeld = await tx.mentorship.updateMany({
+              where: { id, status },
+              ...touch,
             });
           }
-
-          // Through the CAS helpers, pinned to the status read above: a
-          // capture or sweep that moved the parent since makes this a 409
-          // instead of recording the wrong origin.
-          try {
-            if (appointment.trial) {
-              // The trial stays SCHEDULED while its session is moved; a
-              // locking touch keeps a lockless sweep from ending it under us.
-              const live = await tx.trial.updateMany({
-                where: { id: appointment.trial.id, status: "SCHEDULED" },
-                data: { updatedAt: new Date() },
-              });
-              if (live.count === 0) {
-                throw new IllegalTransitionError("Trial", "SCHEDULED");
-              }
-            } else if (appointment.consultation) {
-              await transitionConsultationRequest(tx, {
-                ...auditMeta,
-                appointmentId,
-                where: { id: appointment.consultation.id },
-                to: "PENDING",
-                // The stale-request sweep keys its PENDING cohort on
-                // requestedAt, so re-entering PENDING refreshes the clock.
-                data: { requestedAt: new Date() },
-                fromIn: [appointment.consultation.status],
-              });
-            } else if (appointment.mentorship) {
-              // #448 — a per-session reschedule leaves the mentorship's
-              // status alone (the sessions carry RESCHEDULED); only a
-              // whole-plan release re-enters PENDING.
-              if (isPerSessionReschedule) {
-                // #1583 A-P0-03 — a locking touch, not a count: the UPDATE
-                // holds the parent row lock until commit, so a lockless sweep
-                // cannot terminalise it between this check and the commit.
-                const live = await tx.mentorship.updateMany({
-                  where: {
-                    id: appointment.mentorship.id,
-                    status: appointment.mentorship.status,
-                  },
-                  data: { updatedAt: new Date() },
-                });
-                if (live.count === 0) {
-                  throw new IllegalTransitionError("Mentorship", "PENDING");
-                }
-              } else {
-                await transitionMentorshipRequest(tx, {
-                  ...auditMeta,
-                  appointmentId,
-                  where: { id: appointment.mentorship.id },
-                  to: "PENDING",
-                  data: { requestedAt: new Date() },
-                  fromIn: [appointment.mentorship.status],
-                });
-              }
-            }
-          } catch (err) {
-            if (!(err instanceof IllegalTransitionError)) throw err;
+          if (
+            parentHeld.count === 0 ||
+            held.count !== slotsToReschedule.length
+          ) {
             throw Object.assign(
               new Error(
                 "This appointment can no longer be rescheduled (already cancelled or completed).",
@@ -967,10 +894,10 @@ async function requestReschedule(
             );
           }
 
-          // Every release opens a request, times or not: it holds the
-          // one-open reservation, gives the initiator Withdraw and the booking
-          // an expiry that restores it. With no times it is preference-only,
-          // and the allocator closes it when it places the replacement.
+          // The open request is the only record of the move: it holds the
+          // one-open reservation, gives the initiator Withdraw and ends at its
+          // deadline. With no times it is preference-only, and the allocator
+          // closes it when it places the replacement.
           let openedRequestId: string | null = null;
           let proposal: { id: string; expiresAt: Date } | null = null;
           if (initiatorRole) {
@@ -1019,7 +946,6 @@ async function requestReschedule(
                 reason: isOperator ? null : reason,
                 releasedOccurrenceIds: slotsToReschedule.map((s) => s.id),
                 releasedSessions: releasedSessionsOf(slotsToReschedule),
-                originStatus: parentStatus,
                 expiresAt,
                 // The nullable @unique backs the pre-check above at the DB.
                 openForAppointmentId: appointmentId,
@@ -1047,7 +973,7 @@ async function requestReschedule(
             answer: releaseAnswer({
               perSession: isPerSessionReschedule,
               releasedStarts: slotsToReschedule.map((s) => s.startsAt),
-              slotsMoved,
+              slotsMoved: slotsToReschedule.length,
               logContext: {
                 consultationId: appointment.consultation?.id,
                 mentorshipId: appointment.mentorship?.id,
@@ -1085,12 +1011,12 @@ async function requestReschedule(
     if (autoConfirmed) {
       // The earlier run already moved the booking; only its notices may be owed.
     } else if (result.rescheduleRequestId && deadline()) {
-      // Out of time once the release is committed: no confirm is started, and
+      // Out of time once the request is committed: no confirm is started, and
       // the proposal stays open for the other side to answer.
       autoConfirmReason = "APPOINTMENT_BUSY";
     } else if (result.rescheduleRequestId && result.logContext.trialId) {
       // A trial has no allocator: the proposal confirms in place or not at all,
-      // and a time that cannot be confirmed is never left on a released trial.
+      // and a time that cannot be confirmed is never left open on a trial.
       const outcome = await confirmTrialProposal({
         rescheduleRequestId: result.rescheduleRequestId,
         to: "AUTO_ACCEPTED",
@@ -1354,7 +1280,9 @@ async function requestReschedule(
               {
                 ...notificationScope(appointment.organizationId),
                 appointmentId: appointment.id,
-                ...variant,
+                ...(variant.outcome === "RELEASED"
+                  ? { ...variant, keepsTime: true as const }
+                  : variant),
                 ...(proposed && result.proposalExpiresAt
                   ? { respondBy: result.proposalExpiresAt.toISOString() }
                   : {}),
@@ -1389,6 +1317,7 @@ async function requestReschedule(
                 userIds: uniqueUserIds,
                 attendeeUserIds: [requestedBy?.userId],
                 outcome: variant.outcome,
+                keepsTime: variant.outcome === "RELEASED",
                 appointmentType,
                 oldStartsAt: result.releasedAt,
                 newStartsAt: proposedAt,

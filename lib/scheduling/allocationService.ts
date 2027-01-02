@@ -8,6 +8,11 @@ import {
 } from "@/lib/fetch-helpers";
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 import { CalendarInterval } from "./calendarUtils";
+import { proposedTimesOf } from "@/lib/scheduling/proposed-times";
+import {
+  shortClassPlanSchema,
+  type ShortClassPlan,
+} from "@/lib/scheduling/missing-dates";
 import { gridQuotaSchema } from "./grid-quota";
 import { z } from "zod";
 import type { SlotConflictResult } from "@/utils/scheduling-engine/types";
@@ -30,6 +35,12 @@ const takenStartsSchema = z.array(z.string().datetime());
 function codeOf(body: unknown): string | undefined {
   const parsed = z.object({ code: z.string() }).safeParse(body);
   return parsed.success ? parsed.data.code : undefined;
+}
+
+/** A class's `shortPlan` from a SLOT_SHORTAGE refusal. */
+function shortPlanOf(body: unknown): ShortClassPlan | undefined {
+  const parsed = z.object({ shortPlan: shortClassPlanSchema }).safeParse(body);
+  return parsed.success ? parsed.data.shortPlan : undefined;
 }
 
 /** `takenSlotStarts` from a TIMES_TAKEN refusal, top level or under `details`. */
@@ -59,6 +70,10 @@ export interface AvailabilityContext {
   mentorshipId?: string;
   /** Comma-separated occurrence ids a reschedule would release. */
   releasing?: string;
+  /** Adds the times this expert has proposed for a move; the route answers them to the expert and staff only. */
+  proposals?: boolean;
+  /** Adds the time the event's co-hosts have closed beyond the host's own hours. */
+  coHostClosed?: boolean;
   /** Whose lead time the cells honour (`leadMsFor`); the route defaults to book. */
   lead?: GridLead;
 }
@@ -80,6 +95,8 @@ interface RawAvailabilityApiSlot {
   limitReached?: boolean;
   outsideCoHostHours?: boolean;
   outsideCoHostHoursOf?: string[];
+  /** Time a co-host has closed that is no cell of the host's hours; sent only when asked for. */
+  hostClosed?: boolean;
   beyondHorizon?: boolean;
   /** Both set only when the calendar asked for, and may see, booking details. */
   outsidePublishedHours?: boolean;
@@ -143,6 +160,8 @@ export interface AllocationResponse {
   requiredSessions?: number;
   unplacedSessions?: number;
   placeableSessions?: number;
+  /** On a class's SLOT_SHORTAGE: what the search found, and the dates it could not fill. */
+  shortPlan?: ShortClassPlan;
   /** An auto-schedule that placed nothing: the plan is whole, or nothing more fits. */
   noChange?: boolean;
   /** The approval is waiting on a pay order. */
@@ -320,6 +339,7 @@ export class AllocationService {
           // a shortage the expert can still act on.
           placeableSessions: data.placeableSessions,
           requiredSessions: data.requiredSessions,
+          shortPlan: shortPlanOf(data),
         };
       }
 
@@ -643,6 +663,8 @@ export class AllocationService {
       params.set("mentorshipId", options.mentorshipId);
       if (options.releasing) params.set("releasing", options.releasing);
     }
+    if (options?.proposals) params.set("proposals", "1");
+    if (options?.coHostClosed) params.set("coHostClosed", "1");
     if (options?.lead && options.lead.purpose !== "book") {
       params.set("purpose", options.lead.purpose);
       if (options.lead.unpaid) params.set("unpaid", "1");
@@ -769,8 +791,11 @@ export class AllocationService {
       return {
         weekly: allSlots.filter((s) => s.type === "WEEKLY"),
         custom: allSlots.filter((s) => s.type === "CUSTOM"),
+        // Runs with no window of their own: time to keep clear of, never cells to offer.
+        coHostClosed: allSlots.filter((s) => s.hostClosed === true),
         quota: quota.success ? quota.data : null,
         leadMs: typeof result.leadMs === "number" ? result.leadMs : null,
+        proposals: proposedTimesOf(result.proposals),
         etag: response.headers.get("ETag"),
         notModified: false as const,
       };

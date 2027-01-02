@@ -18,6 +18,7 @@ import {
 } from "@/lib/payments/payouts/payout-service";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { instantPayoutRefusal, NO_STORE } from "./refusal";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function POST() {
   try {
@@ -41,7 +42,9 @@ export async function POST() {
     }
 
     const outcome = await createInstantPayout(profile.id);
-    return NextResponse.json(outcome, { headers: NO_STORE });
+    return NextResponse.json(withAmountCurrency(outcome), {
+      headers: NO_STORE,
+    });
   } catch (error) {
     if (error instanceof InstantPayoutError) return instantPayoutRefusal(error);
     if (error instanceof CronLockUnavailableError) {

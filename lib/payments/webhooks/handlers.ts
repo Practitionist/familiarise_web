@@ -79,6 +79,7 @@ import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
 import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import {
   captureClock,
+  captureStamp,
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import {
@@ -118,6 +119,8 @@ import {
   HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
+  autoRefundedDescription,
+  manualRecoveryDescription,
   refusedConfirmationNote,
   notSettledElsewhereWhere,
   NO_BOOKING_NOTE,
@@ -179,12 +182,14 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
+import type { PlanShortfall } from "@/schemas/plan-feasibility";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { isStreamConfigured } from "@/lib/stream-client";
 import { getAppUrl } from "@/lib/url";
 import {
   loadAppointmentForEmails,
   prepareBookedEmails,
+  readCaptureShortfall,
   preparePaymentFailedEmail,
   preparePaymentSuccessEmail,
   resolveAppointmentNotificationContext,
@@ -535,6 +540,7 @@ export async function handlePaymentSuccess(
 
   let preRenderedSuccessEmail: RenderedEmail | null | undefined;
   let preRenderedBookedEmails: PreparedSpecEmails | null = null;
+  let shortfall: PlanShortfall | null = null;
   // Checkout already noticed mock, free_ and org_ credits.
   const noticeCredits =
     !isMockPaymentId(paymentIntentId) &&
@@ -592,8 +598,10 @@ export async function handlePaymentSuccess(
             preApptForEmails,
             preApptType,
           );
+          // Counted here: the confirming transaction stays short, and the same count goes in the bell and the email.
+          shortfall = await readCaptureShortfall(preApptForEmails, preApptType);
           preRenderedBookedEmails = await prepareBookedEmails(
-            prePayment,
+            { ...prePayment, shortfall },
             preApptForEmails,
             preApptType,
           );
@@ -650,6 +658,14 @@ export async function handlePaymentSuccess(
               return { outcome: "parked_not_inr" };
             }
           }
+          // A re-bought seat's closed order keeps no marker, so a late delivery of its parked capture is known by its row.
+          if (
+            payment?.paymentStatus === "EXPIRED" &&
+            gatewayPaymentId &&
+            (await isCaptureParked(tx, gatewayPaymentId, { notInr: true }))
+          ) {
+            return { outcome: "parked_not_inr" };
+          }
           // A capture on an order no row names, or not in INR, is parked once and left; it never books.
           if (!payment || notInr) {
             if (gatewayPaymentId && gatewayAmountPaise !== undefined) {
@@ -667,6 +683,19 @@ export async function handlePaymentSuccess(
             }
             // Not keyed yet: the delivery that names the gateway payment parks it.
             if (notInr) return null;
+            // An order event with no payment, once its capture's delivery parked one on this order, is that answer.
+            const parked = await tx.parkedCapture.findFirst({
+              where: { gatewayOrderId: paymentIntentId },
+              select: { currency: true },
+            });
+            if (parked) {
+              return {
+                outcome:
+                  parked.currency === BOOKING_CAPTURE_CURRENCY
+                    ? "parked_unapplied"
+                    : "parked_not_inr",
+              };
+            }
           }
           if (!payment) {
             // Thrown unreported: the door pages it, once per event and failure kind.
@@ -692,6 +721,13 @@ export async function handlePaymentSuccess(
               paymentId: payment.id,
               capturedPaise: gatewayAmountPaise,
             });
+          const stampCapture = () =>
+            captureStamp(tx, {
+              evidence: options?.captureTime,
+              orderId: paymentIntentId,
+              gatewayPaymentId,
+              payable: payment,
+            });
 
           const alreadyProcessed =
             payment.paymentStatus === PaymentStatus.SUCCEEDED;
@@ -706,8 +742,10 @@ export async function handlePaymentSuccess(
               data: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
-                capturedAt: new Date(),
-                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}. Booking NOT confirmed.`,
+                capturedAt: await stampCapture(),
+                description: autoRefundPendingDescription(
+                  `capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}`,
+                ),
               },
             });
             if (claimed.count === 0) {
@@ -851,7 +889,7 @@ export async function handlePaymentSuccess(
               data: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
-                capturedAt: new Date(),
+                capturedAt: await stampCapture(),
                 description: autoRefundPendingDescription(NO_BOOKING_NOTE),
               },
             });
@@ -914,8 +952,10 @@ export async function handlePaymentSuccess(
               data: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
-                capturedAt: new Date(),
-                description: `REQUIRES_MANUAL_RECOVERY: ${reason}. Customer charged but booking NOT confirmed.`,
+                capturedAt: await stampCapture(),
+                description: manualRecoveryDescription(
+                  `${reason}. Customer charged but booking NOT confirmed.`,
+                ),
               },
             });
             if (parked.count === 0) {
@@ -977,7 +1017,7 @@ export async function handlePaymentSuccess(
               : null;
 
           // The capture instant: stamped on the payment, and the time its split reads the team at.
-          const capturedAt = new Date();
+          const capturedAt = await stampCapture();
           const confirmed = await tx.payment.updateMany({
             where: { id: payment.id, paymentStatus: PaymentStatus.PENDING },
             data: {
@@ -1093,7 +1133,9 @@ export async function handlePaymentSuccess(
                 await tx.payment.update({
                   where: { id: payment.id },
                   data: {
-                    description: `Auto-refund pending: capture landed on a ${trial?.status ?? "missing"} trial. Booking NOT confirmed.`,
+                    description: autoRefundPendingDescription(
+                      `capture landed on a ${trial?.status ?? "missing"} trial`,
+                    ),
                   },
                 });
                 await parkCapture();
@@ -1265,7 +1307,7 @@ export async function handlePaymentSuccess(
           const bookedEmails = appointmentForEmails
             ? await stageBookedEmails(
                 tx,
-                payment,
+                { ...payment, shortfall },
                 appointmentForEmails,
                 metadata.appointmentType,
                 preRenderedBookedEmails,
@@ -1278,7 +1320,7 @@ export async function handlePaymentSuccess(
             stageBellsRan && appointmentForEmails
               ? await stagePaymentSuccessBells(
                   tx,
-                  payment,
+                  { ...payment, shortfall },
                   appointmentForEmails,
                   metadata.appointmentType,
                 )
@@ -1345,6 +1387,7 @@ export async function handlePaymentSuccess(
         paymentStatus: true,
         amountPaise: true,
         appointmentId: true,
+        createdAt: true,
       },
     });
     if (!loser) throw err;
@@ -1355,7 +1398,12 @@ export async function handlePaymentSuccess(
         data: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           ...capturedGatewayId,
-          capturedAt: new Date(),
+          capturedAt: await captureStamp(tx, {
+            evidence: options?.captureTime,
+            orderId: paymentIntentId,
+            gatewayPaymentId,
+            payable: loser,
+          }),
           description: autoRefundPendingDescription(CONFIRMED_OVERLAP_NOTE),
         },
       });
@@ -1455,8 +1503,12 @@ export async function handlePaymentSuccess(
         const { gatewayAmountPaise: capturedPaise, expectedAmount } = txResult;
         await replacePendingAutoRefundMarker(txResult.paymentId, () =>
           surplusPaise > 0
-            ? `REQUIRES_MANUAL_RECOVERY: Over-capture surplus of ${surplusPaise}p on ${paymentIntentId} (refunded ${refundablePaise}p of ${capturedPaise}p captured). Booking NOT confirmed.`
-            : `Auto-refunded: capture amount ${capturedPaise}p ≠ expected ${expectedAmount}p. Booking NOT confirmed.`,
+            ? manualRecoveryDescription(
+                `Over-capture surplus of ${surplusPaise}p on ${paymentIntentId} (refunded ${refundablePaise}p of ${capturedPaise}p captured). Booking NOT confirmed.`,
+              )
+            : autoRefundedDescription(
+                `capture amount ${capturedPaise}p ≠ expected ${expectedAmount}p`,
+              ),
         );
       }
     } catch (refundError) {
@@ -3037,7 +3089,46 @@ async function releaseFailedPaymentHold(
     ? null
     : await stageNoticesForAppointmentHolds(tx, appointment.id);
   await cleanupFailedPaymentAppointment(tx, appointment.id);
+  if (appointment.appointmentType === "MENTORSHIP") {
+    await endUnpaidMentorship(tx, appointment.id);
+  }
   return { seatOpened, holds };
+}
+
+/**
+ * A plan holds no time for the cleanup above to free, so it ends here with its only payment: left open it
+ * would stop the buyer buying or renewing it, and read as paid if that money still arrived and was refunded.
+ */
+async function endUnpaidMentorship(tx: Tx, appointmentId: string) {
+  const plan = await tx.mentorship.findFirst({
+    where: {
+      status: AppointmentStatus.PENDING,
+      appointment: {
+        id: appointmentId,
+        payments: {
+          none: {
+            paymentStatus: {
+              in: [PaymentStatus.SUCCEEDED, PaymentStatus.PENDING],
+            },
+          },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  if (!plan) return;
+  await transitionMentorshipRequest(tx, {
+    where: {
+      id: plan.id,
+      appointment: {
+        payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      },
+    },
+    to: AppointmentStatus.EXPIRED,
+    fromIn: [AppointmentStatus.PENDING],
+    reason: "payment failed",
+    appointmentId,
+  });
 }
 
 export async function cleanupFailedPaymentAppointment(

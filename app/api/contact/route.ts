@@ -26,6 +26,7 @@ import {
   turnstileVerifySecret,
   verifyTurnstileToken,
 } from "@/lib/turnstile";
+import { newId } from "@/lib/ids/new-id";
 import { createGrievanceCaseTx } from "@/lib/support/create-ticket";
 import {
   INTAKE_RECEIPT_EMAIL_TYPE,
@@ -200,6 +201,10 @@ async function recordPublicGrievanceTicket(
   });
 }
 
+/** The handle of a message that opens no case: our inbox finds it by this text. */
+const newMessageReference = () =>
+  `MSG-${newId().replace(/-/g, "").slice(-8).toUpperCase()}`;
+
 /** A check that could not run refuses with a retry message; the grievance officer's address stays open. */
 const unverifiedRefusal = () =>
   NextResponse.json(
@@ -279,14 +284,18 @@ export async function POST(req: NextRequest) {
   // Honeypot tripped — respond exactly as we would on success so the bot gets
   // no signal, but do not send anything.
   if (parsed.data.website) {
-    return NextResponse.json({ ok: true }, { status: 202 });
+    return NextResponse.json(
+      { ok: true, referenceNumber: newMessageReference() },
+      { status: 202 },
+    );
   }
 
   const refusal = await turnstileRefusal(req, ip);
   if (refusal) return refusal;
 
   await recordContactLeadIfApplicable(parsed.data);
-  const referenceNumber = await recordPublicGrievanceTicket(parsed.data);
+  const referenceNumber =
+    (await recordPublicGrievanceTicket(parsed.data)) ?? newMessageReference();
 
   const result = await sendContactInquiryEmail({
     firstName: parsed.data.firstName,
@@ -309,8 +318,5 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return NextResponse.json(
-    { ok: true, ...(referenceNumber ? { referenceNumber } : {}) },
-    { status: 202 },
-  );
+  return NextResponse.json({ ok: true, referenceNumber }, { status: 202 });
 }

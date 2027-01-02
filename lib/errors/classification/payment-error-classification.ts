@@ -52,6 +52,8 @@ export const ErrorTypes = {
   // lock. They are entitlement states, not overage states, so they get their own
   // types rather than borrowing one of the three above.
   PROGRAM_ASSIGNMENT_INACTIVE: "PROGRAM_ASSIGNMENT_INACTIVE_ERROR",
+  // The member's cover starts later; the sentence names the day.
+  PROGRAM_COVER_NOT_STARTED: "PROGRAM_COVER_NOT_STARTED_ERROR",
   BILLING_SUSPENDED_DUNNING: "BILLING_SUSPENDED_DUNNING_ERROR",
   // #1477 — an overdrawn org wallet. Distinct from WALLET_FROZEN above: the
   // balance is trustworthy and simply too small, so the fix is a top-up rather
@@ -70,8 +72,14 @@ export const ErrorTypes = {
   EXPERT_EXCLUSIVE_ENGAGEMENT: "EXPERT_EXCLUSIVE_ENGAGEMENT_ERROR",
   // #1766 — the buyer already holds this plan with entitlement left.
   MENTORSHIP_ALREADY_ACTIVE: "MENTORSHIP_ALREADY_ACTIVE_ERROR",
-  // The expert's hours can't hold even the first week of the plan.
-  NOT_PLACEABLE: "NOT_PLACEABLE_ERROR",
+  // The buyer has not accepted how many of the plan's sessions have no open time.
+  ROOM_UNCONFIRMED: "ROOM_UNCONFIRMED_ERROR",
+  // The plan's first week has no free time, so it starts later than the page said.
+  PLAN_START_MOVED: "PLAN_START_MOVED_ERROR",
+  // No start of the plan in reach has any free time, so it is not sold.
+  EXPERT_NO_FREE_TIME: "EXPERT_NO_FREE_TIME_ERROR",
+  // The expert edited the plan after this order froze its terms.
+  PLAN_TERMS_CHANGED: "PLAN_TERMS_CHANGED_ERROR",
   // The expert's limit on live plan clients is reached.
   PLAN_CLIENTS_FULL: "PLAN_CLIENTS_FULL_ERROR",
   // A direct 1:1 checkout for an expert who reviews requests first.
@@ -395,6 +403,12 @@ const BUSINESS_ERROR_ENTRIES = [
     errorType: ErrorTypes.PROGRAM_ASSIGNMENT_INACTIVE,
     httpStatus: 409,
   },
+  // No userMessage: the thrown sentence names the day.
+  {
+    code: "PROGRAM_COVER_NOT_STARTED",
+    errorType: ErrorTypes.PROGRAM_COVER_NOT_STARTED,
+    httpStatus: 409,
+  },
   {
     code: "BILLING_SUSPENDED_DUNNING",
     errorType: ErrorTypes.BILLING_SUSPENDED_DUNNING,
@@ -429,14 +443,6 @@ const BUSINESS_ERROR_ENTRIES = [
     httpStatus: 409,
     userMessage:
       "We can't delete this account yet because some payments or payouts are still being settled. Please try again once they finish.",
-  },
-  // #1440 — the admin recovery route lost the link-write CAS (or the row was
-  // already linked): an answer, not a fault.
-  {
-    code: "ALREADY_RECOVERED",
-    errorType: ErrorTypes.LOCK_CONTENTION,
-    httpStatus: 409,
-    userMessage: "This payment already has an appointment linked.",
   },
   // #1584 P1-GW01c — an org payout batch asked for a gateway that cannot
   // disburse it; the route answers the code directly, registered for parity.
@@ -506,8 +512,23 @@ const BUSINESS_ERROR_ENTRIES = [
   },
   // No userMessage: the thrown sentence says what to do instead.
   {
-    code: "NOT_PLACEABLE",
-    errorType: ErrorTypes.NOT_PLACEABLE,
+    code: "ROOM_UNCONFIRMED",
+    errorType: ErrorTypes.ROOM_UNCONFIRMED,
+    httpStatus: 409,
+  },
+  {
+    code: "PLAN_START_MOVED",
+    errorType: ErrorTypes.PLAN_START_MOVED,
+    httpStatus: 409,
+  },
+  {
+    code: "EXPERT_NO_FREE_TIME",
+    errorType: ErrorTypes.EXPERT_NO_FREE_TIME,
+    httpStatus: 409,
+  },
+  {
+    code: "PLAN_TERMS_CHANGED",
+    errorType: ErrorTypes.PLAN_TERMS_CHANGED,
     httpStatus: 409,
   },
   {
@@ -785,6 +806,18 @@ export function isBusinessErrorCode(code: unknown): code is BusinessErrorCode {
   return (
     typeof code === "string" &&
     BUSINESS_ERROR_CODES.some((entry) => entry.code === code)
+  );
+}
+
+/** An error that carries a registered business code: a refusal to answer with, never a fault. */
+export function isBusinessRefusal(
+  error: unknown,
+): error is { code: BusinessErrorCode } {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    isBusinessErrorCode(error.code)
   );
 }
 

@@ -102,7 +102,10 @@ export async function placed(
 export type Plan = Awaited<ReturnType<typeof placed>>;
 
 /** Money on the wallet, with the top-up journal behind it. */
-async function topUp({ orgId }: Member, amountPaise: number) {
+export async function topUp(
+  { orgId }: Pick<Member, "orgId">,
+  amountPaise: number,
+) {
   const { postLedgerTxn } = await import("../../../lib/payments/ledger/post");
   await prisma.$transaction(async (tx) => {
     await tx.billingAccount.updateMany({
@@ -119,6 +122,33 @@ async function topUp({ orgId }: Member, amountPaise: number) {
           direction: "CREDIT",
           amountPaise,
         },
+      ],
+    });
+  });
+}
+
+/** Other spending takes `amountPaise` off the wallet, with its journal line. */
+export async function spend(
+  { orgId }: Pick<Member, "orgId">,
+  amountPaise: number,
+) {
+  if (amountPaise === 0) return;
+  const { postLedgerTxn } = await import("../../../lib/payments/ledger/post");
+  await prisma.$transaction(async (tx) => {
+    await tx.billingAccount.updateMany({
+      where: { ownerOrgId: orgId },
+      data: { walletBalancePaise: { decrement: amountPaise } },
+    });
+    await postLedgerTxn(tx, {
+      idempotencyKey: `seed-spend:${orgId}`,
+      kind: "WALLET_ADJUSTMENT",
+      postings: [
+        {
+          account: { kind: "WALLET", organizationId: orgId },
+          direction: "DEBIT",
+          amountPaise,
+        },
+        { account: { kind: "PLATFORM_FEE" }, direction: "CREDIT", amountPaise },
       ],
     });
   });
@@ -157,7 +187,7 @@ export const meters = async (plan: Plan) => {
   return { used: engagementsUsed, past: overageCount };
 };
 
-export const walletOf = async ({ orgId }: Plan) =>
+export const walletOf = async ({ orgId }: Pick<Plan, "orgId">) =>
   Number(
     (
       await prisma.billingAccount.findFirstOrThrow({
@@ -168,7 +198,7 @@ export const walletOf = async ({ orgId }: Plan) =>
   );
 
 /** What the books say the organisation owes us. */
-export const receivable = async ({ orgId }: Plan) => {
+export const receivable = async ({ orgId }: Pick<Plan, "orgId">) => {
   const entries = await prisma.ledgerEntry.findMany({
     where: { account: { kind: "ORG_RECEIVABLE", organizationId: orgId } },
     select: { direction: true, amountPaise: true },

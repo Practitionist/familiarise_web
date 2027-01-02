@@ -117,7 +117,7 @@ flowchart TB
 
 | Stored payment                | Answer                                                          |
 | ----------------------------- | --------------------------------------------------------------- |
-| `PENDING`                     | The same order, marked `reused`                                 |
+| `PENDING`                     | The same order, marked `reused`; a mentorship is judged again   |
 | `PENDING`, above the total    | A new attempt: the page now shows less than that order charges  |
 | Seat still awaiting its order | 409 `CHECKOUT_IN_PROGRESS`, retried after 2 s                   |
 | The same, 22 s into its hold  | A new attempt: that request is over, so no order is coming      |
@@ -136,7 +136,7 @@ A `SUCCEEDED` row is read, not assumed: an auto-refund marker speaks first, then
 - a subscription: the same plan and first cycle, or both starting "now". A renewal always needs exactly the same first cycle, and only a non-renewal stored as starting at most 60 s after `createdAt` counts as "now" (`startedNow`);
 - a webinar or class: the same event, with the buyer's seat still held.
 
-A trial is never matched. A live order for another time is another booking and is left alone. A resumed order must also match the amount, the discount code and, for a class, the session numbers (`findReusablePendingOrderPayment`).
+A trial is never matched. A live order for another 1:1 time is another booking and is left alone. A mentorship is held once per buyer, so a live order of the same plan at another start, payer or terms is replaced like one at another price, and money that still arrives on it is refunded. A resumed order must also match the amount, the discount code and, for a class, the session numbers (`findReusablePendingOrderPayment`).
 
 **Why the old order is judged last.** Releasing it commits on its own. A second tab that released first and was then refused, for a full plan or a started webinar, would have cost the buyer the order they could still pay (`assertNewSaleStands`). A failure after the release, such as a silent gateway, still leaves the old order `EXPIRED`.
 
@@ -145,6 +145,8 @@ A trial is never matched. A live order for another time is another booking and i
 **Decided** 28 December 2026 by the owner, on the model of a taxi fare that changed before the ride was confirmed. **Enforced by** `replayByIdempotencyKey` and `assertShownTotalStillHolds`.
 
 The request is priced afresh under a new key instead of being refused. If the new total is higher than the one the buyer last saw, checkout answers 409 `DISCOUNT_PRICE_CHANGED` with both totals, the page shows "The price changed from ₹1,800.00 to ₹2,000.00." and nothing is charged until they confirm. If it is the same or lower, the order goes through and the payment window shows the amount. "Last saw" is `shownTotalPaise`, or, when the body names none, what the key's own payment charged.
+
+Every checkout answered 409 or 503 writes one `checkout_refused` log line with its code, the plan, the event and the time asked for, and never the buyer.
 
 Our page never needs this branch: `useCheckoutAttemptKey` makes a new key when a priced input or the shown total changes. So each time it runs the route logs one `checkout_key_reused_for_new_attempt` line, which counts faulty clients, and sends nothing to Sentry. Refusing the reused key was considered, but it would only stop an honest buyer whose client was wrong.
 

@@ -7,9 +7,9 @@
  * audit log row in the same transaction as the mutation.
  *
  * Every role and status move goes through the shared membership guard
- * (`lib/enterprise/membership-guards.ts`, #1846 bucket C), and removal, by
+ * (`lib/enterprise/membership-guards.ts`), and removal, by
  * DELETE or by PATCH `status: REMOVED`, goes through the one removal path in
- * `lib/enterprise/member-removal.ts` (ORG-07).
+ * `lib/enterprise/member-removal.ts`.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -122,9 +122,7 @@ export async function GET(
   const { orgId, memberId } = await params;
   // `members.read` (the same grant as the member list) can read other
   // members' details; everyone else only THEIR OWN membership, so no member
-  // can enumerate peers' emails/profile ids. Was a MANAGER rank floor, which
-  // let BILLING_ADMIN open members the list refuses and kept SUPPORT out of
-  // members it can list (#1527 P0-4).
+  // can enumerate peers' emails/profile ids.
   const access = await requireOrgAccess(orgId, { readOnly: true });
   if (access.error) return access.error;
 
@@ -151,9 +149,9 @@ export async function GET(
     );
   }
 
-  // #1851 — payout routing and the rate-card override are finance data; the
-  // member list already hides them without `payouts.read`, and the detail
-  // now matches it (MANAGER and SUPPORT read members, not their pay).
+  // Payout routing and the rate-card override are finance data: like the
+  // member list, the detail hides them without `payouts.read` (MANAGER and
+  // SUPPORT read members, not their pay).
   const canSeePay = isSelf || hasOrgPermission(access.member, "payouts.read");
   const shaped = {
     ...membership,
@@ -226,7 +224,7 @@ async function auditMemberChange(
     actorOrgMembershipId: args.actorOrgMembershipId,
     targetOrgMembershipId: current.id,
   };
-  // #1851 decision 5 — a payout-recipient change is a money event: its own
+  // A payout-recipient change is a money event: its own
   // PAYOUT-category row, visible to the finance readers.
   if (updated.payoutRecipient !== current.payoutRecipient) {
     await auditPayoutRecipientChange(tx, {

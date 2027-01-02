@@ -113,6 +113,25 @@ it("₹4,000 failed with gateway_timeout: process-payouts an hour later mints at
   expect(paid.map((p) => p.amountPaise)).toEqual([SHARE]);
 });
 
+it("a payout RazorpayX holds for its scheduled time stays on its way, and no one is told its status is unknown", async () => {
+  const { host, buyer } = await seedPayee();
+  await seedReadyEarning(host.expertProfileId, buyer.userId, SHARE);
+  const { id } = await mintApproved(host.expertProfileId);
+  const providerPayoutId = await send(id, createPayout);
+
+  await handleRazorpayPayoutWebhook("payout.updated", {
+    id: providerPayoutId,
+    status: "scheduled",
+  });
+
+  expect(await payoutOf(id)).toMatchObject({ status: "PROCESSING" });
+  expect(
+    await prisma.systemEvent.count({
+      where: { message: { contains: providerPayoutId } },
+    }),
+  ).toBe(0);
+});
+
 it("two runs in the same hour mint one successor", async () => {
   const { first } = await transientlyFailed();
   await failedAgo(first.id, 61);
@@ -631,7 +650,7 @@ it("a transient failure promises no retry once the expert's default account is a
   await seedVerifiedAccount(moved.host.expertProfileId);
   await deliverFailure(moved.providerPayoutId, { code: "gateway_timeout" });
   expect(await bellMessageFor(moved.payout.id)).toEqual([
-    "Your payout of ₹4,000 didn't go through because of a temporary problem with the bank transfer.",
+    "Your payout of ₹4,000 didn't go through because of a temporary problem with the bank transfer. The money is safe in your balance. We'll send it to your current account with the next weekly payout that account can take.",
   ]);
 
   const { host, first } = await transientlyFailed();

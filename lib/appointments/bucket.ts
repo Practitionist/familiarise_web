@@ -15,6 +15,7 @@ import {
 } from "./status";
 import { liveOccurrences, allOccurrencesOver } from "./occurrences";
 import { sessionGapOf } from "./normalize";
+import { awaitsFirstTimes } from "./mentorship-progress";
 import type {
   AppointmentBucket,
   NeedsActionReason,
@@ -36,10 +37,14 @@ export interface BucketInput {
   paid?: boolean;
   /** An open reschedule: the booking waits on the other side's answer, not on a payment. */
   moving?: boolean;
-  /** The viewer proposed that move; undefined when the caller cannot say. */
-  moveMine?: boolean;
+  /** The viewer's side is the one that answers that move; undefined when the caller cannot say. */
+  moveToAnswer?: boolean;
   /** The viewer's own webinar or class seat is held on a payment that has not succeeded. */
   unpaidSeat?: boolean;
+  /** A mentorship past its end takes no more times. */
+  planEnded?: boolean;
+  /** Sessions a running mentorship's open plan week has room for; 0 once its last week is full. */
+  sessionsToPlace?: number;
   now?: Date;
 }
 
@@ -53,6 +58,12 @@ export interface BucketResult {
   bucket: AppointmentBucket;
   needsActionReason: NeedsActionReason | null;
 }
+
+/** The expert has times to set; the learner waits for them. */
+const awaitingTimes = (viewer: BucketViewer | undefined): BucketResult => ({
+  bucket: viewer === "learner" ? "waiting" : "needsAction",
+  needsActionReason: "AWAITING_SCHEDULING",
+});
 
 export function deriveBucket(
   input: BucketInput,
@@ -93,18 +104,31 @@ export function deriveBucket(
       needsActionReason: "PAY_NOW",
     };
   }
-  // A pending move is filed by who answers next: the proposer waits, the other side answers.
-  // Only a whole-booking move re-enters PENDING; a per-session move keeps its plan in Upcoming.
-  if (input.moving && input.moveMine !== undefined && isPendingStatus(status)) {
-    return input.moveMine
-      ? { bucket: "waiting", needsActionReason: "PENDING_APPROVAL" }
-      : { bucket: "needsAction", needsActionReason: "ANSWER_MOVE" };
+  // A move waits on the side that answers it. To the side that asked, the
+  // session is still on at its time, so a confirmed booking stays where it is.
+  if (input.moving && input.moveToAnswer) {
+    return { bucket: "needsAction", needsActionReason: "ANSWER_MOVE" };
+  }
+  if (input.moving && input.moveToAnswer === false && isPendingStatus(status)) {
+    return { bucket: "waiting", needsActionReason: "PENDING_APPROVAL" };
   }
   // The viewer's own unpaid seat decides a group row: pay while it holds, else it is over.
   if (input.unpaidSeat) {
     return input.holdOpen === false
       ? { bucket: "cancelled", needsActionReason: null }
       : { bucket: "needsAction", needsActionReason: "PAY_NOW" };
+  }
+  // A paid plan with no times yet waits on the expert, never on an answer.
+  if (
+    !input.moving &&
+    awaitsFirstTimes({
+      kind: input.kind,
+      status,
+      paid: input.paid,
+      liveSessions: liveOccurrences(occurrences).length,
+    })
+  ) {
+    return awaitingTimes(viewer);
   }
   // An unpaid pay-first hold is the learner's to pay; a paid one or a move is not.
   if (
@@ -128,6 +152,17 @@ export function deriveBucket(
     return { bucket, needsActionReason: "PENDING_APPROVAL" };
   }
   const active = liveOccurrences(occurrences);
+  // Over by the clock: listed under Past, where the badge still waits for the outcome.
+  const over = allOccurrencesOver(occurrences, now);
+  if (input.planEnded && (over || active.length === 0)) {
+    return { bucket: "past", needsActionReason: null };
+  }
+  // A running plan with room for a session owes times between its weeks; an open move of one waits under Upcoming.
+  if (over && active.length > 0 && input.sessionsToPlace) {
+    return input.moving
+      ? { bucket: "upcoming", needsActionReason: null }
+      : awaitingTimes(viewer);
+  }
   // An approved booking with no live session is never "past" and never silent.
   const gap = sessionGapOf({
     kind: input.kind,
@@ -135,10 +170,7 @@ export function deriveBucket(
     liveRows: active.length,
   });
   if (gap) return { bucket: "needsAction", needsActionReason: gap };
-  // Over by the clock: listed under Past, where the badge still waits for the outcome.
-  if (allOccurrencesOver(occurrences, now)) {
-    return { bucket: "past", needsActionReason: null };
-  }
+  if (over) return { bucket: "past", needsActionReason: null };
 
   if (active.length > 0 && active.every((s) => s.isTentative)) {
     return { bucket: "needsAction", needsActionReason: "TENTATIVE" };

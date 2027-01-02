@@ -17,15 +17,18 @@ import {
   readMeteredBooking,
 } from "@/lib/payments/billing/kept-sessions";
 import { returnMemberCharge } from "@/lib/payments/billing/member-charge-return";
+import { settleInvoicesCreditedFor } from "@/lib/payments/billing/org-invoice-settlement";
 import {
   orgChargesOf,
   warnChargesStillBilled,
 } from "@/lib/payments/billing/overage-accrual-void";
+import { WAIVED_AFTER_REFUND } from "@/lib/payments/billing/overage-transitions";
 import {
   memberBaseReturnedKey,
   type PlanCharge,
   readPayers,
 } from "@/lib/payments/billing/plan-payers-read";
+import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { takeSharesOfClose } from "@/lib/payments/operations/goodwill-cost";
 import { payersShare } from "@/lib/payments/operations/plan-payers";
@@ -51,10 +54,15 @@ export async function settleGivenBackSessions(
   if (!booking || !plan || booking.payment.refundOwedKey) {
     return { sharesOwed: false };
   }
-  const { returnedBps, kept } = LIVE_MENTORSHIP_STATUSES.includes(plan.status)
-    ? givenBackWhileRunning(booking)
-    : await givenBackAtClose(tx, booking);
   const paymentId = booking.payment.id;
+  const { returnedBps, kept } = LIVE_MENTORSHIP_STATUSES.includes(plan.status)
+    ? givenBackWhileRunning(
+        booking,
+        0,
+        undefined,
+        await outagesRefundedByName(tx, paymentId, booking.appointmentIds),
+      )
+    : await givenBackAtClose(tx, booking);
   // A refund of the whole price has already given every session and charge back.
   if (returnedBps.length === 0 || (await standingUses(tx, paymentId)) === 0) {
     return { sharesOwed: false };
@@ -89,7 +97,7 @@ export async function settleGivenBackSessions(
 const lockMemberPayments = (tx: Tx, bookingPaymentId: string) =>
   tx.$queryRaw`SELECT id FROM "Payment" WHERE "parentPaymentId" = ${bookingPaymentId}::uuid ORDER BY id FOR UPDATE`;
 
-/** A charge whose member was refunded by hand has nothing left to return, but its session leaves the count of extra ones. */
+/** A charge its member got back by hand, or that refunds had used up when it was waived, has nothing left to return, but its session leaves the count of extra ones. */
 async function countRefundedByHand(
   tx: Tx,
   { charge, extra }: PlanCharge,
@@ -97,7 +105,8 @@ async function countRefundedByHand(
 ): Promise<void> {
   if (
     charge.chargeStatus === "REVERSED" &&
-    charge.chargeFailureReason === null &&
+    (charge.chargeFailureReason === null ||
+      charge.chargeFailureReason === WAIVED_AFTER_REFUND) &&
     charge.overageBehavior === "CHARGE_MEMBER" &&
     target >= extra.returnedPaise
   ) {
@@ -121,6 +130,7 @@ export async function settleCloseWithoutRefund(
   if (paymentId && sharesOwed) {
     await takeSharesOfClose(tx, paymentId, ruledSessionId);
   }
+  if (paymentId) await settleInvoicesCreditedFor(tx, paymentId);
 }
 
 /** Returns `paise` of the price behind one charge, and records it on the charge. True when a member's part left the booking's price. */

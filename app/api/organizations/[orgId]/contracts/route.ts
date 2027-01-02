@@ -14,7 +14,10 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { createContractInTx } from "@/lib/enterprise/create-contract";
 import { licenceSetByUs } from "@/lib/enterprise/licence-period";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { holdFundingSource } from "@/lib/enterprise/funding-switch";
 import {
   ContractStatusSchema,
@@ -68,15 +71,17 @@ export async function GET(
     orderBy: { createdAt: "desc" },
   });
 
-  return NextResponse.json({
-    data: contracts.map((c) => ({
-      ...c,
-      billingAccount: withSettlementCurrency(c.billingAccount),
-      supersededByContractId: c.supersededByContractId ?? null,
-      supersededAt: c.supersededAt ?? null,
-      supersessionReason: c.supersessionReason ?? null,
-    })),
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: contracts.map((c) => ({
+        ...c,
+        billingAccount: withSettlementCurrency(c.billingAccount),
+        supersededByContractId: c.supersededByContractId ?? null,
+        supersededAt: c.supersededAt ?? null,
+        supersessionReason: c.supersessionReason ?? null,
+      })),
+    }),
+  );
 }
 
 export async function POST(

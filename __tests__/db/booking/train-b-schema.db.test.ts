@@ -133,7 +133,7 @@ describe("frozen purchase terms", () => {
     });
     const policyId = await seedPolicy();
     const start = new Date(Date.now() + 2 * 86_400_000);
-    // Checkout refuses a plan whose first week holds no free time, so the host publishes some.
+    // The first four weeks have hours, so checkout asks the buyer to accept nothing.
     await prisma.expertProfile.update({
       where: { id: host.expertProfileId },
       data: {
@@ -141,7 +141,7 @@ describe("frozen purchase terms", () => {
         availabilityWindowsCustom: {
           create: {
             startsAt: start,
-            endsAt: new Date(start.getTime() + 7 * 86_400_000),
+            endsAt: new Date(start.getTime() + 29 * 86_400_000),
           },
         },
       },

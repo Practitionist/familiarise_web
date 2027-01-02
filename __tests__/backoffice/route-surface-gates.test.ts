@@ -184,6 +184,7 @@ import { GET as needsHumanGet } from "../../app/api/admin/sessions/needs-human/r
 import { GET as paymentsGet } from "../../app/api/admin/payments/route";
 import { GET as paymentGet } from "../../app/api/admin/payments/[paymentId]/route";
 import { GET as refundsGet } from "../../app/api/admin/refunds/route";
+import { GET as refundBesideGet } from "../../app/api/admin/refunds/issue/route";
 import { GET as disputesGet } from "../../app/api/admin/disputes/route";
 import { GET as disputeGet } from "../../app/api/admin/disputes/[disputeId]/route";
 import { GET as mentorshipsGet } from "../../app/api/admin/mentorships/route";
@@ -324,6 +325,12 @@ const routes: Array<
     "GET /api/admin/refunds",
     "refunds.read",
     () => refundsGet(get("/api/admin/refunds")),
+  ],
+  [
+    "GET /api/admin/refunds/issue",
+    "refunds.manage",
+    () => refundBesideGet(get("/api/admin/refunds/issue")),
+    400,
   ],
   [
     "GET /api/admin/disputes",

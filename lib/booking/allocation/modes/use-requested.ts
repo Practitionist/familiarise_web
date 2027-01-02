@@ -52,7 +52,7 @@ import {
   tentativeSlotCountOf,
   isVoidRequestRow,
 } from "@/lib/booking/allocation/counts";
-import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
+import { readEventAppointments } from "@/lib/booking/open-move";
 import {
   assertExpectedTentativeSlotCount,
   guardAllocationInTx,
@@ -178,14 +178,11 @@ export async function useRequestedSlots(
 
     // CRITICAL FIX: Verify appointments actually exist before approving
     // This prevents approving requests with no actual bookings
-    const relationField = eventType;
-    const existingAppointments: AppointmentWithSlots[] =
-      await prisma.appointment.findMany({
-        where: {
-          [`${relationField}Id`]: eventId,
-        } as Prisma.AppointmentWhereInput,
-        include: { occurrences: true },
-      });
+    const existingAppointments = await readEventAppointments(
+      prisma,
+      eventType,
+      eventId,
+    );
 
     const tentativeSlotCount = tentativeSlotCountOf(existingAppointments);
     // #1012 — stale-tab reschedule / approval precondition.
@@ -200,12 +197,9 @@ export async function useRequestedSlots(
       );
     }
 
-    // A rescheduled slot's startsAt is still the ORIGINAL time — the
-    // reschedule route only flips isTentative/completionStatus, it never
-    // writes a new one. fetchEventData derives requestedSlots from those
-    // same rows, so "use the requested times" here would silently re-confirm
-    // exactly the times the learner asked to move. Refuse; the expert
-    // must allocate (auto or manual) instead.
+    // A session on the move still holds its original time, and the requested
+    // times are read from those same rows: using them would confirm exactly
+    // the time someone asked to leave. The expert picks a new one instead.
     const rescheduledSlots = existingAppointments.flatMap((appointment) =>
       appointment.occurrences.filter(isReleasedForReschedule),
     );
@@ -270,7 +264,11 @@ export async function useRequestedSlots(
     );
 
     if (!validation.isValid) {
-      throw validationRefusal(validation.errors);
+      throw validationRefusal(
+        validation.errors,
+        validation.conflicts,
+        expertProfileId,
+      );
     }
 
     // The rows the flip below targets, fingerprinted so the in-txn re-read
@@ -329,7 +327,7 @@ export async function useRequestedSlots(
         // gap makes this a stale tab, not an approval.
         const liveRows = await tx.appointment.findMany({
           where: {
-            [`${relationField}Id`]: eventId,
+            [`${eventType}Id`]: eventId,
           } as Prisma.AppointmentWhereInput,
           select: {
             id: true,

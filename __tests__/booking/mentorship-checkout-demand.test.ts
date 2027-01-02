@@ -21,14 +21,19 @@ vi.mock("../../lib/payments/checkout/mentorship-demand", async () => ({
     typeof import("../../lib/payments/checkout/mentorship-demand")
   >("../../lib/payments/checkout/mentorship-demand")),
   assertMentorshipDemandRoom: vi.fn(),
+  acceptRoomOnResume: vi.fn(),
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
-import { assertMentorshipDemandRoom } from "../../lib/payments/checkout/mentorship-demand";
+import {
+  acceptRoomOnResume,
+  assertMentorshipDemandRoom,
+} from "../../lib/payments/checkout/mentorship-demand";
 import { calls, resetDouble } from "./repro/checkout-harness/setup";
 import { lockRequestCap, unlockRequestCap } from "../../utils/appointmentlock";
 
 const demandRoom = assertMentorshipDemandRoom as Mock;
+const ALL_FIT = { fits: 12, needed: 12, weeks: 4 };
 const START = new Date(Date.now() + 9 * 24 * 3600_000);
 const plan = {
   id: "plan-1",
@@ -75,13 +80,19 @@ const checkout = (userId = "buyer") =>
 
 beforeEach(() => {
   mintOrder("order_1");
-  demandRoom.mockReset();
+  demandRoom.mockReset().mockResolvedValue(ALL_FIT);
   resetDouble(rows);
   silenceConsole();
 });
 afterEach(() => vi.restoreAllMocks());
 
-it.each(["PLAN_CLIENTS_FULL", "NOT_PLACEABLE"])(
+const REFUSALS = [
+  "PLAN_CLIENTS_FULL",
+  "ROOM_UNCONFIRMED",
+  "PLAN_START_MOVED",
+  "EXPERT_NO_FREE_TIME",
+];
+it.each(REFUSALS)(
   "a %s refusal reaches the buyer before any gateway order",
   async (code) => {
     demandRoom.mockRejectedValueOnce(refusal(code));
@@ -91,13 +102,65 @@ it.each(["PLAN_CLIENTS_FULL", "NOT_PLACEABLE"])(
   },
 );
 
-it("the commit still refuses a sale that landed after the pre-check", async () => {
-  demandRoom
-    .mockResolvedValueOnce(undefined)
-    .mockRejectedValueOnce(refusal("PLAN_CLIENTS_FULL"));
-  expect(await checkout()).toMatchObject({ code: "PLAN_CLIENTS_FULL" });
-  expect(createPaymentIntent).toHaveBeenCalledTimes(1);
-  expect(demandRoom).toHaveBeenCalledTimes(2);
+it.each(REFUSALS)(
+  "the commit still answers %s when the room went after the pre-check, and tombstones the order",
+  async (code) => {
+    demandRoom
+      .mockResolvedValueOnce(ALL_FIT)
+      .mockRejectedValueOnce(refusal(code));
+    expect(await checkout()).toMatchObject({ code });
+    expect(createPaymentIntent).toHaveBeenCalledTimes(1);
+    expect(demandRoom).toHaveBeenCalledTimes(2);
+    expect(calls.some((c) => c.path === "mentorship.create")).toBe(false);
+    expect(calls.find((c) => c.path === "payment.create")?.args).toMatchObject({
+      data: { paymentIntent: "order_1", paymentStatus: "EXPIRED" },
+    });
+  },
+);
+
+it("an open order resumes only while its own start and count still stand, and is never replaced by that check", async () => {
+  expect(await checkout()).toBeNull();
+  const written = (path: string) =>
+    (calls.find((c) => c.path === path)?.args as { data: object }).data;
+  const order = written("payment.create");
+  const hold = written("mentorship.create");
+  createPaymentIntent.mockClear();
+  demandRoom.mockReset();
+  const judged = vi.mocked(acceptRoomOnResume);
+  judged.mockRejectedValueOnce(refusal("PLAN_START_MOVED"));
+  resetDouble({
+    ...rows,
+    "payment.findMany": () => [
+      {
+        ...order,
+        id: "pay-open",
+        appointment: {
+          mentorship: {
+            id: "sub-open",
+            renewedFromMentorshipId: null,
+            ...hold,
+            mentorshipPlanId: "plan-1",
+            mentorshipPlan: plan,
+            createdAt: new Date(),
+          },
+          occurrences: [],
+          participants: [],
+        },
+      },
+    ],
+  });
+  expect(await checkout()).toMatchObject({ code: "PLAN_START_MOVED" });
+  expect(calls.some((c) => c.path === "payment.updateManyAndReturn")).toBe(
+    false,
+  );
+  // `checkout` resolves null when the sale is answered with an order.
+  expect(await checkout()).toBeNull();
+  expect(judged).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ mentorshipId: "sub-open" }),
+  );
+  expect(demandRoom).not.toHaveBeenCalled();
+  expect(createPaymentIntent).not.toHaveBeenCalled();
 });
 
 it("a second buyer of the same expert is checked only after the first commits", async () => {
@@ -126,6 +189,7 @@ it("a second buyer of the same expert is checked only after the first commits", 
   demandRoom.mockImplementation(async () => {
     order.push(`check:${committedHolds}`);
     if (committedHolds >= 1) throw refusal("PLAN_CLIENTS_FULL");
+    return ALL_FIT;
   });
   resetDouble({
     ...rows,

@@ -15,6 +15,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { providerDomains } from "@/lib/sso/domains";
 
@@ -33,6 +34,8 @@ export async function DELETE(
     // Unverified orgs may release a domain claim before verification (requireActive: true omitted; SUSPENDED rejected below).
   });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
   if (access.org?.status === "SUSPENDED") {
     return NextResponse.json(
       {

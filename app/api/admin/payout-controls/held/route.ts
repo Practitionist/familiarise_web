@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { heldPayoutsQuerySchema } from "@/schemas/payout-controls";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("payouts.read");
@@ -40,10 +41,10 @@ export async function GET(req: NextRequest) {
   });
   const page = rows.slice(0, limit);
   return NextResponse.json(
-    {
+    withAmountCurrency({
       payouts: page,
       nextCursor: rows.length > limit ? page[page.length - 1].id : null,
-    },
+    }),
     { headers: { "Cache-Control": "no-store" } },
   );
 }

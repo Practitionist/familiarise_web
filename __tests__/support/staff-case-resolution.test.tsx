@@ -23,6 +23,7 @@ import {
   CaseDecisionSchema,
   SELF_REVIEW_REASON_MAX,
 } from "../../schemas/support-case-decision";
+import { WaiveChargeSchema } from "../../schemas/support-charge-waive";
 import { rupeesToPaise } from "../../components/support/resolution/resolution-data";
 import {
   invalidateSupportCase,
@@ -35,6 +36,7 @@ const resolution = {
   decisions: [],
   recommendations: [],
   holds: [],
+  memberCharges: [],
   evidenceRequests: [],
   recipients: [],
   canManage: true,
@@ -57,6 +59,7 @@ const PAYMENT = {
   status: "SUCCEEDED",
   createdAt: STALE,
   rail: "GATEWAY" as const,
+  buyerId: "buyer-1",
   payerName: "Meera Iyer",
 };
 
@@ -154,6 +157,47 @@ describe("StaffCaseResolution", () => {
         qc.getQueryState(supportKeys.workspace("case_1"))?.isInvalidated,
       ).toBe(true),
     );
+    qc.clear();
+  });
+
+  it("waives a member's unpaid extra charge at the amount shown, and only reads one already waived", async () => {
+    const qc = client();
+    qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
+    qc.setQueryData(supportKeys.resolution("case_1"), {
+      ...resolution,
+      memberCharges: [
+        { id: "ch_1", amountPaise: 335_400, waivedAt: null, reason: null },
+        {
+          id: "ch_2",
+          amountPaise: 131_924,
+          waivedAt: STALE,
+          reason: "The sound was bad",
+        },
+      ],
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution caseId="case_1" payment={PAYMENT} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("The member has not paid ₹3,354.00")).toBeTruthy();
+    open("Open the member’s extra charge");
+    expect(screen.getByText(/The sound was bad/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Waive ₹1,319.24" }),
+    ).toBeNull();
+    open("Waive ₹3,354.00");
+    fireEvent.change(screen.getByLabelText("Reason: Waive ₹3,354.00"), {
+      target: { value: "The expert came late" },
+    });
+    open("Waive this charge");
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    expect(WaiveChargeSchema.parse(sentBody())).toMatchObject({
+      action: "WAIVE_CHARGE",
+      overageEventId: "ch_1",
+      expectedPaise: 335_400,
+      reason: "The expert came late",
+    });
     qc.clear();
   });
 

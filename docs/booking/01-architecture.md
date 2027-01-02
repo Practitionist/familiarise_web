@@ -61,7 +61,7 @@ The pure sums (session counts, weeks, day keys) are in `utils/scheduling-engine/
 | `PATCH /api/bookings/<kind>/[id]/allocate`                               | The plan's expert, staff, or the plan's organisation operator     | `handleAllocate()` (`lib/scheduling/allocate-route.ts`); a learner gets 403 `ALLOCATE_FORBIDDEN` |
 | `PATCH /api/organizations/[orgId]/appointments/[appointmentId]/allocate` | A sponsoring organisation operator                                | Only a booking the expert already approved, else 409 `EXPERT_APPROVAL_REQUIRED`                  |
 | `acceptProposal()`, `tryAutoConfirmProposal()`                           | The accept of a proposal, or times inside the expert's free hours | Manual mode, excluding the proposal being confirmed; `checkProposalPlaceable()` checks only      |
-| `POST /api/bookings/<kind>/[id]/validate`                                | The same parties                                                  | Runs the validator only and writes nothing                                                       |
+| `POST /api/bookings/<kind>/[id]/validate`                                | The same parties                                                  | Names each problem time, then answers what a save would, writing nothing (§5)                    |
 
 An operator may neither `override` the published hours nor use `allowPartial` or `topUp`; only the expert and staff may. The allocate route also takes the header `Idempotency-Key`.
 
@@ -157,6 +157,26 @@ A consultation or a webinar takes the first block that fits. A mentorship or cla
 
 `useRequestedSlots()` confirms the times the learner stored. It refuses a webinar or class, refuses a booking with released sessions (their stored times are the ones being given up), checks that the stored rows cover exactly the requested atoms, and flips them from tentative to confirmed. It takes no `override`, because a held time was checked against published hours when it was requested.
 
+### What a check answers before the save
+
+`POST …/validate` names the problem on each time (`conflicts`, `outsideAvailability`, `tooSoon`), then runs the manual allocator with `checkOnly` (`settleWithAllocator()`, `lib/booking/validate-final-answer.ts`). That run is the last word:
+
+| `refusal`                                        | What the caller may offer                                                                                                         |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `null`                                           | Save. `outsideAvailability` may still name a stored time the expert has since closed; it saves                                    |
+| `{ message, errorCode }`, as a manual save gives | No save. With no time named, the whole set is refused and `validSlots` is empty                                                   |
+| A 503 instead                                    | Try again: the run met another change or a busy service (`LOCK_CONTENTION`, `BOOKING_LOCK_UNAVAILABLE`) and says nothing on times |
+
+- **Stored times** of a 1:1 request are sent as session starts and checked for the whole session. They pass at any count, because `useRequestedSlots()` confirms them so; newly picked times must fill the plan week.
+- **A client's open proposal** is checked as its accept is, so it may start within 24 hours.
+- **Not covered:** what only the write reads, such as the booking's status, an unpaid plan, an organisation's limit or a sold webinar or class (`USE_RETIME`).
+
+#### Why the check runs the allocator
+
+The routes had their own rules, which missed the session count, the booking horizon and the 24-hour notice. The requested-times dialog called a time free, and the save then refused it.
+
+**Example.** Grace asks Hannah for 10:00 to 11:00, and Hannah has a session at 10:30. Only 10:00 was checked, so it read "Free". Now it reads "Conflict".
+
 ## 6. Inside the write transaction
 
 The transaction holds guards and writes only; reading and searching happen before it, under the Redis locks. In order:
@@ -206,7 +226,7 @@ Each takes `tryLockSlotBatch()` or `lockSlotBatch()` and the matching advisory l
 
 ## Where in code
 
-- `lib/booking/allocation/`, `lib/scheduling/allocate-route.ts`, `lib/api/request-budget.ts`
+- `lib/booking/allocation/`, `lib/scheduling/allocate-route.ts`, `lib/booking/validate-final-answer.ts`, `lib/api/request-budget.ts`
 - `utils/scheduling-engine/ScheduleCalculationService.ts`, `ScheduleValidationService.ts`, `availabilityCoverage.ts`, `intervals.ts`
 - `utils/appointmentlock.ts`, `lib/booking/host-slot-batch.ts`, `utils/mentorshipValidation.ts`
 
@@ -217,3 +237,4 @@ Each takes `tryLockSlotBatch()` or `lockSlotBatch()` and the matching advisory l
 - A client-side auto-allocation engine with its own scoring. The server picks.
 - A per-day expert key for manual one-off allocations. One expert-wide key now serves every mode.
 - The `/api/events/*` paths and per-row availability write routes.
+- A validate route that ran its own rules and gave no answer for the whole set.

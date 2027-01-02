@@ -25,6 +25,8 @@ export async function stageReferralReward(
     kind: "BONUS_EARNED" | "WELCOME_BONUS";
     userId: string;
     referralId: string;
+    /** A referral that starts over after a practice purchase signs up again, and its bells ring again. */
+    signedUpAt: Date;
     counterpartyName: string;
     amountPaise: number;
   },
@@ -38,7 +40,7 @@ export async function stageReferralReward(
   };
   const opts = {
     tx,
-    dedupeKey: `referral:${args.referralId}:${args.kind}`,
+    dedupeKey: `referral:${args.referralId}:${args.signedUpAt.getTime()}:${args.kind}`,
     entityRef: `referral:${args.referralId}`,
   };
   const bell =
@@ -61,6 +63,22 @@ export async function stageReferralReward(
   return {
     bells: [bell.staged],
     emails: [{ list, emailType: `REFERRAL_${args.kind}` }],
+  };
+}
+
+/** Tells a referrer that credit earned through practice purchases was taken back. */
+export async function stagePracticeCreditRemoved(
+  tx: Tx,
+  args: { userId: string; amountPaise: number },
+): Promise<StagedNotificationBundle> {
+  const list = await stageReferralBonusEmail(tx, {
+    kind: "PRACTICE_CREDIT_REMOVED",
+    ...args,
+    currency: "INR",
+    dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
+  });
+  return {
+    emails: [{ list, emailType: "REFERRAL_PRACTICE_CREDIT_REMOVED" }],
   };
 }
 

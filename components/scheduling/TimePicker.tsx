@@ -1,7 +1,6 @@
 "use client";
 
 import { earliestWeekSessions } from "@/lib/booking/release-weeks";
-import { MobileAutoSchedule } from "./MobileAutoSchedule";
 import { rescheduleWindow } from "@/lib/booking/entitlement";
 import {
   isShortNotice,
@@ -13,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { atomsOf } from "@/lib/scheduling/session-atoms";
 import { DesktopOnlyNotice } from "@/components/scheduling/DesktopOnlyNotice";
 import { MobileDayListPicker } from "@/components/scheduling/MobileDayListPicker";
+import { MobilePickTimes } from "@/components/scheduling/MobilePickTimes";
 import { SafeUnifiedCalendar } from "@/components/scheduling/SafeUnifiedCalendar";
 import { UnsavedPicksGuard } from "@/components/scheduling/UnsavedPicksGuard";
 import { CalendarGridSkeleton } from "@/components/scheduling/CalendarSkeletons";
@@ -57,8 +57,9 @@ import { createSubmissionKeys } from "@/lib/api/submission-key";
  *
  * Picking one or a few times works on any screen: below `md` the heat map is
  * replaced by a day list fed by the same endpoint, and the release step and
- * the footer ("Any time works", submit) are always reachable. Only allocation
- * and manage-timings keep the week grid desktop-only.
+ * the footer ("Any time works", submit) are always reachable. A 1:1 or a
+ * mentorship is allocated from the same day list; only manage-timings keeps the
+ * week grid desktop-only.
  */
 
 /** Radix treats "" as "clear", so "no preference" needs a real value. */
@@ -92,11 +93,11 @@ function isPreferredDays(value: string): value is PreferredDays {
  * Which picker a select-mode surface shows, decided once on mount: switching
  * mid-task would throw away the picks the other picker holds.
  */
-function useWideViewport(): boolean | null {
+function useViewportAtLeast(px: number): boolean | null {
   const [wide, setWide] = React.useState<boolean | null>(null);
   React.useEffect(() => {
-    setWide(window.matchMedia("(min-width: 768px)").matches);
-  }, []);
+    setWide(window.matchMedia(`(min-width: ${px}px)`).matches);
+  }, [px]);
   return wide;
 }
 
@@ -187,13 +188,6 @@ export function TimePicker({
 
   // Pinned to this mount so the grid does not drift under an open tab.
   const [openedAt] = React.useState(() => new Date());
-  const focus = React.useMemo<TimePickerFocus>(
-    () =>
-      focusAt
-        ? { at: focusAt, precision: "session" }
-        : resolveFocusTarget(subject, openedAt),
-    [focusAt, subject, openedAt],
-  );
 
   // A mentorship whose sessions span two plan weeks starts with the next
   // week's sessions picked: a release moves one week at a time.
@@ -236,8 +230,21 @@ export function TimePicker({
   );
 
   const isSelectMode = policy.calendarMode === "select";
-  const wide = useWideViewport();
+  const wide = useViewportAtLeast(768);
+  // `DesktopOnlyNotice`'s own width: below it the week grid does not show.
+  const fitsGrid = useViewportAtLeast(1024);
   const useDayList = isSelectMode && wide === false;
+  /** A 1:1 or a mentorship placed on a screen too narrow for the grid. */
+  const setsTimesByList =
+    policy.kind === "ALLOCATE" &&
+    fitsGrid === false &&
+    (subject.eventType === "mentorship" || subject.eventType === "consultation")
+      ? subject.eventType
+      : null;
+  const handleListPicks = React.useCallback(
+    (unsaved: boolean) => handleUnsavedPicks(unsaved, false),
+    [handleUnsavedPicks],
+  );
 
   /** A one-session booking has nothing to choose between. */
   const showReleaseStep = policy.showReleasedSlots && sessions.length > 1;
@@ -374,6 +381,20 @@ export function TimePicker({
     }
     return rescheduleWindow(input, releasingIds);
   }, [subject, releasingIds]);
+  // On a reschedule the target is the sessions chosen to move, inside the window they may move to.
+  const focus = React.useMemo<TimePickerFocus>(() => {
+    if (focusAt) return { at: focusAt, precision: "session" };
+    if (!movingSessions?.length) return resolveFocusTarget(subject, openedAt);
+    return resolveFocusTarget(
+      {
+        eventType: subject.eventType,
+        slots: movingSessions.flatMap((session) => session.slots),
+        allowedStart: allowed.start,
+        allowedEnd: allowed.end,
+      },
+      openedAt,
+    );
+  }, [focusAt, subject, openedAt, movingSessions, allowed]);
   const showExpertLegend =
     policy.kind === "RESCHEDULE_EXPERT" ||
     policy.kind === "MANAGE_TIMINGS" ||
@@ -439,8 +460,8 @@ export function TimePicker({
       schedulingTimezone={subject.schedulingTimezone}
       allowedStart={allowed.start}
       allowedEnd={allowed.end}
-      // A starting position only; re-aiming while someone reads is worse.
-      focus={focus}
+      // With no session chosen the grid stays on the week it shows.
+      focus={selectionIncomplete ? undefined : focus}
       viewerZone={listZone}
       showZoneSwitch={false}
       zoneSwitch={display}
@@ -478,33 +499,26 @@ export function TimePicker({
     if (wide === null) {
       return <CalendarGridSkeleton className="min-h-0 flex-1" />;
     }
+    if (setsTimesByList && subject.eventId) {
+      return (
+        <MobilePickTimes
+          eventType={setsTimesByList}
+          eventId={subject.eventId}
+          subject={subject}
+          zone={listZone}
+          lead={policy.lead}
+          dayCap={dayCap}
+          focusAt={focus.precision === "session" ? focus.at : undefined}
+          onPicksChange={handleListPicks}
+          onDone={handleAllocationComplete}
+          onConflict={policy.onConflict}
+          onRequestRefresh={onRequestRefresh}
+        />
+      );
+    }
     if (!isSelectMode) {
       return (
-        <DesktopOnlyNotice
-          className="min-h-0 flex-1 gap-4"
-          mobileAction={
-            policy.kind === "ALLOCATE" &&
-            subject.eventId &&
-            (subject.eventType === "mentorship" ||
-              subject.eventType === "consultation") ? (
-              <MobileAutoSchedule
-                eventType={subject.eventType}
-                eventId={subject.eventId}
-                expertId={subject.expertProfileId}
-                zone={listZone}
-                entitlement={subject.entitlement}
-                releasing={subject.hasReleasedSlots}
-                initialAllocation={!subject.hasReleasedSlots}
-                topUp={
-                  subject.eventType === "mentorship" &&
-                  !subject.hasReleasedSlots &&
-                  (subject.slots ?? []).some((slot) => !slot.isTentative)
-                }
-                onDone={handleAllocationComplete}
-              />
-            ) : undefined
-          }
-        >
+        <DesktopOnlyNotice className="min-h-0 flex-1 gap-4">
           {grid}
         </DesktopOnlyNotice>
       );
@@ -527,6 +541,7 @@ export function TimePicker({
           allowedEnd={allowed.end}
           lead={policy.lead}
           movingSessions={movingTimes}
+          showProposals={showExpertLegend}
           focusAt={focus.precision === "session" ? focus.at : undefined}
           value={mobilePicks}
           onChange={setMobilePicks}
@@ -581,6 +596,8 @@ export function TimePicker({
           {zoneLine}
         </>
       )}
+
+      {setsTimesByList && zoneLine}
 
       {picker}
       {/* Mounted only while the allocate grid holds picks that are not saved. */}

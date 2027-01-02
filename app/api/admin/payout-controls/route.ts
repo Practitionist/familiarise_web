@@ -19,6 +19,7 @@ import {
   updatePayoutControls,
 } from "@/lib/payments/payouts/payout-controls";
 import { payoutControlsPatchShape } from "@/schemas/payout-controls";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 /** More paused experts than this is a list for a screen, not this summary. */
@@ -66,7 +67,7 @@ export async function GET() {
       : null;
   const { count, totalPaise } = await payoutsOnTheirWay(prisma);
   return NextResponse.json(
-    {
+    withAmountCurrency({
       controls,
       today: {
         istDayStart: istDayWindow(now).start,
@@ -82,7 +83,7 @@ export async function GET() {
         pausedBy: pauses?.get(p.id)?.actor?.name ?? null,
         reason: pauses?.get(p.id)?.reason ?? null,
       })),
-    },
+    }),
     { headers: NO_STORE },
   );
 }

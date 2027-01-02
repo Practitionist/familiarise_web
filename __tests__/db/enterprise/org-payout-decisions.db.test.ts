@@ -316,12 +316,12 @@ describe("what an organisation was paid over 30 days", () => {
     expect((await approve(org, first)).waits).toBe(false);
     expect(await approve(org, second)).toEqual({
       waits: true,
-      told: { why: "amount", recentPaise: 3_000_000 },
+      told: { why: "amount", recentPaise: 3_000_000, currency: "INR" },
     });
     // The one waiting for us counts too, so nothing slips past it.
     expect(await approve(org, third)).toEqual({
       waits: true,
-      told: { why: "amount", recentPaise: 5_500_000 },
+      told: { why: "amount", recentPaise: 5_500_000, currency: "INR" },
     });
     const audit = await prisma.orgAuditLog.findFirstOrThrow({
       where: {

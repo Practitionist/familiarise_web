@@ -136,6 +136,7 @@ Every submission of payout details waits 48 hours, and so does making a saved ac
 
 Every date on the Earnings page is an India date (`PAYOUT_ZONE`, `lib/dashboard/earnings-state.ts`). The batch window opens Monday 20:00 UTC, which is Tuesday 01:30 IST, so the pages say weekly payouts go out on Tuesday, and never that money arrives on Tuesday: the send takes at most five payouts per rail an hour, and a gate or a daily cap can delay one. Money released before the window closes at 04:30 IST names that same Tuesday, and money released later names the next one.
 
+- **A free session.** It settles an earning of ₹0. The lists, their counts and the export leave it out (`LISTED_EARNINGS`), and every sum is what refunds left.
 - **When you get paid.** The section on the Activity tab (`GET /api/expert/earnings/schedule`) lists everything unpaid and what was paid or refunded in the last 90 days, and projects the batches as the mint runs them (`deriveEarningsSchedule`, `lib/dashboard/earnings-schedule.ts`): oldest first up to the cap, only once ₹250.00 is reached, and one batch payout per expert per window, with a note that weekly payouts start at ₹250.00 while the balance is below it. So ₹100.00 available for Tuesday 12 January and ₹150.00 leaving its hold on Wednesday 13 January both read Tuesday 19 January. One row can split across Tuesdays, and a single earning over the cap names this Tuesday, where a person decides. When the cap leaves money behind, the line under "Available" says how much Tuesday takes.
 - **A mentorship week** not yet delivered says it becomes available 7 days after that week's sessions, with no date.
 - **When no day is named.** No date appears while live payouts are off (the money is "reserved until payouts begin"), while a gate refuses every payout (no verified account, a new or frozen one, a non-resident), while the stop switch or a pause holds payouts (the page never says which, and a gate the expert can fix is shown instead), while money is owed on that payment, or while a failed payout waits for its retry, when the row says the problem is temporary.
@@ -154,16 +155,17 @@ A request that times out is never marked `FAILED` on a guess, because the money 
 
 ## Rules and their enforcers
 
-| Rule                                           | Enforcer                                                                           |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
-| A `BATCHED` earning always names a payout      | CHECKs `expert_earnings_batched_has_payout` and `org_earnings_batched_has_payout`  |
-| A payout moves only from the status read       | Conditional `updateMany` in both payout services                                   |
-| An unknown gateway answer never fails a payout | `isDefinitiveGatewayRejection`, `classifyPayoutStatusRead` (`shared-lifecycle.ts`) |
-| New payout details wait 48 hours               | `payoutAccountHold` (`payout-requirements.ts`)                                     |
-| A frozen account is never paid                 | `payoutAccountHold` (`PAYOUT_ACCOUNT_FROZEN`)                                      |
-| A payout a gate held is approved by a person   | CHECK `expert_payout_held_never_auto_approved`                                     |
-| Nothing is sent while the live flag is off     | `decidePayoutSend`, `processApprovedPayouts`, `processOrgPayout`                   |
-| Stop holds minting and sending on both rails   | `readPayoutControlsForMint`, the send-start lock (`payout-controls.ts`)            |
+| Rule                                           | Enforcer                                                                                  |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A `BATCHED` earning always names a payout      | CHECKs `expert_earnings_batched_has_payout` and `org_earnings_batched_has_payout`         |
+| A payout moves only from the status read       | Conditional `updateMany` in both payout services                                          |
+| An unknown gateway answer never fails a payout | `isDefinitiveGatewayRejection`, `classifyPayoutStatusRead` (`shared-lifecycle.ts`)        |
+| New payout details wait 48 hours               | `payoutAccountHold` (`payout-requirements.ts`)                                            |
+| A frozen account is never paid                 | `payoutAccountHold` (`PAYOUT_ACCOUNT_FROZEN`)                                             |
+| A payout a gate held is approved by a person   | CHECK `expert_payout_held_never_auto_approved`                                            |
+| Nothing is sent while the live flag is off     | `decidePayoutSend`, `processApprovedPayouts`, `processOrgPayout`                          |
+| Money from before the go-live moment pays none | `lib/payments/go-live.ts` ([practice money](11-practice-money-and-the-go-live-moment.md)) |
+| Stop holds minting and sending on both rails   | `readPayoutControlsForMint`, the send-start lock (`payout-controls.ts`)                   |
 
 ## Where in code
 

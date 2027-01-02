@@ -99,6 +99,7 @@ function panel(
     mentorshipPlans,
     isAcceptingRequests: true,
     bookingMode: "INSTANT",
+    user: { timezone: null },
   } as unknown as ExpertDetailData;
   return render(
     <>

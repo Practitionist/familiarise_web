@@ -20,7 +20,7 @@ vi.mock("../../lib/auth-helpers", () => ({
       member: { id: "m_owner" },
       org: { name: "Acme" },
       session: {
-        session: { id: "sess_owner" },
+        session: { id: "sess_owner", createdAt: new Date() },
         user: { name: "Owner", email: "o@acme.com" },
       },
     };

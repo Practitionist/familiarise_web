@@ -13,6 +13,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 const mockSync = vi.hoisted(() => vi.fn());
 const mockRefetch = vi.hoisted(() => vi.fn());
 let mockUnread = vi.hoisted(() => 0);
+const mockPush = vi.hoisted(() => vi.fn());
+const mockToast = vi.hoisted(() => vi.fn());
+const mockClicked = vi.hoisted(() => ({ url: "" }));
 
 vi.mock("@novu/nextjs", () => ({
   Inbox: ({
@@ -31,7 +34,23 @@ vi.mock("@novu/nextjs", () => ({
   }: {
     renderBell?: (unread: { total: number }) => React.ReactNode;
   }) => <span>{renderBell?.({ total: mockUnread })}</span>,
-  InboxContent: () => <div />,
+  InboxContent: ({
+    onNotificationClick,
+  }: {
+    onNotificationClick: (notification: object) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() =>
+        onNotificationClick({
+          redirect: { url: mockClicked.url },
+          read: async () => undefined,
+        })
+      }
+    >
+      A notification
+    </button>
+  ),
 }));
 vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "user-1" } } }),
@@ -40,10 +59,10 @@ vi.mock("../../hooks/useNovuSubscriberSync", () => ({
   useNovuSubscriberSync: () => ({ ...mockSync(), refetch: mockRefetch }),
 }));
 vi.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: vi.fn() }),
+  useToast: () => ({ toast: mockToast }),
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: mockPush }),
 }));
 
 let NotificationInbox: typeof import("../../components/notifications/NotificationInbox").NotificationInbox;
@@ -142,5 +161,35 @@ describe("NotificationInbox signed sessions", () => {
     expect(
       screen.getByRole("button", { name: "Notifications" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a click on a notification", () => {
+  const click = async (url: string) => {
+    mockPush.mockClear();
+    mockToast.mockClear();
+    mockClicked.url = url;
+    mockSync.mockReturnValue({
+      status: "success",
+      data: { success: true, subscriberHash: "a".repeat(64) },
+    });
+    render(<NotificationInbox />);
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "A notification" }),
+    );
+  };
+
+  it("opens the page of this site it names", async () => {
+    await click(`${window.location.origin}/dashboard/go?to=support#latest`);
+    expect(mockPush).toHaveBeenCalledWith("/dashboard/go?to=support#latest");
+  });
+
+  it("says so when the link is no page of this site", async () => {
+    await click("/x/..//elsewhere.example");
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Invalid link" }),
+    );
   });
 });

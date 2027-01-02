@@ -69,3 +69,43 @@ it.each([
 ])("%s", (_name, spec, expected) => {
   expect(heading(spec)).toBe(expected);
 });
+
+/** A 3-month plan of 12 from 2 March, with a session on each of these days. */
+function headingOn(now: Date, sessionsPerWeek: number, days: string[]) {
+  return mentorshipCycleHeading(
+    mentorshipEntitlement({
+      sessionsTotal: 12,
+      sessionsRefunded: 0,
+      sessionsPerWeek,
+      durationInMonths: 3,
+      occurrences: days.map((day) => ({
+        startsAt: new Date(`${day}T10:00:00.000Z`),
+        endsAt: new Date(`${day}T11:00:00.000Z`),
+        completionStatus: "SCHEDULED",
+        isTentative: false,
+        deletedAt: null,
+      })),
+      schedulingPeriodStartsAt: NOW,
+      schedulingTimezone: "UTC",
+      now,
+    }),
+    { zone: "UTC", locale: "en-GB" },
+  );
+}
+
+it("with this week and the next full, week 3 opens when week 2 starts", () => {
+  const twoFullWeeks = ["02", "03", "04", "05", "09", "10", "11", "12"];
+  expect(
+    headingOn(
+      NOW,
+      4,
+      twoFullWeeks.map((day) => `2026-03-${day}`),
+    ),
+  ).toBe("Week 2 of 14 is set · next opens 9 Mar 2026 · 8 of 12 booked");
+});
+
+it("in the plan's last week no later week opens", () => {
+  expect(
+    headingOn(new Date("2026-06-01T09:00:00.000Z"), 1, ["2026-06-01"]),
+  ).toBe("Week 14 of 14 is set · 1 of 12 booked");
+});

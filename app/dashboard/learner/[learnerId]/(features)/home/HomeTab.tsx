@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { useLazyJoinMeeting } from "@/hooks/scheduling/useLazyJoinMeeting";
 import { useNowTick } from "@/hooks/use-now-tick";
 import { useSession } from "@/lib/auth-client";
+import { groupProgressLabel } from "@/lib/appointments/class-progress";
 import {
   LEARNER_JOIN_WINDOW_MS,
   appointmentStatusChip,
@@ -331,7 +332,10 @@ export default function HomeTab({
       with: withWhom(event),
       progress:
         event.progress && event.progress.total > 0
-          ? `${event.progress.completed} of ${event.progress.total} sessions`
+          ? groupProgressLabel({
+              completed: event.progress.completed,
+              total: event.progress.total,
+            })
           : null,
       sponsor: sponsor ? `Sponsored by ${sponsor}` : null,
       statusBadge: <StatusBadge {...homeStatusChip(event)} withDot size="sm" />,

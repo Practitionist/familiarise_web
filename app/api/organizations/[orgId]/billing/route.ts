@@ -20,6 +20,7 @@
  *     pendingCharges: { amount: number, paymentCount: number } | null,
  *     walletLeftPaise: number,
  *     walletHeldPaise: number,
+ *     walletPracticePaise: number,
  *     disputePause: { walletPaise: number, invoiceNumbers: string[], awaitingAmount: boolean } | null,
  *     memberPaid: boolean,
  *     paymentTermsDays: number,
@@ -44,6 +45,7 @@
  *
  * `walletHeldPaise` is wallet money an open bank dispute holds, and `disputePause` why a lost one stops new bookings
  * on the org's money: what is owed again, or that the bank has not said how much it took.
+ * `walletPracticePaise` is wallet money from before the go-live moment, which no booking may spend.
  *
  * #1427/#1430 — `walletFrozen` and `dunningSuspended` were previously only
  * ever read inside checkout's own block predicates, so an org hit a wall at
@@ -54,6 +56,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -76,13 +79,20 @@ import {
   outstandingPaiseByInvoice,
 } from "@/lib/payments/billing/invoice-balance";
 import {
-  heldForOpenDisputesPaise,
+  disputeHeldPaise,
   readDisputePause,
 } from "@/lib/payments/wallet-dispute";
+import { practiceWalletPaise } from "@/lib/payments/wallet-practice-money";
 import {
   readInvoiceExposurePaise,
   readUnbilledAccrualPaise,
+  suspendingInvoiceWhere,
 } from "@/lib/payments/checkout/org-funding";
+import { notEndedTestInvoiceWhere } from "@/lib/payments/billing/test-documents";
+import {
+  withAmountCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -147,6 +157,7 @@ export async function GET(
       where: {
         organizationId: orgId,
         status: { in: ["ISSUED", "OVERDUE"] },
+        ...notEndedTestInvoiceWhere(),
       },
       orderBy: [{ dueDate: "asc" }, { id: "asc" }],
       select: {
@@ -162,6 +173,7 @@ export async function GET(
           where: {
             organizationId: orgId,
             billableToOrgInvoiceId: null,
+            ...realPaymentWhere(),
             paymentStatus: "SUCCEEDED",
             legs: {
               some: {
@@ -246,11 +258,7 @@ export async function GET(
       : Promise.resolve(false),
     ENABLE_DUNNING_SUSPEND
       ? prisma.organizationInvoice.findFirst({
-          where: {
-            organizationId: orgId,
-            status: "OVERDUE",
-            dunningSuspendedAt: { not: null },
-          },
+          where: suspendingInvoiceWhere(orgId),
           select: { invoiceNumber: true },
           orderBy: { dueDate: "asc" },
         })
@@ -258,82 +266,90 @@ export async function GET(
   ]);
 
   const disputePause = await readDisputePause(prisma, orgId);
-  const walletHeldPaise = await heldForOpenDisputesPaise(
+  const walletHeldPaise = await disputeHeldPaise(
     prisma,
     orgId,
     billingAccount?.walletBalancePaise ?? 0,
   );
+  const walletPracticePaise = Math.min(
+    await practiceWalletPaise(prisma, orgId),
+    billingAccount?.walletBalancePaise ?? 0,
+  );
 
-  return NextResponse.json({
-    disputePause,
-    walletHeldPaise,
-    walletFrozen,
-    dunningSuspended: suspendingInvoice !== null,
-    dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
-    fundingSource: funding,
-    // null = unlimited (#777 §B credit-limit visibility).
-    creditLimitPaise: billingAccount?.creditLimitPaise ?? null,
-    monthToDate: {
-      net:
-        sumPaise(monthAgg._sum.amountPaise) -
-        sumPaise(monthRefundAgg._sum.amountPaise),
-      paymentCount: monthAgg._count._all,
-    },
-    outstanding: {
-      amount: [...owed.values()].reduce((sum, paise) => sum + paise, 0),
-      invoiceCount: unpaidInvoices.length,
-    },
-    unusedCreditPaise,
-    nextToPay: next
-      ? {
-          id: next.id,
-          invoiceNumber: next.invoiceNumber,
-          status: next.status,
-          dueDate: next.dueDate.toISOString(),
-          amountPaise: owed.get(next.id) ?? 0,
-        }
-      : null,
-    creditUsedPaise,
-    walletLeftPaise:
-      funding === "WALLET" ? 0 : (billingAccount?.walletBalancePaise ?? 0),
-    memberPaid,
-    pendingCharges: pendingAgg
-      ? {
-          amount: pendingAccruedPaise,
-          paymentCount: pendingAgg._count._all,
-        }
-      : null,
-    paymentTermsDays: org?.paymentTermsDays ?? 30,
-    // The copy the issue itself refuses with; null when the address can be printed.
-    invoiceAddressProblem: org
-      ? (buyerAddressProblem(invoiceParties(org, null), orgBuyerCountry(org))
-          ?.message ?? null)
-      : null,
-    licenseContract: licenseContract
-      ? {
-          id: licenseContract.id,
-          effectiveFrom: licenseContract.effectiveFrom.toISOString(),
-          effectiveTo: licenseContract.effectiveTo?.toISOString() ?? null,
-          autoRenew: licenseContract.autoRenew,
-          subscription: licenseContract.subscription
-            ? {
-                model: licenseContract.subscription.model,
-                cycle: licenseContract.subscription.cycle,
-                flatFeePaise: licenseContract.subscription.flatFeePaise,
-                ...(readsTerms && {
-                  ratePerSeatPaise:
-                    licenseContract.subscription.ratePerSeatPaise,
-                  activeSeatCount: licenseContract.subscription.activeSeatCount,
-                }),
-                currentCycleStart:
-                  licenseContract.subscription.currentCycleStart.toISOString(),
-                currentCycleEnd:
-                  licenseContract.subscription.currentCycleEnd.toISOString(),
-                nextInvoiceAt:
-                  licenseContract.subscription.nextInvoiceAt.toISOString(),
-              }
-            : null,
-        }
-      : null,
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      disputePause,
+      walletHeldPaise,
+      walletPracticePaise,
+      walletFrozen,
+      dunningSuspended: suspendingInvoice !== null,
+      dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
+      fundingSource: funding,
+      // null = unlimited (#777 §B credit-limit visibility).
+      creditLimitPaise: billingAccount?.creditLimitPaise ?? null,
+      monthToDate: withSettlementCurrency({
+        net:
+          sumPaise(monthAgg._sum.amountPaise) -
+          sumPaise(monthRefundAgg._sum.amountPaise),
+        paymentCount: monthAgg._count._all,
+      }),
+      outstanding: withSettlementCurrency({
+        amount: [...owed.values()].reduce((sum, paise) => sum + paise, 0),
+        invoiceCount: unpaidInvoices.length,
+      }),
+      unusedCreditPaise,
+      nextToPay: next
+        ? {
+            id: next.id,
+            invoiceNumber: next.invoiceNumber,
+            status: next.status,
+            dueDate: next.dueDate.toISOString(),
+            amountPaise: owed.get(next.id) ?? 0,
+          }
+        : null,
+      creditUsedPaise,
+      walletLeftPaise:
+        funding === "WALLET" ? 0 : (billingAccount?.walletBalancePaise ?? 0),
+      memberPaid,
+      pendingCharges: pendingAgg
+        ? withSettlementCurrency({
+            amount: pendingAccruedPaise,
+            paymentCount: pendingAgg._count._all,
+          })
+        : null,
+      paymentTermsDays: org?.paymentTermsDays ?? 30,
+      // The copy the issue itself refuses with; null when the address can be printed.
+      invoiceAddressProblem: org
+        ? (buyerAddressProblem(invoiceParties(org, null), orgBuyerCountry(org))
+            ?.message ?? null)
+        : null,
+      licenseContract: licenseContract
+        ? {
+            id: licenseContract.id,
+            effectiveFrom: licenseContract.effectiveFrom.toISOString(),
+            effectiveTo: licenseContract.effectiveTo?.toISOString() ?? null,
+            autoRenew: licenseContract.autoRenew,
+            subscription: licenseContract.subscription
+              ? {
+                  model: licenseContract.subscription.model,
+                  cycle: licenseContract.subscription.cycle,
+                  flatFeePaise: licenseContract.subscription.flatFeePaise,
+                  ...(readsTerms && {
+                    ratePerSeatPaise:
+                      licenseContract.subscription.ratePerSeatPaise,
+                    activeSeatCount:
+                      licenseContract.subscription.activeSeatCount,
+                  }),
+                  currentCycleStart:
+                    licenseContract.subscription.currentCycleStart.toISOString(),
+                  currentCycleEnd:
+                    licenseContract.subscription.currentCycleEnd.toISOString(),
+                  nextInvoiceAt:
+                    licenseContract.subscription.nextInvoiceAt.toISOString(),
+                }
+              : null,
+          }
+        : null,
+    }),
+  );
 }

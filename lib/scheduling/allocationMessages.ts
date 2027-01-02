@@ -264,13 +264,15 @@ export const savedPicksDropped = (
 ): AllocationToast => {
   const others =
     kept === 1 ? "Your other pick is" : `Your other ${kept} picks are`;
+  const gone = dropped === 1 ? "That time is" : "Those times are";
+  const rest = kept > 0 ? `${others} back on the grid.` : "Pick other times.";
   return {
     variant: "default",
     title:
       dropped === 1
         ? "1 saved pick was dropped"
         : `${dropped} saved picks were dropped`,
-    description: `${dropped === 1 ? "That time is" : "Those times are"} no longer free. ${kept > 0 ? `${others} back on the grid.` : "Pick other times."}`,
+    description: `${gone} no longer free. ${rest}`,
   };
 };
 
@@ -290,13 +292,11 @@ export const slotUnavailable = (isBooked: boolean): AllocationToast => ({
     : "This slot is not available.",
 });
 
-export const notEnoughConsecutive = (
-  requiredSlots: number,
-  availableHere: number,
-): AllocationToast => ({
+/** `reason` names the half-hour in the way, as the cell does. */
+export const noRoomForSession = (reason: string): AllocationToast => ({
   variant: "destructive",
-  title: "Not enough consecutive slots",
-  description: `Each session requires ${(requiredSlots * 30) / 60} hours (${requiredSlots} consecutive slots). Only ${availableHere} available here.`,
+  title: "Not enough time here",
+  description: `${reason}. Pick another time.`,
 });
 
 // --- selection progress ---
@@ -340,7 +340,8 @@ export const timingsSaved = (
 export const autoScheduled = (): AllocationToast => ({
   variant: "default",
   title: "Sessions scheduled",
-  description: "All sessions were placed automatically.",
+  description:
+    "The sessions were placed automatically. Open the booking to see their times.",
 });
 
 export const timesConfirmed = (): AllocationToast => ({
@@ -350,22 +351,30 @@ export const timesConfirmed = (): AllocationToast => ({
 });
 
 /**
- * the expert asked for a partial placement and got one. Says how
- * many sessions are still unscheduled, because "scheduled" on its own would
- * read as the whole plan.
+ * A save that placed only some sessions. `required` is what the server could
+ * place now: a mentorship's held sessions plus its open week, so its own total
+ * comes in `planTotal`. Only an auto-schedule proves that no free time is left;
+ * by hand, the expert may simply have picked fewer.
  */
 export const partiallyScheduled = (
   placed: number,
   required: number,
+  by: "auto" | "manual",
+  planTotal?: number,
 ): AllocationToast => {
-  // The remainder needs its own noun and its own agreement: a shortfall of one
-  // is the common near-complete case, and "The remaining 1 stay unscheduled"
-  // is what the expert read there.
-  const remaining = Math.max(0, required - placed);
+  const total = Math.max(required, planTotal ?? 0);
+  const remaining = Math.max(0, total - placed);
+  const missing = Math.max(0, required - placed);
+  const now = total > required ? " you can schedule now" : "";
+  const need = remaining === 1 ? "needs a time" : "need times";
+  const rest =
+    by === "auto"
+      ? `No free time in your published hours fits the other ${missing} session${plural(missing)}${now}. Open more availability or pick the times yourself.`
+      : `The remaining ${remaining} session${plural(remaining)} still ${need}.`;
   return {
     variant: "default",
     title: "Some sessions scheduled",
-    description: `${placed} of ${required} session${plural(required)} now have times. The remaining ${remaining} session${plural(remaining)} ${remaining === 1 ? "stays" : "stay"} unscheduled until more availability opens.`,
+    description: `${placed} of ${total} session${plural(total)} now have times. ${rest}`,
   };
 };
 
@@ -410,12 +419,16 @@ export const autoScheduleOutcome = (
     requiredSessions?: number;
     unplacedSessions?: number;
   },
+  /** The sessions a mentorship was sold; a class's `requiredSessions` is its whole plan. */
+  planTotal?: number,
 ): AllocationToast => {
   if (response.noChange) return nothingScheduled(eventType, response);
   return response.partial
     ? partiallyScheduled(
         response.placedSessions ?? 0,
         response.requiredSessions ?? 0,
+        "auto",
+        planTotal,
       )
     : autoScheduled();
 };
@@ -488,7 +501,7 @@ const ALLOCATION_ERROR_TOASTS: Record<
   // ILLEGAL_TRANSITION and RESCHEDULE_STATE_CHANGED are deliberately absent:
   // both 409s route to requestChangedElsewhere() (qa-1702, #1705).
   SLOT_TAKEN: {
-    title: "That time was just taken — pick another",
+    title: "That time is taken — pick another",
     variant: "destructive",
   },
   LOCK_CONTENTION: {

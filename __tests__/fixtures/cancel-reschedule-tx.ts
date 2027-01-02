@@ -11,6 +11,8 @@ export function cancelRescheduleTx(
 ) {
   const eventStatus = { status: "SCHEDULED" };
   return {
+    // No seat of a cancelled event is under a dispute.
+    dispute: { findMany: vi.fn().mockResolvedValue([]) },
     // The payment lock a plan's cancel takes before it reads the refunds.
     $queryRaw: vi.fn().mockResolvedValue([]),
     appointment: {
@@ -50,6 +52,12 @@ export function cancelRescheduleTx(
     appointmentOccurrence: {
       findMany: vi.fn().mockResolvedValue([]),
       updateManyAndReturn: vi.fn().mockResolvedValue([{ id: "slot-1" }]),
+      // A new move holds the sessions it names, each where it stands.
+      updateMany: vi.fn(
+        async ({ where }: { where: { id: { in: string[] } } }) => ({
+          count: where.id.in.length,
+        }),
+      ),
       deleteMany: vi.fn(),
     },
     // The cancel expires the booking's live payments in its own commit.

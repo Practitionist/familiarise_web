@@ -43,6 +43,8 @@ Example: ₹1,200 for session 1 was paid and a platform problem voids session 1;
 
 A refund at a plan's end or on a cancel prices many sessions at once and names none, so it takes sent pay back as before.
 
+A ruling on one session of a closed plan can send the sponsor organisation nothing and only its member money, for a session past the limit. It goes by the same rule (`takeSharesOfClose`): lost to a platform problem, the expert keeps pay the bank already had; missed by the expert, it comes back.
+
 ### The part that earlier goodwill covered
 
 Goodwill staff already gave can use up money the refund owes. `coverWithGoodwill` takes that part from the shares by the same rule, and its key names the session. A second part of one session stays on the share its first part was left on. Example: ₹3,000 for two sessions, ₹2,400 sent to the expert, ₹2,000 of goodwill, then an outage voids one session. The learner gets the last ₹1,000 in cash and goodwill covers ₹500. Of the session's ₹1,200, ₹800 falls on the cash and ₹400 on the ₹500; the expert keeps both, and the platform bears ₹1,200 on top of the ₹1,500 of goodwill nobody owed.

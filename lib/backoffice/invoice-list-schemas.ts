@@ -89,6 +89,8 @@ const orgInvoiceListItemSchema = z.object({
   ...statedAmounts,
   /** The total less credit notes, receipts and earlier invoices' credit, never below zero. */
   outstandingPaise: z.number().nonnegative(),
+  /** Its credit notes settled it and no money came for it. */
+  settledByCreditNote: z.boolean(),
   creditTaken: z.array(creditUseSchema),
   creditSent: z.array(creditSentSchema),
   /** Null for a draft, which has no document yet. */

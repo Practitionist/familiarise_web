@@ -5,6 +5,12 @@ import { useId, useState } from "react";
 import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { usePaymentView } from "@/hooks/usePaymentView";
+import { refundDetailLines } from "@/lib/appointments/payment-display";
+import {
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import {
@@ -52,8 +58,13 @@ const GOES_TO: Record<RefundReturnedTo, string> = {
   CREDITS: "their credits",
 };
 
-async function fetchPayment(id: string): Promise<PaymentDetail> {
-  const res = await fetch(`/api/admin/payments/${encodeURIComponent(id)}`);
+async function fetchPayment(
+  id: string,
+  view: PaymentViewRequest,
+): Promise<PaymentDetail> {
+  const res = await fetch(`/api/admin/payments/${encodeURIComponent(id)}`, {
+    headers: paymentViewHeaders(view),
+  });
   if (!res.ok) throw new Error("Payment not found");
   return res.json() as Promise<PaymentDetail>;
 }
@@ -62,7 +73,7 @@ async function fetchPayment(id: string): Promise<PaymentDetail> {
 function paymentLine(p: PaymentDetail, leftPaise: number): string {
   const money = (paise: number) =>
     formatCurrencyAmountDroppingZeroFraction(paise, p.currency);
-  const paid = Number(p.amountPaise);
+  const paid = Number((p.memberPays ?? p).amountPaise);
   const bought = p.booking
     ? `${SESSION_TYPE_LABEL[p.booking.type]}: ${p.booking.title}`
     : p.digitalProductPurchase?.product.title;
@@ -104,6 +115,8 @@ export function RefundDoorDialog(
     presetAmountRupees?: string;
     /** A held top-up's row: the refund records that it pays this top-up. */
     presetTopUpRef?: string;
+    /** The open payment page it stands on: the same open, so the dialog's read is not logged again. */
+    openedBy?: PaymentViewRequest;
     onClose: () => void;
   }>,
 ) {
@@ -207,6 +220,51 @@ function CreditsDialog({
   );
 }
 
+const besideSchema = z.object({
+  memberRefundPaise: z.number(),
+  memberCancelledPaise: z.number(),
+});
+
+/** What a member's own payment for a session past the limit gives back beside an organisation's refund; "" when nothing. */
+function useBeside(
+  p: PaymentDetail | undefined,
+  refund: {
+    how: HowMuch | null;
+    paise: number | null;
+    percent: number;
+    percentOk: boolean;
+    purpose: RefundPurposeChoice | null;
+  },
+): string {
+  const { how, paise, percent, percentOk, purpose } = refund;
+  const query = new URLSearchParams(p && { paymentId: p.id });
+  if (how === "amount") query.set("amountPaise", String(paise));
+  if (how === "share") query.set("tierOverridePct", String(percent));
+  if (how !== "full" && purpose) query.set("purpose", purpose);
+  const isReady =
+    how === "full" ||
+    (how === "amount" && (paise ?? 0) > 0) ||
+    (how === "share" && percentOk);
+  const { data } = useQuery({
+    queryKey: ["refund-door-payment", p?.id, "beside", query.toString()],
+    queryFn: async () => {
+      const res = await fetch(`/api/admin/refunds/issue?${query}`);
+      if (!res.ok) throw new Error("Not priced");
+      return besideSchema.parse(await res.json());
+    },
+    enabled:
+      isReady &&
+      !!p &&
+      !p.memberPays &&
+      fundingRailForIntent(p.paymentIntent) === "INTERNAL",
+    staleTime: 10_000,
+    retry: false,
+  });
+  return data && p
+    ? refundDetailLines({ ...data, currency: p.currency }, "learner").trim()
+    : "";
+}
+
 /** Only a call or a mentorship has the cancellation sum a percentage applies to. */
 const PRICED_BY_CANCELLING = new Set(["CONSULTATION", "MENTORSHIP"]);
 
@@ -216,6 +274,7 @@ function MoneyDialog({
   presetOccurrenceId,
   presetAmountRupees,
   presetTopUpRef,
+  openedBy,
   onClose,
 }: Readonly<{
   door: Exclude<RefundDoor, "credits">;
@@ -223,9 +282,12 @@ function MoneyDialog({
   presetOccurrenceId?: string;
   presetAmountRupees?: string;
   presetTopUpRef?: string;
+  openedBy?: PaymentViewRequest;
   onClose: () => void;
 }>) {
   const fieldId = useId();
+  const ownView = usePaymentView();
+  const view = openedBy ?? ownView;
   const callDoor = useDoor(INVALIDATE);
   const [typedPayment, setTypedPayment] = useState("");
   let start: HowMuch | null = presetAmountRupees ? "amount" : null;
@@ -238,14 +300,18 @@ function MoneyDialog({
   const idempotencyKey = useKeyFor(inputs);
 
   const payment = useQuery({
-    queryKey: ["refund-door-payment", id],
-    queryFn: () => fetchPayment(id),
+    queryKey: ["refund-door-payment", id, view.viewId],
+    queryFn: () => fetchPayment(id, view),
     enabled: isId(id),
     staleTime: 10_000,
     retry: false,
   });
   const p = payment.data;
-  const remainder = p ? refundableBalancePaise(Number(p.amountPaise), p) : null;
+  // What the refund is taken from: the payment, or the member's own where they pay all of the booking.
+  const source = p?.memberPays ?? p;
+  const remainder = source
+    ? refundableBalancePaise(Number(source.amountPaise), source)
+    : null;
   const money = (paise: number) =>
     formatCurrencyAmountDroppingZeroFraction(paise, p?.currency ?? "INR");
   const paise = rupeesToPaise(value);
@@ -257,6 +323,14 @@ function MoneyDialog({
     p?.appointment?.appointmentType === "MENTORSHIP" &&
     (how === "amount" || how === "share") &&
     !presetSession;
+
+  const beside = useBeside(p, {
+    how,
+    paise,
+    percent,
+    percentOk,
+    purpose: asksPurpose ? purpose : null,
+  });
 
   // The amount the typed word is judged on; a percentage is at most everything left.
   let atStakePaise = 0;
@@ -273,6 +347,8 @@ function MoneyDialog({
 
   const problem = (): string | null => {
     if (!id) return "Enter the payment number.";
+    if (p?.memberPays?.awaitsMember)
+      return "The learner has not paid their extra charge yet, so there is nothing to give back. Cancel the booking instead.";
     // Judged against what is left, so it waits until that is known instead of reading as ₹0.
     if (how !== "amount" && remainder === null)
       return payment.isError
@@ -449,9 +525,12 @@ function MoneyDialog({
             [
               "It goes to",
               GOES_TO[
-                REFUND_RETURNED_TO[fundingRailForIntent(p.paymentIntent)]
+                REFUND_RETURNED_TO[
+                  fundingRailForIntent((source ?? p).paymentIntent)
+                ]
               ],
             ],
+            beside !== "" && ["The learner’s own payment", beside],
             cost !== null && ["Who bears it", cost],
           ]}
         />

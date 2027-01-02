@@ -80,6 +80,7 @@ const room = (roomPaise: number) => ({
       roomPaise,
       rollingPaise: ROLLING,
       perPaymentPaise: PER_PAYMENT,
+      currency: "INR",
     },
   },
 });

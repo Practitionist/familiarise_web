@@ -11,6 +11,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const viewer = vi.hoisted(() => ({
   session: null as { user: { id: string; timezone: string } } | null,
 }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: viewer.session }),
 }));

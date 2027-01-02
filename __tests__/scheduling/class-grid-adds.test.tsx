@@ -9,7 +9,12 @@ import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
-import { classSaveAdds } from "@/lib/booking/allocation/counts";
+import {
+  classSaveAdds,
+  resolveAllocationModeAndPastSlots,
+} from "@/lib/booking/allocation/counts";
+import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
+import type { EventConfig } from "@/utils/scheduling-engine/types";
 import { freezeDateAt } from "../fixtures/frozen-date";
 import { ATOM, cellMap, serverCell } from "../fixtures/grid-cells";
 import {
@@ -28,6 +33,7 @@ const SECOND = Date.UTC(2026, 10, 26, 4, 30);
 const mockToast = vi.hoisted(() => vi.fn());
 const mockToggleSlot = vi.hoisted(() => vi.fn());
 const mockAllocationOptions = vi.hoisted(() => vi.fn());
+const mockPicks = vi.hoisted(() => ({ current: [] as CalendarInterval[] }));
 let mockCalendarData: Record<string, unknown> = vi.hoisted(() => ({}));
 
 vi.mock("@/hooks/use-toast", () => ({
@@ -47,6 +53,7 @@ vi.mock("@/hooks/scheduling/useScheduling", () => ({
     mockAllocationOptions(options);
     const sessions = options.maxTotalCalls ?? 0;
     return allocationAtRest({
+      selectedSlots: mockPicks.current,
       requiredSlots: sessions * 2 - (options.pastConfirmedSlotCount ?? 0),
       toggleSlot: mockToggleSlot,
       slotLimits: {
@@ -96,7 +103,10 @@ function calendarData(starts: number[]) {
   });
 }
 
-function renderClassGrid() {
+function renderClassGrid(
+  focusAt = new Date(FIRST),
+  allowedStart = new Date(FIRST),
+) {
   return render(
     <UnifiedCalendar
       expertId="c1"
@@ -107,8 +117,8 @@ function renderClassGrid() {
       totalSessions={4}
       mode="allocate"
       viewerZone="Asia/Kolkata"
-      focus={{ at: new Date(FIRST), precision: "session" }}
-      allowedStart={new Date(FIRST)}
+      focus={{ at: focusAt, precision: "session" }}
+      allowedStart={allowedStart}
       allowedEnd={new Date(FIRST + 30 * DAY)}
     />,
   );
@@ -139,6 +149,7 @@ beforeEach(() => {
   mockToast.mockReset();
   mockToggleSlot.mockReset();
   mockAllocationOptions.mockReset();
+  mockPicks.current = [];
 });
 
 afterEach(() => {
@@ -238,6 +249,113 @@ describe("a class with all four sessions scheduled", () => {
     ).toBe(false);
     expect(cellAt(container, FIRST).getAttribute("aria-disabled")).toBeNull();
     expect(trayOf(container)).not.toContain("first scheduled session");
+  });
+});
+
+describe("a whole class that has begun", () => {
+  const DONE = FIRST - 14 * DAY;
+  // Today at 20:00 in Asia/Kolkata, ten hours after NOW.
+  const TONIGHT = Date.parse(NOW) + 10 * HOUR;
+
+  it("asks for what the server asks for: all but the sessions given or starting within a day", () => {
+    const starts = [DONE, TONIGHT, FIRST, SECOND];
+    mockCalendarData = calendarData(starts);
+    const { container } = renderClassGrid();
+
+    const { maxTotalCalls, pastConfirmedSlotCount } = lastOptions();
+    const asked = (maxTotalCalls ?? 0) * 2 - (pastConfirmedSlotCount ?? 0);
+    expect(asked).toBe(4);
+    const server = resolveAllocationModeAndPastSlots(
+      "class",
+      [
+        {
+          occurrences: starts.map((start) => ({
+            startsAt: new Date(start),
+            endsAt: new Date(start + HOUR),
+            isTentative: false,
+            completionStatus: "SCHEDULED",
+            deletedAt: null,
+          })),
+        },
+      ] as unknown as AppointmentWithSlots[],
+      4,
+      false,
+      false,
+      {
+        config: {
+          totalSessions: 4,
+          sessionsPerWeek: 2,
+          sessionDurationInHours: 1,
+        } as EventConfig,
+        slotsPerCall: 2,
+        pickedAtoms: asked,
+      },
+    );
+    expect(server).toMatchObject({
+      isTopUp: false,
+      isInProgressReallocation: true,
+      pastConfirmedSlotCount,
+    });
+    expect(trayOf(container)).toContain(
+      "1 session done, 1 starting within 24 hours · pick 2 more (1 hour each)",
+    );
+  });
+
+  it("keeps tonight's session off the picks, and says why", () => {
+    mockCalendarData = calendarData([DONE, TONIGHT, FIRST, SECOND]);
+    const { container } = renderClassGrid(new Date(TONIGHT), new Date(DONE));
+    const tonight = cellAt(container, TONIGHT);
+    expect(tonight).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(tonight);
+    expect(mockToggleSlot).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Session too soon" }),
+    );
+  });
+
+  it("with nothing given yet, tonight's session is planned again too", () => {
+    mockCalendarData = calendarData([TONIGHT, FIRST, SECOND, SECOND + DAY]);
+    renderClassGrid();
+    expect(lastOptions().pastConfirmedSlotCount).toBe(0);
+  });
+
+  it("says so when every session is given or starts within a day", () => {
+    mockCalendarData = calendarData([
+      DONE,
+      DONE + DAY,
+      DONE + 2 * DAY,
+      TONIGHT,
+    ]);
+    const { container } = renderClassGrid();
+    expect(trayOf(container)).toContain(
+      "Every session of this class has been given or starts within 24 hours, so none can be planned again.",
+    );
+  });
+});
+
+describe("the class's first and last day", () => {
+  const runOf = (container: HTMLElement) =>
+    container.querySelector("[data-chip='run']")?.textContent ?? null;
+
+  it("spans the sessions it keeps and the ones picked", () => {
+    mockCalendarData = calendarData([FIRST, SECOND]);
+    expect(runOf(renderClassGrid().container)).toBe(
+      "First and last session Tue, 24 Nov – Thu, 26 Nov",
+    );
+    mockPicks.current = [0, ATOM].map((at) => ({
+      startTime: new Date(SECOND + 7 * DAY + at),
+      endTime: new Date(SECOND + 7 * DAY + at + ATOM),
+      isAvailable: true,
+      isBooked: false,
+    }));
+    expect(runOf(renderClassGrid().container)).toBe(
+      "First and last session Tue, 24 Nov – Thu, 3 Dec",
+    );
+  });
+
+  it("is not shown while the class has no dates", () => {
+    mockCalendarData = calendarData([]);
+    expect(runOf(renderClassGrid().container)).toBeNull();
   });
 });
 

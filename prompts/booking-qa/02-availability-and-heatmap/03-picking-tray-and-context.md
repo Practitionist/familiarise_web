@@ -22,10 +22,11 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 - 1: a dashed ghost over 09:00–10:00 labelled "New session · 9:00 am–10:00 am".
 - 2: 12:00 → ghost 12:00–13:00. 12:30 → the ghost grows **backward** (12:00–13:00) because forward hits the closed gap; label shows 12:00 am/pm–1:00 pm. Record exactly what it does.
 - 3: the click selects exactly the ghost's atoms (tray "Session 1 · Mon <date> · 12:00 pm–1:00 pm"); clicking again removes it.
-- 4: 11:30 → 11:30–13:00 fits; 12:00 → backward to 11:30–13:00 or red "Doesn't fit here" (record).
+- 4: 11:30 → 11:30–13:00 fits; 12:00 → backward to 11:30–13:00 or red with the reason (record).
+- Before any click, each open cell a session fits at says "Picks \<range\>" in its title and name, the same range as the ghost and as the tray's session after the click, which the tray's live line reads out. Nothing is saved here. An open cell with no room says so instead (see the probe).
 - Keyboard focus resting on a cell shows the same ghost (Tab into the grid, arrow to 09:00).
 
-**Probe further:** hover a free cell squeezed between two busy blocks with less than a session free (create none; use the 30-min gap if any exists after HM-27). The ghost must turn red "Doesn't fit here" and a click must toast "Not enough consecutive slots" / "Each session requires 1 hours (2 consecutive slots). Only 1 available here." Report the grammar ("1 hours") and the "slots" wording as COPY.
+**Probe further:** hover a free cell squeezed between two busy blocks with less than a session free (create none; use the 30-min gap if any exists after HM-27). The ghost must turn red and say "No room for a 1 hour session", with the time in the way and its state; the cell's title says the same, and a click toasts "Not enough time here" with that reason. "consecutive slots" anywhere is a **BUG**.
 
 ## HM-32 — Click anywhere in a picked session removes that whole session only
 
@@ -60,19 +61,19 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 **Expect:**
 
-- 1: heading like "Choose times for 3 sessions (1 hour each)" or "0 of 3 picked for this cycle · …" (quote it); a dashed "Session 1 · choose a free time on the grid".
-- 2: numbered picks "Session 1 · Mon <d> · 9:00 am–10:00 am", 2, 3, each with a remove button; the placeholder disappears at 3 of 3.
+- 1: heading with the week and what to pick, like "Week 1 of 4 · pick 3 for <range> · 0 of 12 booked" (quote it); a dashed "Session 1 · choose a free time on the grid".
+- 2: the heading reads "1 of 3 picked for week 1, not saved yet · 0 of 12 placed" and counts up; numbered picks "Session 1 · Mon <d> · 9:00 am–10:00 am", 2, 3, each with a remove button; the placeholder disappears at 3 of 3.
 - 3: the live text reads "1 of 3 times picked", "2 of 3 times picked", "3 of 3 times picked".
 - 4: the grid scrolls to the picks.
 - Actions: **Cancel**, **Auto-schedule this week** (mentorship; plain "Auto-schedule" for a consultation), **Save picked times** sticky at the bottom.
-- Short of the week on G-SUB (1 or 2 of 3 picked): the save reads **Save N now** and is enabled, with one line above it, "The other 1 session stays to be placed later. Your learner is told now how many are booked." Do not click it here (it saves); 04-mentorships owns the partial save's outcome, including its toast, which must name the remainder ("2 of 3 sessions now have times. The remaining 1 session stays unscheduled until more availability opens.") and never read as a full save. G-REQ (a 1:1) and Manage timings never show "Save N now".
-- Ways forward above the actions on the allocate page: a **Place outside my hours** checkbox ("For this booking only. Your published hours do not change.") and an **Edit my hours** link that opens the Availability page in a new tab. With the checkbox off, a click on closed time says "Outside your hours" and how to switch it on. With it on, closed time inside the booking's dates gets a dotted outline, can be picked, and stays named "Closed"; the allocate PATCH carries `override: true` only when at least one pick sits on closed time (switch on with every pick inside the hours: no `override` in the body; check both in 04-mentorships, which saves); a time before the lead time, outside the booking's dates or past the plan's limits still cannot. Switching it off removes the picks on closed time. Manage timings (a webinar or class) shows **Edit my hours** but never the checkbox: FAIL (P1) if it does, because the server's override would waive a co-host's hours.
+- Short of the week on G-SUB (1 or 2 of 3 picked): the save reads **Save N now** and is enabled, with one line above it, "The other 1 session stays to be placed later. Your learner is told now how many are booked." Do not click it here (it saves); 04-mentorships owns the partial save's outcome, including its toast, which must name the remainder ("2 of 12 sessions now have times. The remaining 10 sessions still need times.") and never read as a full save. G-REQ (a 1:1) never shows "Save N now". A class that still needs times shows it, with "The class can't be sold until every session has a time."; a class with every session scheduled does not.
+- Ways forward above the actions on the allocate page: a **Place outside my hours** checkbox ("For this booking only. Your published hours do not change.") and an **Edit my hours** link that opens the Availability page in a new tab. With the checkbox off, a click on closed time says "Outside your hours" and how to switch it on. With it on, closed time inside the booking's dates gets a dotted outline, can be picked, and stays named "Closed"; the allocate PATCH carries `override: true` only when at least one pick sits on closed time (switch on with every pick inside the hours: no `override` in the body; check both in 04-mentorships, which saves); a time before the lead time, outside the booking's dates or past the plan's limits still cannot. Switching it off removes the picks on closed time. Manage timings (a webinar or class) shows both too; time a co-host has closed as well gets no dotted outline, and a click on it says "Outside a co-host's hours": FAIL (P1) if it can be picked.
 - Needs attention: move one of G-SUB's confirmed sessions outside F-AV1 by SQL (or shorten F-AV1 around it), reload, and restore it afterwards. The tray shows "Needs attention this week" with one button per such session ("<day> · <from>–<to>"); the button scrolls the grid to the session and moves focus to its cell, from the month view too; the session's rows are drawn even when the hours around them are hidden behind Earlier or Later. With no such session there is no section. It lists this booking's sessions in the shown week only: another booking's uncovered session is a red "Needs attention" block on the grid and not a tray item, and a learner's tray never shows the section.
 - The shortage: shorten F-AV1 so fewer sessions fit in G-SUB's plan week than it needs (then restore it): the tray says "N of 3 fit in your open hours" before any pick, and the sentence does not change as you pick. With F-AV1 as seeded there is no such line. A class's Manage timings never shows it (its period is longer than the grid loads).
 
 **Probe further:** the dates in tray labels: `Mon 9 Nov` vs `Mon, Nov 9`: consistent with the rest of the app? Is "Save picked times" disabled with a reason (`title`) when nothing is picked ("Pick the times first.")? Quote the disabled reason in each state: 0 picks, 2 of 3, 4 of 3 (if the grid lets you).
 
-## HM-34 — Tray meters: This week, Plan total, Per day
+## HM-34 — Tray meters: Open week, Plan total, Per day
 
 **Why it matters:** the meters are how the host learns the plan's limits without reading docs.
 
@@ -80,8 +81,8 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 **Expect:**
 
-- "This week" = `quotaFooterText`: "Week 1 of 4 · 0 of 3 booked" (picks may or may not count; record). After the week is full, "Week 1 of 4 is set · next opens <Mon D+7>".
-- "Plan total" "0 of 12 placed" → "3 of 12 placed" with picks.
+- "Open week" (the week taking picks) = `quotaFooterText`: "Week 1 of 4 · 0 of 3 booked". Unsaved picks don't count. After this week and the next are full, "Week 2 of 4 is set · next opens <Mon D+7>", the day week 2 starts.
+- "Plan total" "0 of 12 placed" → "0 of 12 placed · 3 not saved yet" with picks.
 - "Per day" "At most 1 session".
 
 **Cross-check:** the context-row chip "Week 1 of 4" agrees with the meter.
@@ -100,7 +101,7 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 **Expect:**
 
 - 1: no warning (every week fits).
-- 2: "N of the next 8 weeks can't fit 3 sessions around your other bookings. Open more hours, or sessions that never get a time are refunded to the client when the plan ends." (quote the real N and week count; the helper says "next ${weeks.length} weeks").
+- 2: "N sessions of this plan can't fit in your open hours in the next W weeks. Open more hours, or sessions that never get a time are refunded to the client when the plan ends." (quote the real N and W; W is at most 8 and never runs past the plan's end).
 
 **Probe further:** is the warning dismissable? Should it link to the availability page (MISSED-OPPORTUNITY if not)?
 

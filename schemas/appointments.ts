@@ -168,6 +168,8 @@ const CancelRefundQuoteSchema = z.object({
   /** What goes back to the member's own card for an extra session, and what they are no longer asked for one. */
   memberRefundPaise: z.number().optional(),
   memberCancelledPaise: z.number().optional(),
+  /** The booking's organisation paid nothing for it: all that goes back is the member's. */
+  paidByMember: z.boolean().optional(),
   /** Plan sessions that have ended and wait for their result: no part of the estimate, settled by that result. */
   sessionsAwaitingResult: z.number().optional(),
 });

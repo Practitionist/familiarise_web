@@ -22,6 +22,7 @@
  *     cancels the series (the host's act, not the buyer's).
  */
 
+import { refundPricePaise } from "@/lib/payments/billing/member-paid-record";
 import type {
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
@@ -702,7 +703,7 @@ export function refundPaidForPaise(
   matches: (key: string) => boolean,
 ): number {
   if (refund.dedupeKey && matches(refund.dedupeKey)) {
-    return Number(refund.amountPaise);
+    return refundPricePaise(refund);
   }
   const hand = handRefundPaidSchema.safeParse(refund.metadata);
   if (!hand.success) return 0;
@@ -716,7 +717,7 @@ export function refundPaidForPaise(
     })
     .reduce((sum, t) => sum + t.paise, 0);
   const part = paysSession && matches(paysSession.key) ? paysSession.paise : 0;
-  return Math.min(Number(refund.amountPaise), settled + toppedUp + part);
+  return Math.min(refundPricePaise(refund), settled + toppedUp + part);
 }
 
 /** {@link refundPaidForPaise} less a hand refund's part of a session, which leaves the rest of that session owed. Pure. */

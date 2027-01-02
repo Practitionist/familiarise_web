@@ -36,7 +36,7 @@ Every event carries `subsystem` (`payments`, `checkout`, `booking`, `cron`, `str
 
 ## SystemEvent is the audit row, Sentry is the pager
 
-`recordSystemEvent` and `recordSystemError` (`lib/enterprise/system-events.ts`) write a `SystemEvent` row that survives in the database as evidence; Sentry receives the same fact as an event that someone is expected to look at. Money code writes both, and since PR #1753 the in-transaction call sites pass the transaction client so the row is not lost to the single-connection pool. When the two disagree, the row is the truth and the Sentry event is the notification of it.
+`recordSystemEvent` and `recordSystemError` (`lib/enterprise/system-events.ts`) write a `SystemEvent` row that survives in the database as evidence; Sentry receives the same fact as an event that someone is expected to look at. Money code writes both, and since PR #1753 the in-transaction call sites pass the transaction client so the row is not lost to the single-connection pool; its Sentry report then leaves only when that transaction commits ([system events](../../enterprise/50-operations/04-system-events.md#4-the-better-stack-copy)). When the two disagree, the row is the truth and the Sentry event is the notification of it.
 
 ## Transient platform failures are breadcrumbs, not captures
 

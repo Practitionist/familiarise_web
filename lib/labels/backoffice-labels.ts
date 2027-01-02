@@ -11,6 +11,7 @@ import type {
   SupportCaseStatus,
 } from "@prisma/client";
 
+import { SETTLED_BY_CREDIT_NOTE_LABEL } from "@/lib/labels/org-labels";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 
 /**
@@ -111,6 +112,14 @@ export const ORG_INVOICE_STATUS: Record<OrgInvoiceStatus, ToneLabel> = {
 };
 export const orgInvoiceStatus = (v: string | null | undefined) =>
   resolve(ORG_INVOICE_STATUS, v);
+/** An organisation invoice's badge: one no money came for never reads "Paid". */
+export const orgInvoiceBadge = (invoice: {
+  status: OrgInvoiceStatus;
+  settledByCreditNote: boolean;
+}): ToneLabel =>
+  invoice.settledByCreditNote
+    ? { label: SETTLED_BY_CREDIT_NOTE_LABEL, tone: "success" }
+    : orgInvoiceStatus(invoice.status);
 
 /** A consumer tax invoice is issued, or reversed by a credit note. */
 export const CONSUMER_INVOICE_STATUS: Record<

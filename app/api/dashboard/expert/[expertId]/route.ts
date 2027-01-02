@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth-server";
 import { getExpertDashboard } from "@/lib/data/expert-dashboard";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 // =============================================================================
 // Route Handler
@@ -46,10 +47,12 @@ export async function GET(
     const data = await getExpertDashboard(expertProfileId);
 
     // Return consolidated response
-    return NextResponse.json({
-      success: true,
-      data,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        success: true,
+        data,
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

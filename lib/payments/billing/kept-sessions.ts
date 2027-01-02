@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import type { KeptSessions } from "@/lib/api/organizations/usage-periods";
 import { isDelivered } from "@/lib/booking/class-series";
 import { holdsPlanWeek, sessionsTotalOf } from "@/lib/booking/entitlement";
 import {
@@ -13,10 +14,11 @@ import {
 } from "@/lib/booking/plan-cancel-quote";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { seatReleasedAt } from "@/lib/booking/seat-history";
+import { computeRefundPct } from "@/lib/payments/operations/cancellation-policy";
 import {
-  computeRefundPct,
-  PLATFORM_DEFAULT_TERMS,
-} from "@/lib/payments/operations/cancellation-policy";
+  POLICY_TERMS_INCLUDE,
+  termsFromPolicyRow,
+} from "@/lib/payments/operations/cancellation-policy-store";
 import { returnedShares } from "@/lib/payments/operations/plan-payers";
 import type { Tx } from "@/lib/prisma";
 
@@ -101,6 +103,8 @@ export interface Kept {
   uses: number;
   /** One cancelled late costs the share of its price that was not refunded. */
   paidFor: number;
+  /** Which sessions of a mentorship those are, so that each of the others goes back to the period that counted it. */
+  sessions?: KeptSessions;
 }
 
 const notRefunded = (sharesBps: readonly number[]): number =>
@@ -157,16 +161,38 @@ export async function givenBackAtClose(
           unheld,
           readAs,
         )
-      : [];
+      : new Map<string, number>();
+  const notHeld = new Set(unheld);
   const held = booking.appointmentIds.length - unheld.length;
+  const lateBps = [...late.values()];
   return {
-    returnedBps: returnedShares(unheld.length - late.length, late),
-    kept: { uses: held + late.length, paidFor: held + notRefunded(late) },
+    returnedBps: returnedShares(unheld.length - late.size, lateBps),
+    kept: {
+      uses: held + late.size,
+      paidFor: held + notRefunded(lateBps),
+      sessions: new Map(
+        booking.appointmentIds.flatMap((id) => {
+          const returnedBps = late.get(id) ?? (notHeld.has(id) ? null : 0);
+          return returnedBps === null
+            ? []
+            : [[id, notRefunded([returnedBps])] as const];
+        }),
+      ),
+    },
     soldReturned: plan
-      ? sessionsTotalOf(plan) - heldOfAll - notRefunded(late)
+      ? sessionsTotalOf(plan) - heldOfAll - notRefunded(lateBps)
       : null,
   };
 }
+
+/** `ids` in their order, those a refund paid by name after the others. */
+export const namedLast = (
+  ids: readonly string[],
+  refundedByName: ReadonlySet<string>,
+): string[] => [
+  ...ids.filter((id) => !refundedByName.has(id)),
+  ...ids.filter((id) => refundedByName.has(id)),
+];
 
 /**
  * A running mentorship gave back only the counted sessions a refund took off it for good: gone from the plan, with no
@@ -177,6 +203,8 @@ export function givenBackWhileRunning(
   takesOff = 0,
   /** One that is about to be void. */
   lostId?: string,
+  /** Those a refund paid by name: they are given back before any other. */
+  refundedByName: ReadonlySet<string> = new Set(),
 ): GivenBack {
   const plan = appointment?.mentorship;
   const standing = new Set(
@@ -184,15 +212,26 @@ export function givenBackWhileRunning(
       .filter((s) => s.id !== lostId && holdsPlanWeek(s))
       .map((s) => s.id),
   );
-  const gone = appointmentIds.filter((id) => !standing.has(id)).length;
+  const goneIds = appointmentIds.filter((id) => !standing.has(id));
+  const gone = goneIds.length;
   const room = plan
     ? sessionsTotalOf(plan) - plan.sessionsRefunded - takesOff - standing.size
     : gone;
   const left = Math.min(gone, Math.max(0, gone - Math.max(0, room)));
   const uses = appointmentIds.length - left;
+  // A session set later takes the place of the first one gone and not refunded by name, so the last ones are those given back.
+  const back = new Set(namedLast(goneIds, refundedByName).slice(gone - left));
   return {
     returnedBps: returnedShares(left, []),
-    kept: { uses, paidFor: uses },
+    kept: {
+      uses,
+      paidFor: uses,
+      sessions: new Map(
+        appointmentIds.flatMap((id) =>
+          back.has(id) ? [] : [[id, 1] as const],
+        ),
+      ),
+    },
     soldReturned: null,
   };
 }
@@ -204,10 +243,16 @@ async function classSessionsKept(
   tx: Pick<Tx, "appointmentParticipant" | "bookingStatusHistory">,
   { payment }: MeteredBooking,
   refundedPaise: number,
+  pricePaise: number,
 ): Promise<Kept> {
   const seat = await tx.appointmentParticipant.findFirst({
+    relationLoadStrategy: "join",
     where: { paymentId: payment.id, role: "LEARNER" },
-    select: { id: true, sessionsSold: true },
+    select: {
+      id: true,
+      sessionsSold: true,
+      cancellationPolicy: POLICY_TERMS_INCLUDE,
+    },
   });
   if (!seat || seat.sessionsSold.length === 0) return NOTHING_KEPT;
   const leftAt = (await seatReleasedAt(tx, [seat.id])).get(seat.id);
@@ -220,13 +265,13 @@ async function classSessionsKept(
   const kept = numbers((s) => heldOrUndecided(s, at));
   const notHad = seat.sessionsSold.length - kept.size;
   const allReturned =
-    Math.floor((payment.amountPaise * notHad) / seat.sessionsSold.length) <=
+    Math.floor((pricePaise * notHad) / seat.sessionsSold.length) <=
     refundedPaise + seat.sessionsSold.length;
   if (!leftAt || allReturned) return { uses: kept.size, paidFor: kept.size };
   const shareBps = (s: Session) =>
     Math.round(
       computeRefundPct(
-        PLATFORM_DEFAULT_TERMS,
+        termsFromPolicyRow(seat.cancellationPolicy),
         (s.startsAt.getTime() - at.getTime()) / 3_600_000,
         false,
       ) * 100,
@@ -246,11 +291,12 @@ async function classSessionsKept(
   };
 }
 
-/** What a refund of part of a booking's price may not give back of the limit. `refundedPaise` is all of it so far. */
+/** What a refund of part of a booking's price may not give back of the limit. `refundedPaise` is all of it so far, and `pricePaise` the price where the booking's own payment is not it. */
 export async function usesKept(
   tx: Tx,
   paymentId: string,
   refundedPaise: number,
+  pricePaise?: number,
 ): Promise<Kept> {
   const booking = await readMeteredBooking(tx, { id: paymentId });
   const appointment = booking?.payment.appointment;
@@ -258,7 +304,14 @@ export async function usesKept(
   if (appointment.mentorship) {
     return (await givenBackAtClose(tx, booking)).kept;
   }
-  if (appointment.classId) return classSessionsKept(tx, booking, refundedPaise);
+  if (appointment.classId) {
+    return classSessionsKept(
+      tx,
+      booking,
+      refundedPaise,
+      pricePaise ?? booking.payment.amountPaise,
+    );
+  }
   const now = new Date();
   const held = appointment.occurrences.some((s) => heldOrUndecided(s, now));
   return {

@@ -26,6 +26,7 @@ import {
 
 const REQUESTS = "/api/users/me/erasure-requests";
 let status = "PENDING";
+let processAfter: string | null = null;
 let refusal: { status: number; error: string } | null = null;
 let readable = true;
 /** The withdraw door: it settles the request, or refuses with a sentence. */
@@ -48,6 +49,7 @@ const send = vi.fn(async (url: string, _init?: RequestInit) =>
             {
               id: "r-2",
               status,
+              processAfter,
               requestedAt: "2026-12-20T06:00:00.000Z",
               completedAt: null,
             },
@@ -65,6 +67,7 @@ const send = vi.fn(async (url: string, _init?: RequestInit) =>
 const original = globalThis.fetch;
 beforeEach(() => {
   status = "PENDING";
+  processAfter = null;
   refusal = null;
   readable = true;
   setExpectedUser("u-1");
@@ -172,4 +175,13 @@ it("offers no way back once staff have started, only support", async () => {
     await screen.findByRole("link", { name: "Contact support" }),
   ).toHaveAttribute("href", "/support");
   expect(screen.queryByRole("button", { name: "Keep my account" })).toBeNull();
+});
+
+it.each([
+  [null, /You asked us to delete this account/],
+  ["2026-12-27T06:00:00.000Z", /Our support team was asked to delete/],
+])("says who opened the request (waits until %s)", async (until, words) => {
+  processAfter = until;
+  open();
+  expect(await screen.findByText(words)).toBeTruthy();
 });

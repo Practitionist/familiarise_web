@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireApiAuth, resolveEventHostActor } from "@/lib/auth-helpers";
+import prisma from "@/lib/prisma";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import { reportSentryError } from "@/lib/observability/report";
 import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
@@ -11,6 +12,7 @@ import {
   type ClassActor,
   type HostedClass,
 } from "./class-sessions";
+import { knowsBooking } from "./knows-booking";
 
 type Params = Promise<{ appointmentId: string; occurrenceId: string }>;
 
@@ -46,12 +48,12 @@ export async function classSessionRoute(
   };
   try {
     const hosted = await readHostedClass(appointmentId);
-    if (!hosted.found) {
-      return NextResponse.json(
+    const notFound = () =>
+      NextResponse.json(
         { error: "Class not found", code: "NOT_FOUND" },
         { status: 404 },
       );
-    }
+    if (!hosted.found) return notFound();
     if (opts.hostOnly) {
       // The same host side as cancel and reschedule: the plan's expert or an
       // operator of its host org.
@@ -66,11 +68,16 @@ export async function classSessionRoute(
         );
       }
       if (host !== "expert" && host !== "host-org") {
+        if (!(await knowsBooking(prisma, session.user.id, appointmentId))) {
+          return notFound();
+        }
         return NextResponse.json(
           { error: "Only the class host can do this", code: "FORBIDDEN" },
           { status: 403 },
         );
       }
+    } else if (!(await knowsBooking(prisma, session.user.id, appointmentId))) {
+      return notFound();
     }
     return await handler({ actor, appointmentId, occurrenceId }, hosted);
   } catch (error) {

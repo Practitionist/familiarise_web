@@ -1,4 +1,4 @@
-# 04-c · Mentorships: buying a plan, the room hint and org-funded plans
+# 04-c · Mentorships: buying a plan, the room warning and org-funded plans
 
 **Needs:** F-AV1, F-PL1, F-BUSY; `qa-SU-14` (H2, 3/week × 2.5 h) and one H2 Mon/Wed/Fri evening booking from SU-20; `qa-SU-17` (H4, 1/week × 1 h). **[local]** for every paid purchase (mock payment).
 **Personas:** B1 (IST), B2 (Europe/London, GMT in November), B3 (America/Los_Angeles, PST), DR (Australia/Sydney, AEDT) for one zone probe; H1, H2, H4 hosts.
@@ -26,7 +26,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 **Expect:**
 
 - UI (dialog): `First cycle:` tomorrow → tomorrow + 6 days, `3 sessions per cycle · 12 in the plan`.
-- UI (checkout): Sessions per Week 3, Session Duration 1 hour (record the format), Total Sessions 12, Total Hours 12, price P for the whole plan. No amber or red banner (H1's weeks fit 3; the GET returns `verdict: "ok"`, `notice: null`).
+- UI (checkout): Sessions per Week 3, Session Duration 1 hour (record the format), Total Sessions 12, Total Hours 12, price P for the whole plan. No warning and no box above Pay (H1's weeks fit 3; the GET returns `fits: 12`, `needed: 12`).
 - API: `GET /api/plans/mentorships/[id]/feasibility?startsAt=…` → 200. `POST /api/checkout` → 2xx.
 - DB:
   - `Mentorship`: `status = PENDING`, `bookingSource = DIRECT_CHECKOUT`, `sessionsPerWeek = 3`, `sessionMinutes = 60`, `sessionsTotal = 12`, `sessionsReturned = 0`, `sessionsRefunded = 0`, `schedulingTimezone = Asia/Kolkata` (H1's zone, not B2's).
@@ -111,56 +111,69 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 - The dialog lets you pick day 100 and fails only at payment. **MISSED-OPPORTUNITY**: the dialog could cap at 90 days.
 - A start of "today" is stored as now (not midnight). Check that the first cycle box still shows today → today + 6.
 
-## SU-27 — Room hint at checkout when a coming week is short [local]
+## SU-27 — Room warning and its tick when a coming week is short [local]
 
-**Why it matters:** the buyer must know before paying that the expert can't hold the full cadence every week.
+**Why it matters:** too few open hours never stop a sale, so the buyer must know, and accept, before paying that some sessions may not get a time.
 
 **Setup:** `qa-SU-14` (H2, 3/week × 2.5 h, Mon/Wed/Fri evenings only) and the SU-20 booking that blocks one evening in the next 4 weeks.
 
 **Steps:**
 
-1. As B2, open H2's page, choose `qa-SU-14`, start today, continue to checkout.
-2. Read the banner in "Mentorship Details". Check the feasibility GET.
-3. Pay (mock).
+1. As B2, open H2's page, choose `qa-SU-14`, start today. Read the review step, then continue to checkout.
+2. Read the warning above Pay and the footer. Check the feasibility GET.
+3. Press Pay **without** the tick. Note where the keyboard focus goes and whether a `POST /api/checkout` was sent.
+4. Replay a checkout `POST` without `acceptedUnplacedSessions` via `evaluate_script` (a fresh attempt key).
+5. Tick the box. Follow **Choose another start date**, pick a start 7 days later, continue, and read the box.
+6. Go back to today's start, tick, and pay (mock).
 
 **Expect:**
 
-- UI: an amber notice, verbatim: "This expert currently has room for about 2 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded."
-- API: GET → `verdict: "tight"`, `firstWeekPlaceable` ≥ 1, `notice` = the same text. Checkout → 2xx (a thin plan is sold).
-- DB: `Mentorship` `PENDING`, `sessionsPerWeek = 3`, `sessionMinutes = 150`, `sessionsTotal = 12`.
+- UI (review step and checkout): an amber notice, for example: "Only 11 of your 12 sessions in the first 4 weeks can get a time right now. Each session needs a free 2.5-hour block. You pay for all 12 today. If no session gets a time within 48 hours, you get a full refund. If some do, the rest is refunded when the plan ends." The two numbers equal the GET's `fits` and `needed`. Checkout adds the box "I understand that some sessions may not get a time."
+- UI (footer): "You pay ₹<total> now. If <H2's name> gives no session a time within 48 hours, you're refunded in full."
+- API: GET → 200 with `fits`, `needed: 12`, `weeks: 4`, `nextStartsAt: null` (the first week has room).
+- Step 3: no request, no order. "Tick this box before you pay." appears at the box and focus moves to it.
+- Step 4: 409 `ROOM_UNCONFIRMED` with `fits`, `needed`, `weeks`, and a sentence that ends "Refresh the page and confirm this before you pay. You have not been charged." No `Mentorship`, `Appointment` or `Payment` row.
+- Step 5: the box is empty. A tick stands only for the start and the count it was given for.
+- Step 6: the `POST` body has `acceptedUnplacedSessions` = `needed - fits`; 2xx.
+- DB: `Mentorship` `PENDING`, `sessionsPerWeek = 3`, `sessionMinutes = 150`, `sessionsTotal = 12`. The opening `BookingStatusHistory` row's reason starts "Bought after accepting up to" and names the same counts.
 
-**Cross-check:** H2's Requests shows the new plan. Keep it: SU-44 allocates it partially.
+**Cross-check:** H2's Requests shows the new plan. Keep it: SU-45 allocates it partially.
 
 **Probe further:**
 
-- Is the notice shown on the expert page before the buyer commits to the dialog, or only on checkout? Earlier is better.
-- "Sessions that can't be scheduled before the plan ends are refunded." Does the buyer learn **how** (automatic at plan end, pro rata)? Compare with SU-77's real outcome.
+- The count changes while the page is open: tick, then as H2 remove one of the open evenings, then pay. Expect no charge, the new count on the page, an empty box, and "These are the latest numbers. Tick this box before you pay. You have not been charged."
+- H1's plan (every week fits): no warning, no box, and no `acceptedUnplacedSessions` in the request. A box there is a **BUG** (P2).
+- Compare "If some do, the rest is refunded when the plan ends." with SU-78's real outcome.
 
-## SU-28 — Nothing free in week 1 → checkout refuses with NOT_PLACEABLE
+## SU-28 — Nothing free in week 1: the plan starts in the first week with free time
 
-**Why it matters:** selling a plan whose first week holds nothing guarantees an empty first week.
+**Why it matters:** week 2 opens only once week 1 is full or over, so a plan sold with an empty first week gets no session in 48 hours and is refunded.
 
-**Setup:** `qa-SU-17` (H4, 1/week × 1 h, published). As H4, switch Availability to **Custom Schedule** and add one date 10 days from today, 10:15–11:45 Kathmandu. Note F-AV4 to restore.
+**Setup:** `qa-SU-17` (H4, 1/week × 1 h, published; N weeks). As H4, switch Availability to **Custom Schedule** and add one date 10 days from today, 10:15–11:45 Kathmandu. Note F-AV4 to restore.
 
 **Steps:**
 
-1. As B3 (LA), open H4's page, choose `qa-SU-17`, start today, continue.
-2. Read the banner. Try to pay.
-3. Go back, pick a start date 8 days from today, continue, read the banner, pay (mock). [local]
-4. Restore H4's weekly hours (R-02).
+1. As B3 (LA), open H4's page, choose `qa-SU-17`, start today. Read the review step, then continue.
+2. On checkout read the notices, the start, the first cycle and the feasibility GET. Replay the `POST` with today's start and `acceptedUnplacedSessions: 4`.
+3. Tick the box. In a second browser, as H4, move the custom date to 17 days from today. Press Pay, then read the page again.
+4. Put the date back to 10 days from today, reload, tick and pay (mock). [local]
+5. As H4, remove the custom date, so no hours are open. As a buyer who doesn't hold the plan, open its checkout again.
+6. Restore H4's weekly hours (R-02).
 
 **Expect:**
 
-- Step 2 UI: a red alert (`role="alert"`): "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours." Paying → toast titled "No Free Time In The First Week".
-- Step 2 API: GET → `firstWeekPlaceable: 0`. `POST /api/checkout` → 409 `NOT_PLACEABLE` with the same message. No `Mentorship`, `Appointment` or `Payment` row (R-08 by `requestNotes` if you typed `qa-SU-28` in the notes).
-- Step 3: no red alert; checkout succeeds.
+- Steps 1 and 2 UI: "Your plan starts on <date>. Your expert is full before that.", where the date is the first day of plan week 2 in H4's zone, and the start and first cycle show it. The count is from that start: "Only 1 of your 4 sessions in the first 4 weeks can get a time right now. …" No red alert and Pay is on.
+- Step 2 API: GET → `fits: 1` and a `nextStartsAt` at the first instant of plan week 2. `POST /api/checkout` with today's start → 409 `PLAN_START_MOVED` with the same `nextStartsAt`, tick or no tick. No `Mentorship`, `Appointment` or `Payment` row (R-08 by `requestNotes` if you typed `qa-SU-28` in the notes).
+- Step 3: nothing is charged. The page shows the first day of plan week 3 and "This changed while you were on the page. You have not been charged."
+- Step 4: checkout succeeds, and `Mentorship.schedulingPeriodStartsAt` is the date the page showed.
+- Step 5: "This expert has no free time in the next 90 days. You can buy this plan once they open more hours." The review step's Continue and checkout's Pay ("No free time") are off. `POST /api/checkout` → 409 `EXPERT_NO_FREE_TIME`, with `acceptedUnplacedSessions` too, and no rows. After step 6 the same page sells again on reload.
 
 **Probe further:**
 
-- Is the pay button disabled while the red alert shows, or does the buyer have to fail first?
-- The buyer's own open order never reads as a full expert. With an expert whose first week has room for exactly one plan, start a gateway checkout (not mock), leave the order unpaid, then reload the page and open it in a second tab. Expect no red alert and Pay on; GET → `firstWeekPlaceable` above 0; `POST /api/checkout` → 200 with `reused: true` and the same order id. A red alert there is a **BUG** (P1). A second buyer on the same plan must still get the red alert while that hold is live.
-- Does the toast body repeat the alert, or is it title-only (`description: null`)? A title-only toast with no next step is **ERROR-HANDLING** (P3).
-- After step 3, H4's allocate page for B3: one session fits in week 1 (the custom date). Do the tray warnings say the other weeks can't fit (SU-47)?
+- The start is looked for up to 90 days ahead, past the weeks of a short plan. For an expert whose next open week is week 6, expect that week's start; none there is a **BUG** (P2).
+- The buyer's own open order never counts against them. With an expert whose first weeks have room for exactly one plan, start a gateway checkout (not mock), leave the order unpaid, then reload the page and open it in a second tab. Expect no warning; `POST /api/checkout` → 200 with `reused: true` and the same order id. A warning there is a **BUG** (P1). A second buyer on the same plan must read the warning while that hold is live.
+- Close the payment window, follow **Choose another start date**, pick another day and press Pay. Expect a new order; the first `Payment` is `EXPIRED` and its `Mentorship` `CANCELLED`. "You already have this plan" there is a **BUG** (P1).
+- After step 4, H4's allocate page for B3: one session fits in week 1 (the custom date). Do the tray warnings say the other weeks can't fit (SU-50)?
 
 ## SU-29 — Buying the same plan twice while sessions remain
 
@@ -179,7 +192,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 
 **Probe further:**
 
-- The checkout page says it before payment: opening the plan's checkout again shows the same sentence in a red alert and the button reads "You already have this plan". "This expert has no free time in the first week" there is a **BUG** (P1), however full the expert is.
+- The checkout page says it before payment: opening the plan's checkout again shows the same sentence in a red alert and the button reads "You already have this plan". A room warning or its tick there is a **BUG** (P1), however full the expert is.
 - Renewal is the legitimate second purchase: SU-81.
 
 ## SU-30 — Who may buy; free plan purchase
@@ -243,6 +256,7 @@ Before the first case, read the org setup with SQL (no writes): `BillingAccount.
 
 **Probe further:**
 
+- Repeat step 2 with `qa-SU-14` (SU-27), whose weeks are short. With Wipro paying, the warning holds only the count and "Each session needs a free 2.5-hour block.", with no "You pay", no 48-hour sentence and no "You pay ₹… now" line in the footer. The tick is still asked, and the server still answers 409 `ROOM_UNCONFIRMED` without it. Switch the payer back to B4: the money sentences return. The review step before checkout can't know who will pay, so it shows them either way. Don't complete this purchase.
 - Did checkout offer personal referral credits alongside Wipro funding? It must not (org money and personal credits never stack).
 - Does H1 see that the plan is org-funded? Should they?
 - Does B4's success toast say "active" (see SU-23)?

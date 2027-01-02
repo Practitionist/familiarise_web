@@ -6,6 +6,7 @@ import type { OverageChargeStatus, Prisma } from "@prisma/client";
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
+import { CREDIT_BACK_PREFIX } from "@/lib/payments/billing/member-paid-record";
 import { warnChargesStillBilled } from "@/lib/payments/billing/overage-accrual-void";
 import {
   type RemovedPart,
@@ -18,6 +19,7 @@ import {
   releaseOverageHeldParentEarnings,
   returnRestoredBase,
 } from "@/lib/payments/billing/overage-base-carve";
+import { WRITTEN_OFF } from "@/lib/payments/billing/overage-transitions";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
 import { mintInvoiceRefundCreditNote } from "@/lib/payments/operations/refund";
 import {
@@ -29,17 +31,19 @@ import {
   stampOwedOrHeld,
   stampRefundOwed,
 } from "@/lib/payments/operations/refund-owed";
-import {
-  REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
-} from "@/lib/payments/refundable-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
-import type { MemberReturn } from "@/lib/payments/billing/plan-payers-read";
+import { prorate } from "@/lib/payments/utils/money";
+import {
+  MEMBER_BALANCE_SELECT,
+  MEMBER_CHARGE_SELECT,
+  memberBalance,
+  memberCharge,
+  type MemberPart,
+  memberPartOf,
+} from "@/lib/payments/billing/paid-by-member";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { formatCurrencyAmount } from "@/utils/formatting";
-
-const CREDIT_BACK_PREFIX = "overage-credit-back:";
 
 /** The refund owed on a member's extra payment: all that is left of it, or only the `part` of sessions never held. */
 export function overageCreditBackOwed(
@@ -101,14 +105,20 @@ export async function oweCreditBack(
   }
 }
 
-/** Why a part of the member's charge is given back: its session was never held, or their booking was refunded in part. */
+/** Why a part of the member's charge is given back: its session was never held, or their booking was refunded. */
 type Cause = "NEVER_HELD" | "REFUNDED";
+const WHY: Record<Cause | "WAIVED", string> = {
+  NEVER_HELD: "A session past your programme's limit was given back.",
+  REFUNDED: "Your booking was refunded, and your extra charge for it follows.",
+  WAIVED:
+    "Our team cancelled your extra charge for a session past your programme's limit.",
+};
 const REFUND_REASON: Record<Cause, string> = {
   NEVER_HELD: EXTRA_NEVER_HELD_REFUND_REASON,
   REFUNDED: EXTRA_SHARE_REFUND_REASON,
 };
 
-/** Returns to the member the removed part of a charge of theirs, as it stood before (`charge`). */
+/** Returns to the member the removed part of a charge of theirs, as it stood before (`charge`), and answers the money owed back. */
 export async function returnMemberCharge(
   tx: Tx,
   parentPaymentId: string,
@@ -121,22 +131,34 @@ export async function returnMemberCharge(
   },
   removed: RemovedPart,
   cause: Cause,
-): Promise<void> {
+  opts: {
+    /** No refund of the booking brings back a base its organisation bears. */
+    bookingPaidNothing?: boolean;
+    /** The money to return, when a person named it. */
+    paise?: number;
+  } = {},
+): Promise<number> {
   const { paymentId } = charge;
   // One already refunded by hand has nothing left to return.
-  if (!paymentId || charge.chargeStatus === "REVERSED") return;
+  if (!paymentId || charge.chargeStatus === "REVERSED") return 0;
   if (charge.chargeStatus === "CHARGED") {
-    const { amountPaise, ...balance } = await tx.payment.findUniqueOrThrow({
-      where: { id: paymentId },
-      select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
-    });
-    // A refund made by hand counts, so what stays with us is what the sessions still charged cost.
-    const paise = Math.min(
-      removed.marginalPaise,
-      refundableBalancePaise(amountPaise, balance) -
-        (charge.marginalPaise - removed.marginalPaise),
+    const { refundablePaise, goodwillPaise } = memberBalance(
+      await tx.payment.findUniqueOrThrow({
+        where: { id: paymentId },
+        select: { amountPaise: true, ...MEMBER_BALANCE_SELECT },
+      }),
     );
-    if (paise <= 0) return;
+    // A refund made by hand counts, unless it is goodwill, so what stays with us is what the sessions still charged cost.
+    const paise =
+      opts.paise ??
+      Math.min(
+        removed.marginalPaise,
+        refundablePaise,
+        refundablePaise +
+          goodwillPaise -
+          (charge.marginalPaise - removed.marginalPaise),
+      );
+    if (paise <= 0) return 0;
     await oweCreditBack(
       tx,
       overageCreditBackOwed(
@@ -146,10 +168,13 @@ export async function returnMemberCharge(
         removed.whole ? undefined : { id: removed.overageEventId, paise },
       ),
     );
-    return;
+    return paise;
   }
   // A refund of the booking has already returned its share of a base the organisation bears.
-  if (charge.chargeStatus === "FAILED" && cause === "NEVER_HELD") {
+  if (
+    charge.chargeStatus === "FAILED" &&
+    (cause === "NEVER_HELD" || opts.bookingPaidNothing)
+  ) {
     await returnRestoredBase(tx, charge, {
       partPaise: removed.basePaise,
       removal: removed.overageEventId,
@@ -162,6 +187,59 @@ export async function returnMemberCharge(
   }
   await releaseOverageHeldParentEarnings(tx, parentPaymentId);
   await tellMember(tx, paymentId, charge, { ...removed, cause });
+  return 0;
+}
+
+/**
+ * Gives back part of what a member pays for a booking they pay whole: `part` of `of` paise of its price, or `paise` of
+ * their own money. One paid goes back to their card; one not paid is cancelled, or lower, and they are told. Answers the
+ * price that went back, the money owed to them and what they no longer owe.
+ */
+export async function returnWholeCharges(
+  tx: Tx,
+  parentPaymentId: string,
+  share: { part: number; of: number; paise?: number },
+): Promise<{ pricePaise: number; paise: number; cancelledPaise: number }> {
+  const charges = await tx.overageEvent.findMany({
+    where: ownCharges(parentPaymentId),
+    orderBy: { id: "asc" },
+    select: splitChargeSelect,
+  });
+  const back = { pricePaise: 0, paise: 0, cancelledPaise: 0 };
+  const shareOf = (paise: number) =>
+    refundedPartPaise(paise, {
+      beforePaise: share.of,
+      afterPaise: share.of - share.part,
+    });
+  for (const charge of charges) {
+    let partOf: Parameters<typeof splitCharge>[2] = shareOf;
+    if (share.part >= share.of) partOf = null;
+    else if (share.paise !== undefined) {
+      partOf = {
+        paise: prorate(charge.marginalPaise, share.part, share.of),
+      };
+    }
+    const removed = await splitCharge(
+      tx,
+      charge,
+      partOf,
+      true,
+      charge.chargeStatus === "CHARGED" ? undefined : WRITTEN_OFF,
+    );
+    back.pricePaise += removed.basePaise;
+    if (charge.chargeStatus !== "CHARGED") {
+      back.cancelledPaise += removed.marginalPaise;
+    }
+    back.paise += await returnMemberCharge(
+      tx,
+      parentPaymentId,
+      charge,
+      removed,
+      "REFUNDED",
+      { bookingPaidNothing: true, paise: share.paise },
+    );
+  }
+  return back;
 }
 
 /**
@@ -187,10 +265,7 @@ export async function returnMemberShares(
   }
 }
 
-interface MemberPart {
-  refundPaise: number;
-  cancelledPaise: number;
-}
+type ShownPart = Pick<MemberPart, "refundPaise" | "cancelledPaise">;
 
 /**
  * What a cancel gives a member back beside its quoted refund: a mentorship's quote names it, and any other booking
@@ -204,8 +279,8 @@ export async function quoteMemberPart(
     refundablePaise: number;
     goodwillPaise: number;
   } | null,
-  quote: { refundPaise: number; member: MemberPart },
-): Promise<MemberPart> {
+  quote: { refundPaise: number; member: ShownPart },
+): Promise<ShownPart> {
   if (booking.mentorshipId || !booking.organizationId || !payment) {
     return quote.member;
   }
@@ -217,53 +292,49 @@ export async function quoteMemberPart(
 }
 
 /** What {@link returnMemberShares}, or the refund of everything, would give back of the member's charges, writing nothing. */
-export async function quoteMemberShares(
+export const quoteMemberShares = (
   tx: Pick<Tx, "overageEvent">,
   parentPaymentId: string,
-  refund: { beforePaise: number; afterPaise: number },
-): Promise<MemberPart & { returns: MemberReturn[] }> {
-  const quote = {
-    refundPaise: 0,
-    cancelledPaise: 0,
-    /** {@link refundPaise}, by the member's payment it goes back on. */
-    returns: [] as MemberReturn[],
-  };
-  if (refund.afterPaise >= refund.beforePaise) return quote;
+  refund: BookingBalance,
+): Promise<MemberPart> =>
+  quoteSeatShares(tx, new Map([[parentPaymentId, refund]]));
+
+/** A booking's balance before a refund and after it. */
+interface BookingBalance {
+  beforePaise: number;
+  afterPaise: number;
+}
+
+/** {@link quoteMemberShares} of every booking of an event together, by the payment of each. */
+export async function quoteSeatShares(
+  tx: Pick<Tx, "overageEvent">,
+  refunds: ReadonlyMap<string, BookingBalance>,
+): Promise<MemberPart> {
+  const all: MemberPart = { refundPaise: 0, cancelledPaise: 0, returns: [] };
+  const paymentIds = [...refunds].flatMap(([id, refund]) =>
+    refund.afterPaise < refund.beforePaise ? [id] : [],
+  );
+  if (paymentIds.length === 0) return all;
   const charges = await tx.overageEvent.findMany({
     relationLoadStrategy: "join",
-    where: ownCharges(parentPaymentId),
+    where: {
+      ...STANDING_CHARGE,
+      bookingUtilization: { paymentId: { in: paymentIds } },
+    },
     select: {
-      basePaise: true,
-      surchargePaise: true,
-      marginalPaise: true,
-      chargeStatus: true,
-      payment: {
-        select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
-      },
+      ...MEMBER_CHARGE_SELECT,
+      bookingUtilization: { select: { paymentId: true } },
     },
   });
-  for (const { payment, ...charge } of charges) {
-    const { basePaise, surchargePaise, marginalPaise } = charge;
-    const part = [
-      basePaise,
-      surchargePaise,
-      marginalPaise - basePaise - surchargePaise,
-    ].reduce((sum, paise) => sum + refundedPartPaise(paise, refund), 0);
-    if (charge.chargeStatus !== "CHARGED") quote.cancelledPaise += part;
-    else if (payment) {
-      const paise = Math.max(
-        0,
-        Math.min(
-          part,
-          refundableBalancePaise(payment.amountPaise, payment) -
-            (marginalPaise - part),
-        ),
-      );
-      quote.refundPaise += paise;
-      if (paise > 0) quote.returns.push({ paymentId: payment.id, paise });
-    }
+  for (const charge of charges) {
+    const refund = refunds.get(charge.bookingUtilization.paymentId);
+    if (!refund) continue;
+    const part = memberPartOf([memberCharge(charge)], refund);
+    all.refundPaise += part.refundPaise;
+    all.cancelledPaise += part.cancelledPaise;
+    all.returns.push(...part.returns);
   }
-  return quote;
+  return all;
 }
 
 /** Those of a booking's payments whose member paid for a session past the limit, so that a refund can give money back beside them. */
@@ -284,11 +355,15 @@ export async function paymentsWithPaidCharges(
   return new Set(charges.map((c) => c.bookingUtilization.paymentId));
 }
 
+const STANDING_CHARGE = {
+  overageBehavior: "CHARGE_MEMBER",
+  chargeStatus: { in: ["PENDING", "FAILED", "CHARGED"] },
+} satisfies Prisma.OverageEventWhereInput;
+
 /** A member's charges that still stand on a booking, paid or not. */
 const ownCharges = (parentPaymentId: string) =>
   ({
-    overageBehavior: "CHARGE_MEMBER",
-    chargeStatus: { in: ["PENDING", "FAILED", "CHARGED"] },
+    ...STANDING_CHARGE,
     bookingUtilization: { paymentId: parentPaymentId },
   }) satisfies Prisma.OverageEventWhereInput;
 
@@ -307,15 +382,25 @@ export async function tellChargesCancelled(
   tx: Tx,
   charges: Awaited<ReturnType<typeof unpaidMemberCharges>>,
 ): Promise<void> {
-  for (const { paymentId, ...charge } of charges) {
-    if (!paymentId) continue;
-    await tellMember(tx, paymentId, charge, {
-      overageEventId: charge.id,
-      marginalPaise: charge.marginalPaise,
-      whole: true,
-      cause: "REFUNDED",
-    });
-  }
+  for (const charge of charges) await tellNothingToPay(tx, charge, "REFUNDED");
+}
+
+/** Tells the member that a charge they had not paid is no longer asked, once. */
+export async function tellNothingToPay(
+  tx: Tx,
+  {
+    paymentId,
+    ...charge
+  }: Awaited<ReturnType<typeof unpaidMemberCharges>>[number],
+  cause: keyof typeof WHY,
+): Promise<void> {
+  if (!paymentId) return;
+  await tellMember(tx, paymentId, charge, {
+    overageEventId: charge.id,
+    marginalPaise: charge.marginalPaise,
+    whole: true,
+    cause,
+  });
 }
 
 /** Credits a base on the issued invoice that bills it, and answers how much the note took; what it could not take is named for a person. */
@@ -358,6 +443,7 @@ async function lowerUnpaidCharge(
       originalAmountPaise: true,
       taxAmountPaise: true,
       paymentGateway: true,
+      paymentMethod: true,
       gstRegime: true,
     },
   });
@@ -407,7 +493,7 @@ async function tellMember(
   paymentId: string,
   charge: { id: string; marginalPaise: number },
   removed: Pick<RemovedPart, "overageEventId" | "marginalPaise" | "whole"> & {
-    cause: Cause;
+    cause: keyof typeof WHY;
   },
 ): Promise<void> {
   const { userId } = await tx.payment.findUniqueOrThrow({
@@ -418,11 +504,10 @@ async function tellMember(
     formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   const cancelled = rupees(removed.marginalPaise);
   const left = rupees(charge.marginalPaise - removed.marginalPaise);
-  const partOfIt = removed.whole ? "" : " in part";
   const why =
-    removed.cause === "NEVER_HELD"
-      ? "A session past your programme's limit was given back."
-      : `Your booking was refunded${partOfIt}, and your extra charge for it follows.`;
+    removed.cause === "REFUNDED" && !removed.whole
+      ? "Your booking was refunded in part, and your extra charge for it follows."
+      : WHY[removed.cause];
   await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
     recipients: [userId],

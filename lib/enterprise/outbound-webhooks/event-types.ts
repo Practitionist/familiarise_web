@@ -33,8 +33,8 @@ export const OUTBOUND_WEBHOOK_EVENTS = [
 
   /// Invoice lifecycle. `invoice.issued` fires on transition to ISSUED
   /// (status change OR initial POST with issueImmediately=true).
-  /// `invoice.paid` fires when the payment route confirms settlement
-  /// (Razorpay webhook → wallet ledger entry → status flip to PAID).
+  /// `invoice.paid` fires when the invoice is settled, by money, by earlier
+  /// credit or by its own credit notes (`paidPaise` is 0 for the last two).
   "invoice.issued",
   "invoice.paid",
 

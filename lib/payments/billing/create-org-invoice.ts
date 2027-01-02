@@ -20,7 +20,15 @@ import {
   supplierStateCode,
   SupplierStateMismatchError,
 } from "@/lib/payments/billing/consumer-invoice";
-import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
+import {
+  generateOrgInvoiceNumber,
+  indianFiscalYear,
+} from "@/lib/payments/billing/invoice-numbering";
+import {
+  hasTestNumber,
+  isTestDocumentAt,
+} from "@/lib/payments/billing/test-documents";
+import { isPracticePayment } from "@/lib/payments/go-live";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { assertDraftEqualsBookings } from "@/lib/payments/billing/invoice-bookings-release";
@@ -549,9 +557,40 @@ function issueDayTaxHeads(
 }
 
 /**
+ * The new number a draft takes at issue, or null when it keeps its own. Rule 46 numbers run per financial year, so one
+ * drafted in an earlier year takes the next number of the year it is issued in; so does one that holds a test number
+ * once sales are real. A draft that bills a test booking can't be issued then.
+ */
+async function renumberAtIssue(
+  tx: Tx,
+  draft: {
+    invoiceNumber: string;
+    fiscalYear: number;
+    lineItems: {
+      payment: { capturedAt: Date | null; createdAt: Date } | null;
+    }[];
+  },
+  org: { id: string; slug: string; invoiceNumberPrefix: string | null },
+  issuedAt: Date,
+): Promise<{ invoiceNumber: string; fiscalYear: number } | null> {
+  if (isTestDocumentAt(issuedAt)) return null;
+  if (draft.lineItems.some((l) => l.payment && isPracticePayment(l.payment))) {
+    throw new OpsRefusal(
+      "INVOICE_BILLS_TEST_BOOKINGS",
+      "This draft bills test bookings from before we took real payments, so it can’t be issued. Cancel it.",
+    );
+  }
+  return hasTestNumber(draft.invoiceNumber) ||
+    draft.fiscalYear !== indianFiscalYear(issuedAt)
+    ? generateOrgInvoiceNumber(tx, org, issuedAt)
+    : null;
+}
+
+/**
  * Issue a DRAFT org invoice, drawing a PO when one is given; an org that
  * requires a PO must name one unless the draft already drew it. The due date
- * keeps the draft's payment terms, counted from now.
+ * keeps the draft's payment terms, counted from now. A draft numbered in an
+ * earlier financial year takes the next number of the year it is issued in.
  */
 export async function issueDraftOrgInvoice(
   tx: Tx,
@@ -569,6 +608,7 @@ export async function issueDraftOrgInvoice(
       id: true,
       status: true,
       invoiceNumber: true,
+      fiscalYear: true,
       totalPaise: true,
       purchaseOrderId: true,
       dueDate: true,
@@ -582,10 +622,20 @@ export async function issueDraftOrgInvoice(
       hsnCode: true,
       lineItems: {
         where: { paymentId: { not: null } },
-        select: { payment: { select: { taxAmountPaise: true } } },
+        select: {
+          payment: {
+            select: { taxAmountPaise: true, capturedAt: true, createdAt: true },
+          },
+        },
       },
       organization: {
-        select: { name: true, requiresPO: true, dataResidencyRegion: true },
+        select: {
+          name: true,
+          slug: true,
+          invoiceNumberPrefix: true,
+          requiresPO: true,
+          dataResidencyRegion: true,
+        },
       },
     },
   });
@@ -625,6 +675,17 @@ export async function issueDraftOrgInvoice(
   const parties = await snapshotInvoiceParties(tx, orgId);
   assertIssuableParties(parties, orgBuyerCountry(invoice.organization));
   const issuedAt = new Date();
+  const renumbered = await renumberAtIssue(
+    tx,
+    invoice,
+    {
+      id: orgId,
+      slug: invoice.organization.slug,
+      invoiceNumberPrefix: invoice.organization.invoiceNumberPrefix,
+    },
+    issuedAt,
+  );
+  const invoiceNumber = renumbered?.invoiceNumber ?? invoice.invoiceNumber;
   const taxHeads = issueDayTaxHeads(
     invoice,
     parties,
@@ -657,20 +718,41 @@ export async function issueDraftOrgInvoice(
   await transitionOrgInvoice(tx, {
     where: { id: invoiceId, organizationId: orgId },
     to: "ISSUED",
-    data: { issuedAt, dueDate, purchaseOrderId, ...parties, ...taxHeads },
+    data: {
+      issuedAt,
+      dueDate,
+      purchaseOrderId,
+      ...parties,
+      ...taxHeads,
+      // A PDF made of the draft carries the old number.
+      ...(renumbered
+        ? {
+            invoiceNumber,
+            fiscalYear: renumbered.fiscalYear,
+            pdfStoragePath: null,
+            pdfGeneratedAt: null,
+          }
+        : {}),
+    },
     audit: {
       organizationId: orgId,
       actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_ISSUED,
-      description: `Issued draft invoice ${invoice.invoiceNumber}`,
-      details: { invoiceId, purchaseOrderId },
+      description: renumbered
+        ? `Issued draft invoice ${invoice.invoiceNumber} as ${invoiceNumber}, numbered when it was issued`
+        : `Issued draft invoice ${invoiceNumber}`,
+      details: {
+        invoiceId,
+        purchaseOrderId,
+        ...(renumbered ? { draftInvoiceNumber: invoice.invoiceNumber } : {}),
+      },
     },
   });
   await postInvoiceIssuedJournal(tx, invoiceId);
   const credit = await completeInvoiceIssue(tx, orgId, {
     invoiceId,
-    invoiceNumber: invoice.invoiceNumber,
+    invoiceNumber,
     totalPaise: invoice.totalPaise,
     dueDate,
     purchaseOrderId,
@@ -678,7 +760,7 @@ export async function issueDraftOrgInvoice(
   });
   return {
     invoiceId,
-    invoiceNumber: invoice.invoiceNumber,
+    invoiceNumber,
     totalPaise: invoice.totalPaise,
     dueDate,
     orgName: invoice.organization.name,

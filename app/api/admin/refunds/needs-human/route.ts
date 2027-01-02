@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readRefundNeedsHuman } from "@/lib/backoffice/needs-human";
 import { resolveTargets, targetKey } from "@/lib/backoffice/target-refs";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * #1771 K-5 — credit seats the automatic paths could not settle: a series
@@ -27,8 +28,7 @@ export async function GET() {
       ? (targets.get(targetKey("Payment", r.paymentId)) ?? null)
       : null,
   }));
-  return NextResponse.json(
-    { items },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  return NextResponse.json(withAmountCurrency({ items }), {
+    headers: { "Cache-Control": "no-store" },
+  });
 }

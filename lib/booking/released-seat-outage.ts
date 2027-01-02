@@ -4,6 +4,7 @@
  * finds it, less money already given back towards it, and never past what was paid. Cancelling the class
  * releases every seat still on it; what the expert missed of a cancelled class a person decides.
  */
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import type { OccurrenceOutcome, Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
@@ -82,12 +83,12 @@ const PAYMENT_SELECT = {
   disputes: REFUNDABLE_BALANCE_SELECT.disputes,
 } satisfies Prisma.PaymentSelect;
 
-const readSeatPayments = (
+const readSeatPayments = async (
   tx: Tx,
   appointmentId: string,
   userIds: readonly string[],
-) =>
-  tx.payment.findMany({
+) => {
+  const payments = await tx.payment.findMany({
     relationLoadStrategy: "join",
     where: {
       appointmentId,
@@ -97,6 +98,8 @@ const readSeatPayments = (
     },
     select: PAYMENT_SELECT,
   });
+  return atSessionPrice(tx, payments);
+};
 type SeatPayment = Awaited<ReturnType<typeof readSeatPayments>>[number];
 
 /** The reason on a refund owed because the session itself was ruled not held, not covered by an incident. */

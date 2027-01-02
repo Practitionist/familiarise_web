@@ -52,10 +52,7 @@ describe("heldMarkerRefusal copy", () => {
 
 it("the host removal page shows the server's sentence for a refusal", () => {
   const source = fs.readFileSync(
-    path.join(
-      process.cwd(),
-      "app/dashboard/expert/[expertId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
-    ),
+    path.join(process.cwd(), "components/events/EventRoster.tsx"),
     "utf8",
   );
   const thrown = source.indexOf(

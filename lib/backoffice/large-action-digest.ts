@@ -112,6 +112,11 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     refund: true,
     amount: afterKey("movedPaise"),
   },
+  "support.charge.waive": {
+    label: "Member’s unpaid extra charge waived",
+    refund: true,
+    amount: afterKey("movedPaise"),
+  },
   "appointment.cancel.platform": {
     label: "Platform cancel with refund",
     refund: true,
@@ -227,6 +232,11 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
   },
   "invoiceCredit.sent": {
     label: "Unused invoice credit sent back",
+    amount: sentTransferPaise,
+  },
+  "refund.sentByBank": {
+    label: "Refund paid by bank",
+    refund: true,
     amount: sentTransferPaise,
   },
   "expertDebt.writeOff": {

@@ -38,12 +38,17 @@ import { BatchSchedule } from "./BatchSchedule";
 import { ClassRefunds } from "./ClassRefunds";
 import { ClientClassRegistration } from "./ClientClassRegistration";
 import { CourseContent } from "./CourseContent";
+import type { RefusedSeat, UnfinishedSeat } from "@/lib/data/viewer-seats";
 import type { TClassPlanDetailsData } from "../types";
 
 interface ClassDetailsProps {
   readonly plan: TClassPlanDetailsData;
   /** Batches' appointments the signed-in viewer holds a seat on; read by the server. */
   readonly enrolledAppointmentIds: readonly string[];
+  /** The viewer's seats whose payment is still open; read by the server. */
+  readonly unfinishedSeats?: readonly UnfinishedSeat[];
+  /** The batches checkout would not sell the viewer again; read by the server. */
+  readonly refusedSeats?: readonly RefusedSeat[];
   /** Batches' appointments the viewer is on the notify-me list of; read by the server. */
   readonly waitingAppointmentIds: readonly string[];
   /** Who the server rendered for, so the client can refresh on a mismatch. */
@@ -59,6 +64,8 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function ClassDetails({
   plan,
   enrolledAppointmentIds,
+  unfinishedSeats,
+  refusedSeats,
   waitingAppointmentIds,
   viewerUserId,
   profileZone,
@@ -242,6 +249,8 @@ export function ClassDetails({
             plan={plan}
             maxParticipants={plan.maxParticipants ?? undefined}
             enrolledAppointmentIds={enrolledAppointmentIds}
+            unfinishedSeats={unfinishedSeats}
+            refusedSeats={refusedSeats}
             waitingAppointmentIds={waitingAppointmentIds}
             viewerUserId={viewerUserId}
             waitlistEnabled={plan.waitlistEnabled}
@@ -265,6 +274,8 @@ export function ClassDetails({
             cards={cards}
             zone={zone}
             enrolledAppointmentIds={enrolledAppointmentIds}
+            unfinishedSeats={unfinishedSeats}
+            refusedSeats={refusedSeats}
             waitingAppointmentIds={waitingAppointmentIds}
             viewerUserId={viewerUserId}
             selectedId={batch?.classId}

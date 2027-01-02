@@ -88,7 +88,7 @@ import {
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { assertAnotherAdminStays } from "@/lib/auth/operator-role";
-import { verificationsOf } from "@/lib/auth/account-lifecycle";
+import { verificationsOf } from "@/lib/auth/verification-rows";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import {
   detachSessionAccessLogs,
@@ -113,9 +113,9 @@ import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { paidParticipant } from "@/lib/booking/participants";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import {
-  checkActiveAppointments,
-  type ActiveAppointmentsResult,
-} from "@/lib/booking/active-appointments";
+  hostedBookingsForUser,
+  type HostedBookings,
+} from "@/lib/booking/hosted-bookings";
 import { eraseUserSessionDocuments } from "@/lib/documents/document-erasure";
 import {
   purgeErasedCreatorFiles,
@@ -353,143 +353,6 @@ export async function liveBookingsForUser(
     activeTrials,
     activeEventSeats,
     openSeatOrders,
-  };
-}
-
-/** The removal rule's open bookings, plus the sessions under way that rule stops counting at their start. */
-export type HostedBookings = ActiveAppointmentsResult & {
-  breakdown: ActiveAppointmentsResult["breakdown"] & {
-    /** Live sessions that have started and not ended, on a webinar the user hosts or a webinar or class they co-host. */
-    sessionsUnderWay: number;
-    /** Ended webinar or class sessions they host or co-host whose attendance the outcome sweep has not classified. */
-    sessionsAwaitingOutcome: number;
-    /** Free extra sessions they host or co-host that have not been closed, whatever their class or mentorship has become. */
-    extraSessions: number;
-  };
-};
-
-/** "1 session under way", "2 sessions under way"; null for none. */
-const sessionPhrase = (count: number, state: string) =>
-  count > 0
-    ? `${count} ${count === 1 ? "session" : "sessions"} ${state}`
-    : null;
-
-/**
- * Bookings the user still hosts or co-hosts as an expert; null with no expert
- * profile. Both erasure doors refuse with ERASURE_BLOCKED_ACTIVE_APPOINTMENTS
- * while any is open: a scrubbed expert cannot sign in to deliver or cancel.
- */
-export async function hostedBookingsForUser(
-  db: PrismaLike,
-  userId: string,
-  now: Date = new Date(),
-): Promise<HostedBookings | null> {
-  const profile = await db.expertProfile.findFirst({
-    where: { userId },
-    select: { id: true },
-  });
-  if (!profile) return null;
-  const acceptedCoHost = {
-    collaborators: {
-      some: { expertProfileId: profile.id, status: "ACCEPTED" as const },
-    },
-  };
-  const hostsOrCoHosts = {
-    OR: [{ expertProfileId: profile.id }, acceptedCoHost],
-  };
-  const [open, sessionsUnderWay, sessionsAwaitingOutcome, extraSessions] =
-    await Promise.all([
-      checkActiveAppointments(profile.id, db, "removal", now),
-      // The removal rule counts a hosted webinar while `startsAt >= now` and a
-      // co-hosted session while `startsAt > now`. Each arm here starts where that
-      // one stops, on the same `now`, and runs until the session ends.
-      db.appointmentOccurrence.count({
-        where: {
-          ...LIVE_SLOT_WHERE,
-          endsAt: { gt: now },
-          OR: [
-            {
-              startsAt: { lt: now },
-              appointment: {
-                deletedAt: null,
-                webinar: { webinarPlan: { expertProfileId: profile.id } },
-              },
-            },
-            {
-              startsAt: { lte: now },
-              appointment: {
-                deletedAt: null,
-                OR: [
-                  { webinar: { webinarPlan: acceptedCoHost } },
-                  { class: { classPlan: acceptedCoHost } },
-                ],
-              },
-            },
-          ],
-        },
-      }),
-      // Classified means moved off SCHEDULED by the outcome sweep, about an hour after the end; until
-      // then the verdict reads the hosts' presence, which the scrub would take their id off.
-      db.appointmentOccurrence.count({
-        where: {
-          deletedAt: null,
-          isTentative: false,
-          completionStatus: "SCHEDULED",
-          endsAt: { lte: now },
-          appointment: {
-            deletedAt: null,
-            OR: [
-              { webinar: { webinarPlan: hostsOrCoHosts } },
-              { class: { classPlan: hostsOrCoHosts } },
-            ],
-          },
-        },
-      }),
-      db.appointmentOccurrence.count({
-        where: {
-          deletedAt: null,
-          isTentative: false,
-          completionStatus: "SCHEDULED",
-          appointment: {
-            deletedAt: null,
-            extraOf: {
-              is: {
-                OR: [
-                  { class: { classPlan: hostsOrCoHosts } },
-                  {
-                    mentorship: {
-                      mentorshipPlan: { expertProfileId: profile.id },
-                    },
-                  },
-                ],
-              },
-            },
-          },
-        },
-      }),
-    ]);
-  const held = sessionsUnderWay + sessionsAwaitingOutcome + extraSessions;
-  const details = [
-    open.details,
-    sessionPhrase(sessionsUnderWay, "under way"),
-    sessionPhrase(
-      sessionsAwaitingOutcome,
-      "ended and awaiting the attendance check",
-    ),
-    extraSessions > 0
-      ? `${extraSessions} extra ${extraSessions === 1 ? "session" : "sessions"} not finished`
-      : null,
-  ];
-  return {
-    hasActive: open.hasActive || held > 0,
-    total: open.total + held,
-    breakdown: {
-      ...open.breakdown,
-      sessionsUnderWay,
-      sessionsAwaitingOutcome,
-      extraSessions,
-    },
-    details: details.filter(Boolean).join(", ") || undefined,
   };
 }
 

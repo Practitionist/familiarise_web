@@ -5,7 +5,7 @@ import { handleCheckout } from "@/lib/payments/checkout";
 import {
   classifyError,
   logClassifiedError,
-  isBusinessErrorCode,
+  isBusinessRefusal,
   ErrorTypes,
   withErrorReference,
 } from "@/lib/errors/classification/payment-error-classification";
@@ -24,7 +24,7 @@ import { WalletFrozenError } from "@/lib/payments/wallet-freeze";
 import { WalletInsufficientFundsError } from "@/lib/api/organizations/wallet";
 import { DomainVerificationRequiredError } from "@/lib/enterprise/governance";
 import { checkoutLimiter, applyRateLimit } from "@/lib/rate-limit";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import {
   checkoutRequestFingerprint,
   replayByIdempotencyKey,
@@ -44,10 +44,16 @@ import {
 } from "@/lib/referrals/attribution-token-shape";
 import {
   BookingRuleError,
+  NoFreeTimeError,
+  PlanStartMovedError,
+  RoomUnconfirmedError,
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import { tellExpertNoFreeTime } from "@/lib/booking/no-free-time-notice";
+import prisma from "@/lib/prisma";
+import { acceptRoomOnResume } from "@/lib/payments/checkout/mentorship-demand";
 import { releaseSupersededHolds } from "@/lib/payments/checkout/order-reuse";
 import {
   checkoutDeadline,
@@ -99,7 +105,50 @@ function isSlotTaken(error: unknown): boolean {
   return isExclusionViolation(error) || error instanceof SlotTakenError;
 }
 
+/** What a refused checkout's log line names: never the buyer. */
+type Asked = Partial<
+  Pick<CheckoutRequest, "appointmentType" | "planId" | "eventId" | "startsAt">
+>;
+
+const refusalSchema = z.object({
+  code: z.string().optional(),
+  errorType: z.string().optional(),
+});
+
+/** One line per checkout refused for a conflict or an outage, whichever branch answered it. */
+async function logRefusedCheckout(
+  answer: NextResponse,
+  asked: Asked,
+): Promise<void> {
+  if (answer.status !== 409 && answer.status !== 503) return;
+  const body = refusalSchema.safeParse(
+    await answer
+      .clone()
+      .json()
+      .catch(() => null),
+  );
+  console.warn(
+    JSON.stringify({
+      event: "checkout_refused",
+      status: answer.status,
+      code: body.data?.code ?? body.data?.errorType,
+      ...asked,
+      timestamp: new Date().toISOString(),
+    }),
+  );
+}
+
 export async function POST(req: NextRequest) {
+  const asked: Asked = {};
+  const answer = await answerCheckout(req, asked);
+  await logRefusedCheckout(answer, asked);
+  return answer;
+}
+
+async function answerCheckout(
+  req: NextRequest,
+  asked: Asked,
+): Promise<NextResponse> {
   const deadline = checkoutDeadline();
   // #828 — hoisted so the P2002 catch can replay without re-reading the
   // (already consumed) request body.
@@ -127,6 +176,8 @@ export async function POST(req: NextRequest) {
     if (read.error) return read.error;
     const body = read.body;
     const input = checkoutSchema.parse(body);
+    const { appointmentType, planId, eventId, startsAt } = input;
+    Object.assign(asked, { appointmentType, planId, eventId, startsAt });
     if (!input.clientIdempotencyKey) {
       return NextResponse.json(
         {
@@ -160,7 +211,16 @@ export async function POST(req: NextRequest) {
         validatedData.clientIdempotencyKey,
         fingerprint,
         validatedData.shownTotalPaise,
+        // The hours may have gone, or the plan changed, since this order was made; a refusal leaves the order as it is.
+        (mentorshipId) =>
+          acceptRoomOnResume(prisma, {
+            data: validatedData,
+            userId: session.user.id,
+            mentorshipId,
+          }),
       ).catch((cause: unknown) => {
+        // A refusal is the answer; only a fault is a failed lookup.
+        if (isBusinessRefusal(cause)) throw cause;
         throw new Error("Checkout replay lookup failed", { cause });
       });
     const replay = await lookUpKey();
@@ -489,11 +549,18 @@ export async function POST(req: NextRequest) {
     // #1467 entitlement codes — paging as a checkout incident. Report it the
     // way the modelled refusals inside handleCheckout are reported instead.
     let errorId: string | undefined;
-    if (isBusinessErrorCode((error as { code?: unknown } | null)?.code)) {
+    if (isBusinessRefusal(error)) {
       reportSentryError(error, { subsystem: "checkout", expected: true });
     } else {
       errorId =
         reportSentryError(error, { subsystem: "checkout" }) || undefined;
+    }
+    if (
+      error instanceof NoFreeTimeError &&
+      error.reach === "AT_ALL" &&
+      replayUserId
+    ) {
+      await tellExpertNoFreeTime(error.mentorshipPlanId, { id: replayUserId });
     }
     const classified = classifyError(error, "Checkout failed");
     logClassifiedError("Checkout", classified, error);
@@ -512,6 +579,16 @@ export async function POST(req: NextRequest) {
         errorType: classified.errorType,
         // #1834 — additive: the booking rule's own code (e.g. ENROLMENT_CLOSED), as bookingRuleResponse sends it.
         ...(error instanceof BookingRuleError ? { code: error.code } : {}),
+        // The count the buyer must accept, as this checkout judged it.
+        ...(error instanceof RoomUnconfirmedError ? error.room : {}),
+        // The start the plan gets instead of the one asked for.
+        ...(error instanceof PlanStartMovedError
+          ? {
+              nextStartsAt: error.nextStartsAt,
+              zone: error.zone,
+              afterRenewedPlan: error.afterRenewedPlan,
+            }
+          : {}),
         ...(error instanceof DiscountExhaustedError
           ? {
               code: error.code,

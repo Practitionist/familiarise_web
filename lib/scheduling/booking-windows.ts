@@ -39,6 +39,10 @@ export interface GridAtomInput {
   outsideCoHostHours?: boolean;
   /** Time the host has not published, sent only to say a co-host has closed it. */
   hostClosed?: boolean;
+  /** The signed-in buyer's own session covers it. */
+  viewerBusy?: boolean;
+  /** "Proposed to Charlotte", on the host's own read. */
+  proposed?: string;
   slotId?: string;
   dateInISO?: string;
   availabilityWindowId?: string;
@@ -48,6 +52,11 @@ export interface GridAtomInput {
   localEndTime?: string;
   type?: "WEEKLY" | "CUSTOM";
 }
+
+/** Time the host has published: a booking or a co-host's closed time outside the hours comes as a cell of its own. */
+export const isPublishedCell = (
+  cell: Pick<GridAtomInput, "availabilityWindowId" | "hostClosed">,
+): boolean => cell.availabilityWindowId !== "" && cell.hostClosed !== true;
 
 function normalizeAtom(
   atom: GridAtomInput,

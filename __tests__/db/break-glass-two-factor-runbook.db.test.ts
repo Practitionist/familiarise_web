@@ -5,7 +5,7 @@ import path from "node:path";
 import { Client } from "pg";
 import type { PlatformRole } from "@prisma/client";
 import prisma from "../../lib/prisma";
-import { emailOtpVerificationIdentifiers } from "../../lib/auth/account-lifecycle";
+import { emailOtpVerificationIdentifiers } from "../../lib/auth/verification-rows";
 import { assertDisposableDatabase } from "./guard";
 
 const RUNBOOK = "docs/enterprise/50-operations/02-runbooks.md";

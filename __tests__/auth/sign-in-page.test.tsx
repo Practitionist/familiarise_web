@@ -5,9 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+const nav = vi.hoisted(() => ({ query: "" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.query),
 }));
 const signInEmail = vi.hoisted(() => vi.fn());
 const signInPasskey = vi.hoisted(() => vi.fn());
@@ -31,6 +32,7 @@ const scrolledIntoView = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  nav.query = "";
   window.HTMLElement.prototype.scrollIntoView = scrolledIntoView;
   domainCheck.mockResolvedValue({ ok: true, json: async () => ({}) });
   vi.stubGlobal("fetch", domainCheck);
@@ -121,4 +123,15 @@ describe("the company sign-in button", () => {
     );
     expect(screen.queryByText("Work or staff sign-in") === null).toBe(enforced);
   });
+});
+
+it("takes the page they were on their way to along to the password reset", () => {
+  nav.query = "callbackUrl=%2Fcheckout%2Fp-1";
+  render(<SignInForm />);
+  expect(
+    screen.getByRole("link", { name: /forgot password/i }),
+  ).toHaveAttribute(
+    "href",
+    "/auth/forgot-password?callbackUrl=%2Fcheckout%2Fp-1",
+  );
 });

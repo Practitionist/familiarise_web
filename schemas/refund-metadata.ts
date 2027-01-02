@@ -45,10 +45,22 @@ export const refundMetadataSchema = z
     /** Who asked for the refund; null is the expert, ops or a sweep. */
     initiatedByUserId: z.string().nullable(),
     source: z.string(),
+    /** How many sessions an ops credit return gave back. */
+    sessions: z.number().int().positive(),
     /** The reservation row id the gateway refund carries in its notes. */
     reservationId: z.string(),
     /** The `receipt` its gateway request carries, so a resend is the same request. */
     gatewayReceipt: z.string(),
+    /** The speed its gateway request asks for, when not normal; the gateway's own event writes it too. */
+    speedRequested: z.enum(["normal", "optimum"]).nullable(),
+    /** No later try can work, so the first failure goes to a person. */
+    refusedForGood: z.boolean(),
+    /** The gateway's own word for a pending refund, while it is a status nobody has mapped. */
+    unknownStatus: z.string().nullable(),
+    /** The bank's own reference (ARN, RRN or UTR), as the gateway gave it or as staff recorded their transfer. */
+    bankReference: z.string(),
+    /** The day staff made the transfer a `bank_` refund records. */
+    sentOn: z.string(),
     seatIntent: seatIntentSchema,
     settledOwed: handSettledOwedSchema,
     settledOwedRestored: z.boolean(),
@@ -59,6 +71,15 @@ export const refundMetadataSchema = z
     paysSession: paidSessionPartSchema,
     /** Session credit a ₹0 credit return restored, in paise. */
     restoredPaise: z.number(),
+    /** On a booking its member paid whole: how much of the session's price this ₹0 refund gave back, and the member's money a person named. */
+    memberPaid: z.object({
+      pricePaise: z.number().int().nonnegative(),
+      /** What went back to the member's own payment for it. */
+      sentPaise: z.number().int().nonnegative(),
+      /** What of a charge not paid yet it cancelled. */
+      cancelledPaise: z.number().int().nonnegative().optional(),
+      askedPaise: z.number().int().positive().optional(),
+    }),
     /** The gateway refund's whole amount when only the part the sale could still bear was booked on this row. */
     gatewayAmountPaise: z.number().int().positive(),
   })

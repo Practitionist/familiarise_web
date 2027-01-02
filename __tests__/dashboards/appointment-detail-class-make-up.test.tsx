@@ -11,7 +11,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import "../fixtures/detail-page-mocks";
-import { detailWorld } from "../fixtures/detail-page-modules";
+import { detailCalls, detailWorld } from "../fixtures/detail-page-modules";
 import {
   expert,
   later,
@@ -32,6 +32,26 @@ vi.mock("@/lib/prisma", async () =>
 vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
 }));
+// The callout's exit door, as the page hands it over.
+const exitDoor = vi.hoisted(() => ({
+  exit: undefined as NeedsYouCalloutProps["exitSeries"],
+}));
+vi.mock(
+  "../../components/appointments/detail/NeedsYouCallout",
+  async (original) => {
+    const actual =
+      await original<
+        typeof import("../../components/appointments/detail/NeedsYouCallout")
+      >();
+    return {
+      ...actual,
+      NeedsYouCallout: (props: NeedsYouCalloutProps) => {
+        exitDoor.exit = props.exitSeries;
+        return <actual.NeedsYouCallout {...props} />;
+      },
+    };
+  },
+);
 // The list keeps row actions in a closed menu and past rows folded; print each
 // row's actions and the number the page gives it, so the page's own gating
 // and numbering are what the test reads.
@@ -64,6 +84,7 @@ vi.mock("../../components/appointments/detail/SessionSchedule", () => ({
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppointmentDetailClient } from "@/components/appointments/detail/AppointmentDetailClient";
+import type { NeedsYouCalloutProps } from "@/components/appointments/detail/NeedsYouCallout";
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
@@ -294,4 +315,17 @@ describe("a class's session numbers on the booking page", () => {
       expect(html).toContain("<li>occ-ahead is #3</li>");
     },
   );
+});
+
+it("a learner who leaves through the exit right gets the page from the server, never the refused read", async () => {
+  await page(stored([delivered, owed, ahead]), "learner");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ removed: true })),
+  );
+  expect(await exitDoor.exit?.exit(undefined)).toBe("left");
+  vi.unstubAllGlobals();
+
+  expect(detailCalls.refresh).toHaveBeenCalledTimes(1);
+  expect(detailCalls.invalidateQueries).not.toHaveBeenCalled();
 });

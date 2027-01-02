@@ -108,6 +108,8 @@ function makeWorld(legPaise: number) {
       ),
     },
     payment: {
+      // No payment of a member's stands beside it.
+      findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       update: vi.fn(
         async ({
@@ -140,6 +142,9 @@ function makeWorld(legPaise: number) {
       findUnique: vi.fn().mockResolvedValue(null),
     },
     orgMembership: { findFirst: vi.fn().mockResolvedValue(null) },
+    billingAccount: {
+      findUnique: vi.fn().mockResolvedValue({ fundingSource: "WALLET" }),
+    },
     organization: {
       findUnique: vi
         .fn()

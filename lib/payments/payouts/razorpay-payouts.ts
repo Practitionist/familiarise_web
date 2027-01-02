@@ -11,6 +11,7 @@ import {
   reportSentryMessage,
 } from "@/lib/observability/report";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { goLiveProblem } from "@/lib/payments/go-live";
 import { PaymentError } from "@/lib/payments/core/types";
 import crypto from "crypto";
 import { z } from "zod";
@@ -143,6 +144,7 @@ export interface RazorpayPayout {
 export type RazorpayPayoutStatus =
   | "queued"
   | "pending"
+  | "scheduled"
   | "processing"
   | "processed"
   | "reversed"
@@ -940,36 +942,6 @@ export class RazorpayPayoutsService {
     return JSON.parse(payload);
   }
 
-  /**
-   * Map RazorpayX payout status to our internal status.
-   *
-   * The four terminal RazorpayX states are `processed`, `rejected`,
-   * `cancelled`, `reversed` and `failed`; `queued`, `pending` and `processing`
-   * are intermediate.
-   * https://razorpay.com/docs/x/payouts/status-details/
-   */
-  mapPayoutStatus(
-    status: RazorpayPayoutStatus,
-  ): "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED" {
-    switch (status) {
-      case "queued":
-      case "pending":
-        return "PENDING";
-      case "processing":
-        return "PROCESSING";
-      case "processed":
-        return "COMPLETED";
-      case "reversed":
-      case "rejected":
-      case "failed":
-        return "FAILED";
-      case "cancelled":
-        return "CANCELLED";
-      default:
-        return "PENDING";
-    }
-  }
-
   // ============================================
   // Utility Methods
   // ============================================
@@ -1049,6 +1021,9 @@ export function missingLivePayoutSettings(): string[] {
       missing.push(`RAZORPAYX_WEBHOOK_SECRET (same as ${name})`);
     }
   }
+  // Live payouts must know which money is practice money before one leaves.
+  const goLive = goLiveProblem();
+  if (goLive) missing.push(goLive);
   return missing;
 }
 

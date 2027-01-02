@@ -12,6 +12,7 @@ const show = (cover: string | null) =>
       cover={cover}
       expert={null}
       price={<p>₹1,000</p>}
+      phonePrice={<p>₹1,000 on a phone</p>}
     />,
   ).container;
 
@@ -31,4 +32,18 @@ it("leaves no empty frame when the expert uploaded none", () => {
   const container = show(null);
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("[class*='aspect-']")).toBeNull();
+});
+
+it("shows the price and the action above the picture on a phone, and the card on a wide screen", () => {
+  const container = show("https://cdn.example/cover.webp");
+  const phone = screen.getByText("₹1,000 on a phone");
+  expect(phone.parentElement).toHaveClass("lg:hidden");
+  expect(screen.getByText("₹1,000").parentElement).toHaveClass(
+    "hidden",
+    "lg:block",
+  );
+  expect(
+    phone.compareDocumentPosition(container.querySelector("img") as Node) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });

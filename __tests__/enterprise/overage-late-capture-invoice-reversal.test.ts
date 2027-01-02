@@ -30,6 +30,8 @@ vi.mock("../../lib/prisma", () => {
     overageEvent: { findFirst: vi.fn() },
     organizationInvoice: {
       findUnique: vi.fn(),
+      // No other invoice of the organisation is credited down to nothing.
+      findMany: vi.fn(async () => []),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   };

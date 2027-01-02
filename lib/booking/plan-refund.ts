@@ -134,7 +134,7 @@ export async function takenOffByName(
   return new Set(occurrenceIds.filter((id) => named.has(id)));
 }
 
-/** Of a plan's outage voids, those a refund paid by name while the session came off the plan: support's, or an incident's cash. */
+/** Of these sessions of a plan, those a refund paid by name while the session came off the plan: support's, or an incident's cash. */
 export async function outagesRefundedByName(
   tx: Pick<Tx, "supportFinancialRecommendation" | "incidentRemedy">,
   paymentId: string,

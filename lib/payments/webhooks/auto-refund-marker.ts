@@ -150,6 +150,16 @@ export function autoRefundPendingDescription(reason: string): string {
   return `${AUTO_REFUND_PENDING_PREFIX} ${reason}. Booking NOT confirmed.`;
 }
 
+/** A capture refunded in full at once: its marker, with no pending step. */
+export function autoRefundedDescription(reason: string): string {
+  return `${AUTO_REFUNDED_PREFIX} ${reason}. Booking NOT confirmed.`;
+}
+
+/** A row left to a person: `rest` is the reason and what it means for the booking. */
+export function manualRecoveryDescription(rest: string): string {
+  return `${MANUAL_RECOVERY_PREFIX} ${rest}`;
+}
+
 function swapPrefix(pending: string, prefix: string): string {
   return pending.startsWith(AUTO_REFUND_PENDING_PREFIX)
     ? `${prefix}${pending.slice(AUTO_REFUND_PENDING_PREFIX.length)}`

@@ -20,6 +20,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import prisma from "@/lib/prisma";
+import { PAID_BY_MEMBER_WHERE } from "@/lib/payments/billing/paid-by-member";
 import { buildSupportContext } from "@/lib/support/context";
 import { decideEscalation } from "@/lib/support/escalation";
 
@@ -91,7 +92,8 @@ it("reads only the caller's own payment on a group session", async () => {
   ).toEqual({
     userId: "u-learner-2",
     paymentStatus: "SUCCEEDED",
-    amountPaise: { gt: 0 },
+    // Or one of ₹0 whose price they paid themselves past their organisation's limit.
+    OR: [{ amountPaise: { gt: 0 } }, PAID_BY_MEMBER_WHERE],
   });
 });
 

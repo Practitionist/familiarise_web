@@ -179,6 +179,7 @@ async function readPayments(userId: string): Promise<SectionBody<"payments">> {
       amountPaise: true,
       paymentStatus: true,
       paymentGateway: true,
+      paymentMethod: true,
       createdAt: true,
     },
   });
@@ -189,6 +190,7 @@ async function readPayments(userId: string): Promise<SectionBody<"payments">> {
       currency: SETTLEMENT_CURRENCY,
       paymentStatus: row.paymentStatus,
       paymentGateway: row.paymentGateway,
+      paymentMethod: row.paymentMethod,
       createdAt: row.createdAt.toISOString(),
     })),
   };

@@ -17,6 +17,9 @@ export const expertDemandSchema = z.object({
   bookedShare: z.number().min(0).max(1).nullable(),
   /** Distinct learners waiting on a taken time ahead. */
   learnersWaiting: z.number().int().nonnegative(),
+  /** Paid mentorship sessions without a time in the coming plan weeks, and how many fit the open hours together. */
+  owedSessions: z.number().int().nonnegative(),
+  owedSessionsThatFit: z.number().int().nonnegative(),
 });
 
 export type ExpertDemand = z.infer<typeof expertDemandSchema>;

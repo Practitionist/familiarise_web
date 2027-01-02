@@ -15,11 +15,11 @@ import "dotenv/config";
 import { randomBytes } from "node:crypto";
 
 import prisma from "../lib/prisma";
-import { auth } from "../lib/auth";
 import {
   createBackofficeUser,
   sendOperatorSetupLink,
 } from "../lib/auth/operators";
+import { storedVerificationIdentifier } from "../lib/auth/verification-rows";
 import { getAppUrl } from "../lib/url";
 
 function arg(name: string): string | undefined {
@@ -54,12 +54,13 @@ async function main(): Promise<void> {
 
   if (printLink) {
     // The same verification row requestPasswordReset writes, without the email.
-    const ctx = await auth.$context;
     const token = randomBytes(24).toString("base64url");
-    await ctx.internalAdapter.createVerificationValue({
-      identifier: `reset-password:${token}`,
-      value: operator.userId,
-      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+    await prisma.verification.create({
+      data: {
+        identifier: storedVerificationIdentifier(`reset-password:${token}`),
+        value: operator.userId,
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+      },
     });
     console.log(`Set-password link (30 minutes, single use):`);
     console.log(`  ${getAppUrl()}/auth/reset-password?token=${token}`);

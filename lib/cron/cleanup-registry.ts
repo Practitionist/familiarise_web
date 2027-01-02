@@ -9,7 +9,7 @@ import {
   statusFor,
   type CleanupRouteHandlers,
 } from "@/lib/cron/cleanup-route";
-import { parseDateParam } from "@/lib/cron/date-param";
+import { parseDateParam, parseResumeParam } from "@/lib/cron/date-param";
 import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
@@ -1538,6 +1538,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.opsProposalsDeleted +
             r.bookingHistoryDeleted +
             r.ledgerReportsDeleted +
+            r.paymentViewsDeleted +
             r.referralSignalsNulled +
             r.payerSignalsNulled,
           errors: r.errors.length,
@@ -1819,13 +1820,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         run: async (req, { startedAt }) => {
           const { runReconcileGatewaySettlements } =
             await import("@/jobs/reconcile/reconcile-gateway-settlements");
-          // A manual caller may name one IST day (?date=YYYY-MM-DD) to read again.
+          // A manual caller may name one IST day (?date=YYYY-MM-DD) to read again, and go on
+          // where its last run stopped with that run's `resume` (?skip=N or ?after=<settlement>).
           const date = parseDateParam(req);
-          return runReconcileGatewaySettlements(
-            startedAt,
-            undefined,
-            date === undefined ? {} : { date },
-          );
+          const from = parseResumeParam(req);
+          return runReconcileGatewaySettlements(startedAt, undefined, {
+            ...(date === undefined ? {} : { date }),
+            ...(from === undefined ? {} : { from }),
+          });
         },
         needsAttention: (r) =>
           r.byStatus.AMOUNT_MISMATCH +
@@ -2511,6 +2513,42 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin learner-follow-ups
+  "learner-follow-ups": {
+    meta: {
+      title: "Learner follow-ups",
+      description:
+        "Ask each learner once for a review after their last session, and tell them once, a week before, that a mentorship ends",
+      operatorDescription:
+        "Asks each learner once for a review after a booking, and tells them once that a mentorship ends in a week",
+      category: "Appointments",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun: "Hourly and bounded; its two first reads are the probe.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "learner-follow-ups",
+        run: async () => {
+          const { sendLearnerFollowUps } =
+            await import("@/lib/booking/learner-follow-ups");
+          return sendLearnerFollowUps();
+        },
+        summarize: (r) => ({
+          reviewsAsked: r.reviewsAsked,
+          endingsTold: r.endingsTold,
+          failed: r.failed,
+          hasMore: r.hasMore,
+        }),
+        items: (r) => ({
+          processed: r.reviewsAsked + r.endingsTold,
+          errors: r.failed,
+        }),
+        failureMessage: "Failed to send learner follow-ups",
+      }),
+  },
+
   // @cleanup-twin drain-email-outbox
   "drain-email-outbox": {
     meta: {
@@ -2607,7 +2645,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       description:
         "Fold chat dirty marks, then align due Stream channels with the database",
       operatorDescription:
-        "Keeps every chat's members, read-only state and deletion in line with bookings, collaborators and organisations",
+        "Keeps every chat in line with bookings, teams and organisations, and takes learners whose seat ended out of open event rooms",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -2641,12 +2679,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           channelsUnfrozen: r.channelsUnfrozen,
           channelsPurged: r.channelsPurged,
           purgesPending: r.purgesPending,
+          roomMembersOwed: r.roomMembersOwed,
+          roomsFailed: r.roomsFailed,
           stopped: r.stopped ?? null,
         }),
-        status: (r) => (r.rowsFailed > 0 ? 207 : 200),
+        status: (r) => (r.success ? 200 : 207),
         items: (r) => ({
           processed: r.rowsReconciled,
-          errors: r.rowsFailed,
+          errors: r.rowsFailed + r.roomsFailed,
         }),
         failureMessage: "Failed to reconcile chat channels",
       }),
@@ -3024,7 +3064,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             await import("@/scripts/cleanup/sweep-abandoned-overage-charges");
           return sweepAbandonedOverageCharges({ limit: parseLimitParam(req) });
         },
-        summarize: (r) => ({ scanned: r.scanned, failed: r.failed }),
+        summarize: (r) => ({
+          scanned: r.scanned,
+          writtenOff: r.writtenOff,
+          failed: r.failed,
+        }),
         failureMessage: "Failed to sweep abandoned overage charges",
       }),
   },
@@ -3061,6 +3105,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           scanned: r.scanned,
           recredited: r.recredited,
+          refundedToCard: r.refundedToCard,
           stillFailing: r.stillFailing,
           mismatched: r.mismatched,
           closed: r.closed,

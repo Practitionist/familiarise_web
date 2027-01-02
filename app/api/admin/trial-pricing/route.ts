@@ -17,6 +17,7 @@ import {
   getMinTrialPriceInPaise,
   PRICING_CONFIG_ID,
 } from "@/lib/trials/pricing-config";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   const auth = await requireBackofficeSurface("trialPricing.manage");
@@ -24,7 +25,7 @@ export async function GET() {
 
   try {
     const minTrialPricePaise = await getMinTrialPriceInPaise();
-    return NextResponse.json({ minTrialPricePaise });
+    return NextResponse.json(withAmountCurrency({ minTrialPricePaise }));
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(

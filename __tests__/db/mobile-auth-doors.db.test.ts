@@ -4,7 +4,12 @@
  * configuration and a real Postgres.
  */
 
-import { createHash, createSign, generateKeyPairSync } from "node:crypto";
+import {
+  createHash,
+  createSign,
+  generateKeyPairSync,
+  randomUUID,
+} from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => {
@@ -130,6 +135,9 @@ import {
   undoEmailChange,
 } from "../../lib/auth/email-change";
 import { cleanupAuthTokens } from "../../lib/auth/cleanup-auth-tokens";
+import { holdOpen } from "./erasure-harness";
+import { waitForLockWaiters } from "./seed";
+import { revokeAllUserSessions } from "../../lib/auth/session-revoke";
 import { STEP_UP_WINDOW_MS } from "../../lib/auth/step-up";
 import prisma from "../../lib/prisma";
 import { forwardedRequest } from "../mobile/harness";
@@ -406,6 +414,29 @@ describe("sign-up and the code", () => {
     });
   });
 
+  it("mails no code that was asked for before all sessions ended", async () => {
+    await register(lena, "another-good-password-1");
+    await runTasks();
+    world.mail.length = 0;
+    const resend = () =>
+      post(resendCode.POST, "/auth/resend-code", { email: lena });
+    const { id } = await userRow(lena);
+    const revocation = await holdOpen((tx) => revokeAllUserSessions(tx, id));
+    let sent: Promise<void> | undefined;
+    try {
+      expect((await resend()).status).toBe(202);
+      sent = runTasks();
+      await waitForLockWaiters(1);
+    } finally {
+      await revocation.release();
+    }
+    await sent;
+    expect(world.mail).toEqual([]);
+    expect((await resend()).status).toBe(202);
+    await runTasks();
+    expect(lastCode("verify", lena)).toMatch(/^\d{6}$/);
+  });
+
   it("sends at most 5 codes an hour to one address, from any network", async () => {
     const resend = (from: string) =>
       post(resendCode.POST, "/auth/resend-code", { email: lena }, { ip: from });
@@ -469,8 +500,9 @@ describe("sign-in", () => {
       expect((await refusal(await logIn(lena))).code).toBe(
         "EMAIL_NOT_VERIFIED",
       );
+      // Each sign-in replaces the code after its answer, so the next one waits for that.
+      await runTasks();
     }
-    await runTasks();
     expect((await verify(lena, lastCode("verify", lena))).status).toBe(200);
   });
 
@@ -795,6 +827,49 @@ describe("Google", () => {
     expect(
       (await withGoogle(googleToken({ ...claims(), jti: "2" }))).status,
     ).toBe(200);
+  });
+
+  it("is refused when all sessions end while it runs, with Google or a password, and works right after", async () => {
+    await customer(gmail);
+    const { id } = await prisma.user.findUniqueOrThrow({
+      where: { email: gmail },
+    });
+    const endAll = async () => {
+      await revokeAllUserSessions(prisma, id);
+      return null;
+    };
+    for (const signInNow of [
+      () => withGoogle(googleToken({ ...claims(), jti: randomUUID() })),
+      () => logIn(gmail),
+    ]) {
+      world.sso.mockImplementationOnce(endAll);
+      expect(await refusal(await signInNow())).toMatchObject({
+        status: 401,
+        code: "UNAUTHENTICATED",
+      });
+      expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
+      expect((await signInNow()).status).toBe(200);
+    }
+  });
+
+  it("leaves no link when the sign-in fails unexpectedly after all sessions ended", async () => {
+    await customer(gmail);
+    const { id } = await prisma.user.findUniqueOrThrow({
+      where: { email: gmail },
+    });
+    const links = () =>
+      prisma.account.count({ where: { userId: id, providerId: "google" } });
+    let written = 0;
+    // Asked first before the link is written, then before the session is.
+    world.sso.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+      written = await links();
+      await revokeAllUserSessions(prisma, id);
+      throw new Error("the sign-in rules could not be read");
+    });
+    const answer = await withGoogle(googleToken(claims()));
+    expect(answer.status).toBeGreaterThanOrEqual(400);
+    expect(written).toBe(1);
+    expect(await links()).toBe(0);
   });
 
   it("keeps no ID token, at the link or a later sign-in", async () => {

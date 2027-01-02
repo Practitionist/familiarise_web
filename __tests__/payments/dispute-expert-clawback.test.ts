@@ -33,6 +33,9 @@
 
 import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { noDisputeEmails } from "../fixtures/no-dispute-emails";
+// The dispute notice email is its own suite's; here it stages nothing.
+vi.mock("../../lib/email/senders/money", () => noDisputeEmails());
 import type {
   DisputeStatus,
   EarningStatus,
@@ -164,6 +167,8 @@ interface PaymentRow {
   amountPaise: number;
   organizationId: string | null;
   billingAccountId: string | null;
+  /** No dispute row is read back through the payment here. */
+  disputes: never[];
 }
 
 interface DisputeRow {
@@ -211,8 +216,12 @@ const store: {
 
 function makeTxStub() {
   return {
+    // The lock of a seat behind the payment; this one has none.
+    $queryRaw: async () => [],
     // No Refunds-list item is raised yet; the writer itself is mocked above.
     systemEvent: { findFirst: async () => null },
+    // No unpaid invoice of the organisation has a credit note.
+    organizationInvoice: { findMany: async () => [] },
     payment: {
       findFirst: async () => null,
       findUnique: async ({ where }: { where: { id?: string } }) =>
@@ -359,6 +368,7 @@ function seedPayment(amountPaise: number): void {
     amountPaise: amountPaise,
     organizationId: null,
     billingAccountId: null,
+    disputes: [],
   });
 }
 

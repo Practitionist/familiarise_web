@@ -35,6 +35,8 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, Suspense } from "react";
+import { authHref } from "@/lib/navigation/auth-return";
+import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import { cn } from "@/utils/tailwind";
 import { AuthCardSkeleton } from "../AuthCardSkeleton";
 
@@ -50,6 +52,9 @@ function ResetPasswordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
+  const callbackUrl = safeSameOriginPath(searchParams.get("callbackUrl"));
+  const signInUrl = authHref("signin", callbackUrl);
+  const forgotPasswordUrl = authHref("forgot-password", callbackUrl);
   // Better Auth redirects here with `?error=` when the link's token is bad.
   const linkError = searchParams.get("error");
 
@@ -99,7 +104,7 @@ function ResetPasswordContent() {
       } else {
         setDone(true);
         // Replace so the single-use token URL leaves history.
-        setTimeout(() => router.replace("/auth/signin"), 3000);
+        setTimeout(() => router.replace(signInUrl), 3000);
       }
     } catch (err: unknown) {
       Sentry.captureException(
@@ -114,8 +119,8 @@ function ResetPasswordContent() {
   };
 
   const actionTargets: Partial<Record<AuthErrorAction, AuthActionTarget>> = {
-    "request-new-link": { kind: "link", href: "/auth/forgot-password" },
-    "sign-in": { kind: "link", href: "/auth/signin" },
+    "request-new-link": { kind: "link", href: forgotPasswordUrl },
+    "sign-in": { kind: "link", href: signInUrl },
     "contact-support": { kind: "link", href: `mailto:${SUPPORT_EMAIL}` },
   };
   const affordance = failure?.action ? (
@@ -144,12 +149,12 @@ function ResetPasswordContent() {
       >
         <div className="flex flex-col gap-3 sm:flex-row">
           <Link
-            href="/auth/forgot-password"
+            href={forgotPasswordUrl}
             className={cn(AUTH_PRIMARY, "sm:w-auto")}
           >
             Get a new link
           </Link>
-          <Link href="/auth/signin" className={cn(AUTH_OUTLINE, "sm:w-auto")}>
+          <Link href={signInUrl} className={cn(AUTH_OUTLINE, "sm:w-auto")}>
             Back to sign in
           </Link>
         </div>
@@ -163,7 +168,7 @@ function ResetPasswordContent() {
         title="Your password is changed"
         lead="Sign in with your new password."
       >
-        <Link href="/auth/signin" className={cn(AUTH_PRIMARY, "sm:w-auto")}>
+        <Link href={signInUrl} className={cn(AUTH_PRIMARY, "sm:w-auto")}>
           Sign in
         </Link>
       </AuthTaskPage>
@@ -256,7 +261,7 @@ function ResetPasswordContent() {
           {isLoading ? "Saving…" : "Save new password"}
         </button>
       </form>
-      <Link href="/auth/signin" className={AUTH_LINK}>
+      <Link href={signInUrl} className={AUTH_LINK}>
         Back to sign in
       </Link>
     </AuthTaskPage>

@@ -56,8 +56,13 @@ vi.mock("../../lib/prisma", () => ({
     consultation: {
       findUnique: vi.fn(async () => requestRow()),
       findUniqueOrThrow: vi.fn(async () => requestRow()),
+      // Everyone here is tied to the request; a stranger is in stranger-requests.db.test.ts.
+      findFirst: async () => ({ id: "tied" }),
     },
-    mentorship: { findUnique: vi.fn(async () => requestRow()) },
+    mentorship: {
+      findUnique: vi.fn(async () => requestRow()),
+      findFirst: async () => ({ id: "tied" }),
+    },
     orgMembership: { count: () => mockActiveExpertCount() },
     $transaction: (...a: unknown[]) => mockTransaction(...(a as [])),
   },

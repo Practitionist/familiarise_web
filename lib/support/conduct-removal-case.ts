@@ -1,5 +1,6 @@
 /** The review case a conduct removal opens, its earnings hold, and what an overturn or the 72-hour lapse owes. */
 
+import { asPersonRefunds } from "@/lib/payments/billing/paid-by-member";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import { Prisma } from "@prisma/client";
 
@@ -462,7 +463,8 @@ export async function holdSeatEarningsTx(
   }
   // A removal joining the case freezes any newer earnings, but the case already records the hold.
   const alreadyHeld =
-    activeHolds(await caseHoldEvents(tx, [args.caseId], payment.id)).length > 0;
+    activeHolds(await caseHoldEvents(tx, [args.caseId], [payment.id])).length >
+    0;
   const note = "Held while support reviews a host's removal of the attendee";
   try {
     await holdPaymentForCase(tx, {
@@ -723,7 +725,8 @@ export async function removalRefundOutstandingTx(
       ? null
       : { paymentId: payment.id, owed: "credits" };
   }
-  const balance = refundableBalancePaise(Number(payment.amountPaise), payment);
+  const money = await asPersonRefunds(tx, payment);
+  const balance = refundableBalancePaise(money.amountPaise, money);
   return balance > 0 ? { paymentId: payment.id, owed: balance } : null;
 }
 

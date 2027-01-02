@@ -7,6 +7,7 @@ import {
 } from "@/lib/backoffice/org-detail-schemas";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import {
+  readCreditedSettlements,
   readCreditUses,
   outstandingPaiseByInvoice,
 } from "@/lib/payments/billing/invoice-balance";
@@ -98,6 +99,10 @@ async function readInvoices(orgId: string): Promise<SectionBody<"invoices">> {
     prisma,
     rows.map((row) => row.id),
   );
+  const credited = await readCreditedSettlements(
+    prisma,
+    rows.map((row) => row.id),
+  );
   return {
     rows: rows.map((row) => ({
       id: row.id,
@@ -105,6 +110,7 @@ async function readInvoices(orgId: string): Promise<SectionBody<"invoices">> {
       status: row.status,
       totalPaise: Number(row.totalPaise),
       outstandingPaise: owed.get(row.id) ?? 0,
+      settledByCreditNote: credited.get(row.id)?.byCreditNote ?? false,
       creditTaken: creditOf(row.id).taken,
       creditSent: creditOf(row.id).sent,
       currency: SETTLEMENT_CURRENCY,

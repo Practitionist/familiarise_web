@@ -1,5 +1,6 @@
 "use client";
 
+import { z } from "zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -53,6 +54,12 @@ export interface ClassSessionRow {
 
 export const toDate = (v: Date | string) =>
   v instanceof Date ? v : new Date(v);
+
+/** A skipped session's answer when no money moved because the learner had not paid their own charge yet. */
+const noMoneyMoved = z.object({
+  amountRefundedPaise: z.literal(0),
+  rail: z.literal("GATEWAY"),
+});
 
 export async function postSessionAction(
   url: string,
@@ -175,7 +182,13 @@ export function useClassSessionActions({
   });
   const skip = useMutation({
     mutationFn: (id: string) => postSessionAction(`${base}/${id}/skip-make-up`),
-    onSuccess: done("Session refunded"),
+    // A learner who had not paid gets no money back: their extra charge is lower.
+    onSuccess: (answer: unknown) =>
+      done(
+        noMoneyMoved.safeParse(answer).success
+          ? "This session is taken off your extra charge"
+          : "Session refunded",
+      )(),
     onError: failed("Couldn't refund this session"),
   });
 

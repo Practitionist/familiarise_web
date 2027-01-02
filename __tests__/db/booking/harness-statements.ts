@@ -47,6 +47,17 @@ export async function statementsOf(
   return count;
 }
 
+/** The SQL of each statement sent while `run` runs, in the order it was sent. */
+export async function sqlSentBy(
+  run: () => Promise<unknown>,
+): Promise<string[]> {
+  const sent: string[] = [];
+  await observing(run, (_client, sql) => {
+    sent.push(sql);
+  });
+  return sent;
+}
+
 /** Statements in the largest transaction `run` ended, from its BEGIN to its COMMIT or ROLLBACK. */
 export async function largestTransactionOf(
   run: () => Promise<unknown>,

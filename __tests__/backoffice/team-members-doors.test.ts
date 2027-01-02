@@ -33,6 +33,7 @@ const mockDb = vi.hoisted(() => ({
   session: { deleteMany: vi.fn() },
   opsActionLog: { create: vi.fn() },
   $transaction: vi.fn(),
+  $queryRaw: async () => [],
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -205,7 +206,7 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
     expect(mockDb.verification.deleteMany).toHaveBeenCalledWith({
       where: {
         OR: [
-          { value: "op1" },
+          { value: { in: ["op1"] } },
           // The codes emailed to the address, stored under hashed identifiers.
           { identifier: { in: [expect.any(String), expect.any(String)] } },
         ],

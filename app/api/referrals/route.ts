@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth-server";
 import { getUserReferrals } from "@/lib/referrals/service";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * #674 org-scope decision: referrals are intentionally PERSONAL-ONLY.
@@ -25,7 +26,7 @@ export async function GET() {
     }
 
     const referrals = await getUserReferrals(session.user.id);
-    return NextResponse.json({ data: referrals });
+    return NextResponse.json(withAmountCurrency({ data: referrals }));
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

@@ -1,7 +1,9 @@
 // Resumes or supersedes this buyer's open PENDING order for the same booking
 // before any new gateway order is minted.
 
+import { heldOnCurrentTerms } from "@/lib/booking/entitlement";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { isParkedNotInrCapture } from "@/lib/payments/webhooks/unapplied-capture";
 import {
   flushBackupInterestNotices,
   stageNoticesForAppointmentHolds,
@@ -73,6 +75,8 @@ export interface ReusableOrder {
   appointment?: {
     occurrences: Array<{ startsAt: Date; endsAt: Date }>;
   } | null;
+  /** The plan a mentorship order holds. */
+  mentorship?: { id: string } | null;
 }
 
 /**
@@ -127,6 +131,8 @@ function startedNow(sub: {
   );
 }
 
+type ReplacedReason = "start-changed" | "payer-changed" | "terms-changed";
+
 type OpenOrderVerdict = (
   | {
       order: ReusableOrder & { discountCodeId: string | null };
@@ -134,7 +140,19 @@ type OpenOrderVerdict = (
       /** The session numbers a class order's held seat was sold; null for any other type. */
       classSessions: number[] | null;
     }
-  | { order: { id: string }; verdict: "superseded"; reason: string }
+  | {
+      /** Live, for this plan at another start, payer or terms: a buyer holds one unpaid order of a plan, so a new sale replaces it. */
+      order: { id: string; discountCodeId: string | null };
+      verdict: "replaced";
+      reason: ReplacedReason;
+    }
+  | {
+      order: { id: string; discountCodeId: string | null };
+      verdict: "superseded";
+      reason: string;
+      /** Its hold is live, so what it holds still prices this sale. */
+      releases?: true;
+    }
 ) & {
   /** The mentorship a plan order's hold is on. */
   mentorshipId: string | null;
@@ -154,13 +172,13 @@ export async function findReusablePendingOrderPayment(
   reusable: ReusableOrder | null;
   /** Lapsed holds, released seats and same-window stale-price orders — the
    *  caller EXPIRES these ("superseded") so they can neither be resumed nor
-   *  re-minted into a parallel charge, once the new sale has passed its checks. A live order for another window is
-   *  neither reused nor superseded. */
+   *  re-minted into a parallel charge, once the new sale has passed its checks. A live order for another 1:1 window is
+   *  neither reused nor superseded; one for another start, payer or terms of the same mentorship is superseded. */
   supersede: Array<{ id: string; reason: string }>;
 }> {
   const supersede: Array<{ id: string; reason: string }> = [];
   for (const entry of await classifyOpenOrders(db, params)) {
-    if (entry.verdict === "superseded") {
+    if (entry.verdict !== "same-item") {
       supersede.push({ id: entry.order.id, reason: entry.reason });
       continue;
     }
@@ -292,21 +310,24 @@ export function openOrderTargetOf(
 /**
  * What the buyer's own live orders for this target hold: the credit their
  * release would make spendable, and the discount codes each spent a use of.
- * `paymentId` is the newest of them, for the buyer to go back to.
+ * `paymentId` is the newest this checkout would resume, for the buyer to go back to.
  */
 export async function ownOpenOrderHolds(
-  db: Pick<Tx, "payment" | "referralCreditUsage">,
+  db: Pick<Tx, "payment" | "referralCreditUsage" | "$queryRaw">,
   target: OpenOrderTarget,
 ): Promise<{
   paymentId: string | null;
   creditsPaise: number;
   discountCodeIds: string[];
 }> {
-  const open = (await classifyOpenOrders(db, target)).flatMap((entry) =>
-    entry.verdict === "same-item" ? [entry.order] : [],
-  );
+  const entries = await classifyOpenOrders(db, target);
+  // An order whose capture was parked is replaced too, and its release returns what it holds.
+  const open = entries
+    .filter((entry) => entry.verdict !== "superseded" || entry.releases)
+    .map((entry) => entry.order);
   return {
-    paymentId: open[0]?.id ?? null,
+    paymentId:
+      entries.find((entry) => entry.verdict === "same-item")?.order.id ?? null,
     creditsPaise: await releasableHeldCreditsPaise(
       db,
       target.userId,
@@ -334,7 +355,8 @@ export async function ownOpenOrderMentorshipIds(
 
 /**
  * The buyer's PENDING orders for this target, newest first: lapsed holds and
- * released seats to supersede, and live same-item orders. Other windows are omitted.
+ * released seats to supersede, live same-item orders, and a mentorship's live
+ * orders at another start, payer or terms. Other 1:1 windows are omitted.
  */
 async function classifyOpenOrders(
   db: Pick<Tx, "payment">,
@@ -362,14 +384,16 @@ async function classifyOpenOrders(
       planScope = null;
   }
   if (!planScope) return [];
+  const isPlan = params.appointmentType === "MENTORSHIP";
 
   const now = new Date();
   const candidates = await db.payment.findMany({
     where: {
       userId: params.userId,
       paymentStatus: PaymentStatus.PENDING,
-      // Null-safe org equality: personal stays personal, sponsored matches sponsor.
-      organizationId: params.organizationId,
+      // Null-safe org equality: personal stays personal, sponsored matches sponsor. A plan is
+      // held once per buyer, so its order under another payer is read too, and replaced.
+      ...(isPlan ? {} : { organizationId: params.organizationId }),
       paymentGateway: params.paymentGateway,
       deletedAt: null,
       appointment: planScope,
@@ -385,6 +409,8 @@ async function classifyOpenOrders(
       isMockPayment: true,
       expiresAt: true,
       discountCodeId: true,
+      organizationId: true,
+      description: true,
       appointment: {
         select: {
           occurrences: {
@@ -401,6 +427,19 @@ async function classifyOpenOrders(
               schedulingPeriodEndsAt: true,
               createdAt: true,
               renewedFromMentorshipId: true,
+              schedulingTimezone: true,
+              sessionsPerWeek: true,
+              sessionMinutes: true,
+              sessionsTotal: true,
+              planEndsAt: true,
+              mentorshipPlan: {
+                select: {
+                  sessionsPerWeek: true,
+                  sessionDurationInHours: true,
+                  durationInMonths: true,
+                  durationInWeeks: true,
+                },
+              },
             },
           },
           participants: {
@@ -428,6 +467,18 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "hold-expired",
+        mentorshipId,
+      });
+      continue;
+    }
+    // The gateway took this order's money in another currency and it is parked: the order can take no second
+    // payment, so the buyer gets a fresh one now rather than when the hold lapses.
+    if (isParkedNotInrCapture(candidate.description)) {
+      entries.push({
+        order: candidate,
+        verdict: "superseded",
+        reason: "capture-parked",
+        releases: true,
         mentorshipId,
       });
       continue;
@@ -478,7 +529,18 @@ async function classifyOpenOrders(
         continue;
       }
     }
-    if (params.appointmentType === "MENTORSHIP") {
+    if (isPlan) {
+      const replaced = (reason: ReplacedReason) =>
+        entries.push({
+          order: candidate,
+          verdict: "replaced",
+          reason,
+          mentorshipId,
+        });
+      if ((candidate.organizationId ?? null) !== params.organizationId) {
+        replaced("payer-changed");
+        continue;
+      }
       const reqPeriod = params.schedulingPeriod ?? null;
       // Mentorship windows ride the SAME slot rows as consultations when
       // direct-slot booked, or live on `appointment.subscription` when minted
@@ -493,23 +555,26 @@ async function classifyOpenOrders(
             }
           : null);
       // Two "start now" checkouts of one plan are one item while the order's hold is live;
-      // otherwise a live order for another window or period is another booking: left alone.
+      // any other start is the buyer's new choice, and its order takes this one's place.
       const bothStartNow =
         params.startsNow === true && !!subRow && startedNow(subRow);
-      if (!bothStartNow && !!reqPeriod !== !!rowPeriod) continue;
       if (
         !bothStartNow &&
-        reqPeriod &&
-        rowPeriod &&
-        (rowPeriod.startsAt.getTime() !== reqPeriod.startsAt.getTime() ||
-          rowPeriod.endsAt.getTime() !== reqPeriod.endsAt.getTime())
+        (rowPeriod?.startsAt.getTime() !== reqPeriod?.startsAt.getTime() ||
+          rowPeriod?.endsAt.getTime() !== reqPeriod?.endsAt.getTime())
       ) {
+        replaced("start-changed");
+        continue;
+      }
+      // The page shows the offering as it is now; the order would sell it as it was.
+      if (subRow && !heldOnCurrentTerms(subRow, subRow.mentorshipPlan)) {
+        replaced("terms-changed");
         continue;
       }
     }
 
     entries.push({
-      order: candidate,
+      order: { ...candidate, mentorship: appt?.mentorship },
       verdict: "same-item",
       mentorshipId,
       classSessions:

@@ -21,6 +21,7 @@ import {
   EXPERT_VIA_COOKIE,
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 // The preview shares checkout's arithmetic, so it also refuses the inputs checkout
 // would: a non-integer or negative amount. Zero is allowed (a free plan previews a zero discount).
@@ -79,6 +80,19 @@ async function promoCapFor(
   });
 }
 
+/** The limiter's 429 with the `message` the discount field shows, since the code was never checked. */
+async function tooManyTries(limited: NextResponse): Promise<NextResponse> {
+  const seconds = Number(limited.headers.get("Retry-After"));
+  return NextResponse.json(
+    {
+      ...(await limited.json()),
+      valid: false,
+      message: `Too many tries. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+    },
+    { status: limited.status, headers: limited.headers },
+  );
+}
+
 /**
  * POST /api/discount-codes/validate
  * Validates a discount code and returns discount details
@@ -96,7 +110,7 @@ export async function POST(request: NextRequest) {
 
     // Rate limit: 10 discount validations per minute per user
     const rl = await applyRateLimit(discountLimiter, session.user.id);
-    if (rl) return rl;
+    if (rl) return tooManyTries(rl);
 
     const parsed = validateDiscountRequestSchema.safeParse(
       await request.json().catch(() => null),
@@ -204,16 +218,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json<DiscountCodeResponse>({
-      valid: true,
-      code: discountCode.code,
-      discountType: discountCode.discountType,
-      percentBps: discountCode.percentBps,
-      amountPaise: discountCode.amountPaise,
-      discountAmount,
-      maxDiscountPaise: discountCode.maxDiscountPaise,
-      message: "Discount code applied successfully",
-    });
+    return NextResponse.json<DiscountCodeResponse>(
+      withAmountCurrency({
+        valid: true,
+        code: discountCode.code,
+        discountType: discountCode.discountType,
+        percentBps: discountCode.percentBps,
+        amountPaise: discountCode.amountPaise,
+        discountAmount,
+        maxDiscountPaise: discountCode.maxDiscountPaise,
+        message: "Discount code applied successfully",
+      }),
+    );
   } catch (error) {
     // A set but unusable PLATFORM_GSTIN is a typed 503 (GST_CONFIG_INVALID), not a fault.
     if (isRefusal(error)) {

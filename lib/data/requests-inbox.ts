@@ -72,6 +72,7 @@ import {
 import {
   consultationRequestWhere,
   nextCycleMentorshipWhere,
+  openMoveWhere,
   pendingConsultationWhere,
   pendingMentorshipWhere,
   mentorshipRequestWhere,
@@ -79,6 +80,8 @@ import {
 } from "@/lib/data/needs-you";
 import { BUYER_PAYMENT_DISPLAY_SELECT } from "@/lib/data/payments-select";
 import { toPlain } from "@/lib/data/serialize";
+import { withMovingSessionsGivenUp } from "@/lib/appointments/open-move";
+import { moveSide } from "@/lib/appointments/move-side";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -397,11 +400,28 @@ function namesOf(
   };
 }
 
-function wrapperFacts(a: AppointmentRow | null, appointmentType: string) {
-  const slots = a?.occurrences ?? [];
+function wrapperFacts(
+  a: AppointmentRow | null,
+  appointmentType: string,
+  now: Date,
+) {
+  // The row's actions place or accept new times, so a session on the move counts as given up here.
+  const slots = a ? withMovingSessionsGivenUp(a, now).occurrences : [];
+  const move = a?.rescheduleRequests[0];
   return {
     appointmentType,
-    occurrences: slots,
+    occurrences: a?.occurrences ?? [],
+    reschedule: move
+      ? {
+          by: moveSide(move.initiatorRole),
+          proposedStartsAt: move.proposedTimes[0]?.startsAt ?? null,
+          originalStartsAt:
+            slots.find(isReleasedForReschedule)?.startsAt ?? null,
+          // As stored: an earlier build released the session itself.
+          releasedFirst: a?.occurrences.some(isReleasedForReschedule),
+          expiresAt: move.expiresAt,
+        }
+      : null,
     payments: (a?.payments ?? []).map(toPaymentInput),
     refunds: (a?.payments ?? []).flatMap((p) => p.refunds),
     disputes: (a?.payments ?? []).flatMap((p) => p.disputes),
@@ -463,28 +483,35 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
   // proposal's clock is its own expiry, after which the original time stays.
   const openProposal =
     row.proposal?.status === "PENDING_REVIEW" ? row.proposal : null;
-  const timed = openProposal
-    ? { ...row, deadline: openProposal.expiresAt, requestedStartPassed: false }
-    : nextAction.kind === "ALLOCATE" && nextAction.deadline
-      ? { ...row, deadline: nextAction.deadline }
-      : row;
+  let timed = row;
+  if (openProposal) {
+    timed = {
+      ...row,
+      deadline: openProposal.expiresAt,
+      requestedStartPassed: false,
+    };
+  } else if (nextAction.kind === "ALLOCATE" && nextAction.deadline) {
+    timed = { ...row, deadline: nextAction.deadline };
+  }
   const isStrandedReschedule =
     row.kind === "consultation" &&
     bookingState.state !== "REQUESTED" &&
     row.rescheduledSlotCount > 0 &&
     row.proposal === null;
-  const bucket: InboxBucket =
+  let bucket: InboxBucket = inboxBucketOf(
+    timed,
+    openProposal ? "REQUESTED" : bookingState.state,
+    now,
+    !openProposal && nextAction.kind === "ALLOCATE",
+  );
+  if (
     openProposal?.initiatorRole === "EXPERT" &&
     openProposal.proposedTimes.length > 0
-      ? "waiting-on-them"
-      : isStrandedReschedule
-        ? "answer-today"
-        : inboxBucketOf(
-            timed,
-            bookingState.state,
-            now,
-            nextAction.kind === "ALLOCATE",
-          );
+  ) {
+    bucket = "waiting-on-them";
+  } else if (isStrandedReschedule) {
+    bucket = "answer-today";
+  }
   return { ...timed, bucket };
 }
 
@@ -496,7 +523,7 @@ function consultationRow(
   // A move past its deadline reads as the original until the sweep ends it.
   const c = withLapsedRequestRestored(stored, now);
   const request = lifecycleOf({ consultation: c });
-  const facts = wrapperFacts(c.appointment, "CONSULTATION");
+  const facts = wrapperFacts(c.appointment, "CONSULTATION", now);
   const holdDeadline =
     c.status === "PENDING"
       ? requestHoldDeadline("CONSULTATION", c.requestedAt)
@@ -629,8 +656,13 @@ function mentorshipRow(
 ): InboxRowInput {
   const s = withLapsedRequestRestored(stored, now);
   const request = lifecycleOf({ mentorship: s });
-  const facts = wrapperFacts(s.appointment, "MENTORSHIP");
-  const entitlement = entitlementOf(s, now);
+  const facts = wrapperFacts(s.appointment, "MENTORSHIP", now);
+  const entitlement = entitlementOf(
+    s.appointment
+      ? { ...s, appointment: withMovingSessionsGivenUp(s.appointment, now) }
+      : s,
+    now,
+  );
   const holdDeadline =
     s.status === "PENDING"
       ? requestHoldDeadline("MENTORSHIP", s.requestedAt)
@@ -713,7 +745,7 @@ function trialRow(
   now: Date,
 ): InboxRowInput {
   const request = lifecycleOf({ trial: t });
-  const facts = wrapperFacts(t.appointment, "TRIAL");
+  const facts = wrapperFacts(t.appointment, "TRIAL", now);
   // A listed trial is a paid one awaiting payment; its pay link runs to paymentDueAt.
   const deadline =
     pendingPayLinkDeadline(t.appointment) ??
@@ -772,9 +804,35 @@ const MENTORSHIP_HOLD_MS = 30 * DAY_MS;
 
 /**
  * "Answer today" server-side, the same rule the bucket applies: the hold has
- * under 24 h left, or the first requested time is within 24 h plus the lead.
+ * under 24 h left, or the first requested time is within 24 h plus the lead;
+ * an open move has under 24 h left and is not the expert's own proposal.
  */
 function answerToday(holdMs: number, now: Date) {
+  return {
+    OR: [
+      {
+        NOT: { appointment: openMoveWhere(now) },
+        ...requestDueToday(holdMs, now),
+      },
+      {
+        appointment: {
+          rescheduleRequests: {
+            some: {
+              status: "PENDING_REVIEW" as const,
+              expiresAt: { gt: now, lt: new Date(now.getTime() + DAY_MS) },
+              NOT: {
+                initiatorRole: "EXPERT" as const,
+                proposedTimes: { some: {} },
+              },
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
+function requestDueToday(holdMs: number, now: Date) {
   return {
     OR: [
       { requestedAt: { lte: new Date(now.getTime() - (holdMs - DAY_MS)) } },
@@ -799,9 +857,9 @@ function answerToday(holdMs: number, now: Date) {
 }
 
 /**
- * An APPROVED consultation whose whole-booking reschedule ended (declined or
- * expired) after its original time was claimed by another booking: its only
- * occurrences are still `RESCHEDULED`, no live confirmed session exists, and
+ * An APPROVED consultation an earlier build released for a move that ended
+ * (declined or expired) after its original time was claimed by another booking:
+ * its only occurrences are still `RESCHEDULED`, no live confirmed session exists, and
  * no `PENDING_REVIEW` proposal remains open. Surface it in the Requests inbox
  * so the expert can allocate a replacement slot.
  */

@@ -1,3 +1,4 @@
+import { PAID_BY_MEMBER_WHERE } from "@/lib/payments/billing/paid-by-member";
 import type { Prisma } from "@prisma/client";
 
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
@@ -82,7 +83,7 @@ export const SEAT_HELD_SESSION_SELECT = {
   payment: { select: { createdAt: true } },
 } satisfies Prisma.AppointmentParticipantSelect;
 
-/** A seat's payment that a missed session's unit is owed to: paid in money, or a list price paid in referral credit. */
+/** A seat's payment that a missed session's unit is owed to: paid in money by whoever pays for it, or a list price paid in referral credit. */
 export const PAID_SEAT_PAYMENT_WHERE = {
   paymentStatus: "SUCCEEDED",
   deletedAt: null,
@@ -92,6 +93,7 @@ export const PAID_SEAT_PAYMENT_WHERE = {
       paymentIntent: { startsWith: "free_" },
       originalAmountPaise: { gt: 0 },
     },
+    PAID_BY_MEMBER_WHERE,
   ],
 } satisfies Prisma.PaymentWhereInput;
 

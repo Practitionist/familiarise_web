@@ -51,7 +51,9 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
 /compensation            My pay: earnings, share, sessions, Leave. Empty for a sponsor-only org.
 /appointments            Tabs Mine | Everyone | No time yet (?tab=unscheduled);
                          /appointments/[id] is the detail page, with /documents and
-                         /recordings beneath it.
+                         /recordings beneath it. /appointments/participants/
+                         [webinars|classes]/[id] is who joined an event this org hosts,
+                         opened from Offerings.
 /requests                Booking requests for members who deliver (an expert profile on a host org).
 /messages                Stream chat for this org's conversations only.
 /collaborations          Co-hosting: a delivering member's own plans. A viewer holding
@@ -228,6 +230,7 @@ while the page itself renders an empty state when the capability is absent.
 | `/appointments` Everyone              | —                       | `operations.read`                                                       |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
 | `/appointments` Unscheduled           | —                       | `appointments.unscheduled.read`                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/appointments/[id]`                  | —                       | on the booking, or `operations.read`                                    |   ✓   |   ✓    |    —    |    ✓    |    ✓    | on it  |  on it  |
+| `/appointments/participants/*`        | hosts the event         | `catalog.manage` or `operations.read`; removes with the former          |   ✓   |   ✓    |    —    |    ✓    |  read   |   —    |    —    |
 | `/requests`                           | `canHost`               | expert profile (others are redirected)                                  |   p   |   p    |    p    |    p    |    p    |   p    |    p    |
 | `/messages`                           | —                       | active member                                                           |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
 | `/library` Mine                       | —                       | active or suspended member                                              |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
@@ -278,8 +281,8 @@ Points the table compresses:
   overdue invoices after credit notes and part payments. "Not paid yet" on the
   charges page is the `ORG_RECEIVABLE` ledger balance, invoiced or not.
 - **Payouts.** `payouts/ready` says what a payout would gather and what would
-  refuse it. A share for one kind of session shows only while
-  `RATE_CARD_SCOPED_RESOLUTION` is on.
+  refuse it. A share for one kind of session is listed beside the
+  organisation's own.
 - **My pay and Requests are not role pages.** They follow the member's
   own expert profile, which is why the sidebar offers My pay only to
   the EXPERT role while the page also admits an OWNER who delivers.

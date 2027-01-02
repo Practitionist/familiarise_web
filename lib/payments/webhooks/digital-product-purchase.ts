@@ -16,6 +16,10 @@ import type {
   Prisma,
 } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
+import {
+  captureStamp,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   createEarningsFromPayment,
@@ -48,6 +52,11 @@ import {
   type StageRefundInput,
   type StandaloneCharge,
 } from "@/lib/payments/webhooks/standalone-sale-capture";
+import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
+import {
+  parkUnappliedCapture,
+  type ParkedCaptureOutcome,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import { isId } from "@/schemas/common/id";
 
 const RAIL = "digital-product-purchase";
@@ -66,6 +75,7 @@ const buyerNoteSchema = digitalProductChargeNotesSchema.pick({ userId: true });
 
 const PURCHASE_SELECT = {
   id: true,
+  createdAt: true,
   productId: true,
   buyerId: true,
   amountPaise: true,
@@ -86,6 +96,7 @@ const PURCHASE_SELECT = {
 
 interface SettlingPurchase {
   id: string;
+  createdAt: Date;
   productId: string;
   buyerId: string;
   amountPaise: number;
@@ -158,6 +169,7 @@ async function refundOrphanCapture(
   input: {
     orderId: string;
     gatewayPaymentId: string | undefined;
+    captureTime: CaptureTimeEvidence | undefined;
     notes: Record<string, string> | undefined;
     capturedPaise: number | undefined;
     method: string | undefined;
@@ -186,6 +198,8 @@ async function refundOrphanCapture(
     charge: resolveStandaloneCharge(RAIL, orderId, capturedPaise, input.notes),
     organizationId: null,
     gatewayPaymentId: input.gatewayPaymentId,
+    // No row dates the order; the whole capture goes back to the buyer.
+    capturedAt: input.captureTime?.at ?? new Date(),
     method: input.method,
     reason: `capture on digital product order ${orderId}; its purchase no longer exists`,
   });
@@ -266,6 +280,7 @@ async function settleProductSale(
     orderPayment: Omit<CreateEarningsParams["payment"], "appointment"> | null;
     orderId: string;
     gatewayPaymentId: string | undefined;
+    capturedAt: Date;
     method: string | undefined;
     chargedPaise: number;
     charge: StandaloneCharge;
@@ -305,7 +320,7 @@ async function settleProductSale(
       buyerCountry: CONSUMER_TAX_COUNTRY,
       ...attribution,
       paymentMethod,
-      capturedAt: new Date(),
+      capturedAt: input.capturedAt,
       description,
       ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
     });
@@ -324,7 +339,7 @@ async function settleProductSale(
         paymentIntent: orderId,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
-        capturedAt: new Date(),
+        capturedAt: input.capturedAt,
         description,
         organizationId:
           product.visibility === "PUBLIC" ? null : product.organizationId,
@@ -371,32 +386,60 @@ async function settleProductSale(
   return { kind: "settled", paymentId: payment.id };
 }
 
+/** A capture whose purchase is gone goes back to the buyer its notes name; with nobody to name, a person finds them. */
+async function settleWithoutPurchase(
+  tx: Tx,
+  input: Parameters<typeof refundOrphanCapture>[1] & {
+    currency: string | undefined;
+  },
+): Promise<
+  CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
+> {
+  const { orderId, gatewayPaymentId, capturedPaise, currency } = input;
+  Sentry.captureMessage(`[${RAIL}] captured order without row: ${orderId}`, {
+    level: "error",
+    tags: { subsystem: "payments" },
+  });
+  const back = await refundOrphanCapture(tx, input);
+  if (back || !gatewayPaymentId || capturedPaise === undefined) return back;
+  // An overlapping delivery recorded this capture first, and its refund has it.
+  const recorded = await tx.payment.findFirst({
+    where: { OR: [{ paymentIntent: orderId }, { gatewayPaymentId }] },
+    select: { id: true },
+  });
+  if (recorded) return null;
+  return {
+    kind: "parked",
+    outcome: await parkUnappliedCapture(tx, {
+      gatewayPaymentId,
+      orderId,
+      amount: capturedPaise,
+      currency: gatewayCurrencyCode(currency),
+      order: null,
+    }),
+  };
+}
+
 async function settleCapture(
   tx: Tx,
-  orderId: string,
-  gatewayPaymentId: string | undefined,
-  notes: Record<string, string> | undefined,
-  capturedPaise: number | undefined,
-  method: string | undefined,
-): Promise<CaptureOutcome | null> {
+  capture: Parameters<typeof settleWithoutPurchase>[1],
+): Promise<
+  CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
+> {
+  const {
+    orderId,
+    gatewayPaymentId,
+    notes,
+    capturedPaise,
+    method,
+    captureTime,
+  } = capture;
   const purchase: SettlingPurchase | null =
     await tx.digitalProductPurchase.findUnique({
       where: { gatewayOrderId: orderId },
       select: PURCHASE_SELECT,
     });
-  if (!purchase) {
-    Sentry.captureMessage(`[${RAIL}] captured order without row: ${orderId}`, {
-      level: "error",
-      tags: { subsystem: "payments" },
-    });
-    return refundOrphanCapture(tx, {
-      orderId,
-      gatewayPaymentId,
-      notes,
-      capturedPaise,
-      method,
-    });
-  }
+  if (!purchase) return settleWithoutPurchase(tx, capture);
 
   // Settle only on gateway truth; without a captured amount stay PENDING.
   if (capturedPaise === undefined) return null;
@@ -405,7 +448,14 @@ async function settleCapture(
     throw new Error(`[${RAIL}] invalid charged amount for order ${orderId}`);
   }
   const charge = resolveStandaloneCharge(RAIL, orderId, chargedPaise, notes);
-  const refundCapture = (paymentIntent: string, reason: string) =>
+  const stampCapture = () =>
+    captureStamp(tx, {
+      evidence: captureTime,
+      orderId,
+      gatewayPaymentId,
+      payable: purchase,
+    });
+  const refundCapture = async (paymentIntent: string, reason: string) =>
     stageRefund(tx, {
       paymentIntent,
       buyerId: purchase.buyerId,
@@ -413,6 +463,7 @@ async function settleCapture(
       charge,
       organizationId: null,
       gatewayPaymentId,
+      capturedAt: await stampCapture(),
       method,
       reason,
     });
@@ -530,6 +581,7 @@ async function settleCapture(
     orderPayment,
     orderId,
     gatewayPaymentId,
+    capturedAt: await stampCapture(),
     method,
     chargedPaise,
     charge,
@@ -569,7 +621,11 @@ export async function handleDigitalProductPurchaseSuccess(
   capturedPaise?: number,
   /** Razorpay's `method` for the capture. */
   method?: string,
-): Promise<void> {
+  /** What the door knows of when the gateway took the money. */
+  captureTime?: CaptureTimeEvidence,
+  /** The capture's currency as the gateway reported it; the dispatcher parks a foreign one before this rail. */
+  currency?: string,
+): Promise<ParkedCaptureOutcome | void> {
   // The receipt renders alongside the settled check; once settled it is null after one read.
   const [existing, receipt] = await Promise.all([
     prisma.payment.findUnique({
@@ -600,14 +656,15 @@ export async function handleDigitalProductPurchaseSuccess(
   }
 
   const { outcome, staged } = await prisma.$transaction(async (tx) => {
-    const settled = await settleCapture(
-      tx,
+    const settled = await settleCapture(tx, {
       orderId,
       gatewayPaymentId,
       notes,
       capturedPaise,
       method,
-    );
+      captureTime,
+      currency,
+    });
     // The receipt obligation commits with the sale; a crash after commit leaves it staged.
     const emails: StagedRecipientEmail[] =
       settled?.kind === "settled"
@@ -616,6 +673,7 @@ export async function handleDigitalProductPurchaseSuccess(
     return { outcome: settled, staged: emails };
   });
   if (!outcome) return;
+  if (outcome.kind === "parked") return outcome.outcome;
   // Post-commit and best effort, as the booking confirmation mints it.
   if (outcome.kind === "settled") {
     // Independent and both best effort, so neither waits on the other.

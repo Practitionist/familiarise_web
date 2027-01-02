@@ -5,6 +5,7 @@
  * app/api/admin/class-series.
  */
 
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import prisma from "@/lib/prisma";
 import {
@@ -180,8 +181,12 @@ async function readSeats(
       },
     },
   });
+  const orders = await atSessionPrice(
+    prisma,
+    participants.flatMap((p) => p.payment ?? []),
+  );
   return participants.map((p) => {
-    const pay = p.payment;
+    const pay = orders.find((order) => order.id === p.payment?.id) ?? null;
     const rail = pay ? fundingRailForIntent(pay.paymentIntent) : null;
     const valuePaise = seatValuePaise(pay, rail);
     const joinedAt = seatJoinedAt(p, pay);

@@ -37,6 +37,7 @@ import {
 import { ClientWebinarRegistration } from "./ClientWebinarRegistration";
 import { Countdown } from "./Countdown";
 import { LiveRoom } from "./LiveRoom";
+import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 import type { TWebinarPlanData, TSessionStatus } from "../types";
 
 interface WebinarDetailsProps {
@@ -49,6 +50,10 @@ interface WebinarDetailsProps {
   readonly instanceMaxParticipants: number | null;
   /** The signed-in viewer holds a seat on this webinar; read by the server. */
   readonly isRegistered: boolean;
+  /** The viewer's seat whose payment is still open; read by the server. */
+  readonly unfinishedSeat?: UnfinishedSeat | null;
+  /** Why checkout would not sell the viewer a seat again; read by the server. */
+  readonly seatRefusal?: string | null;
   /** The viewer is on this webinar's notify-me list; read by the server. */
   readonly isWaiting: boolean;
   /** Who the server rendered for, so the client can refresh on a mismatch. */
@@ -70,6 +75,8 @@ export function WebinarDetails({
   seatsTaken,
   instanceMaxParticipants,
   isRegistered,
+  unfinishedSeat,
+  seatRefusal,
   isWaiting,
   viewerUserId,
   reviews,
@@ -265,6 +272,8 @@ export function WebinarDetails({
             nextSessionDate={startsAt ?? undefined}
             sessionStatus={sessionStatus}
             isRegistered={isRegistered}
+            unfinishedSeat={unfinishedSeat}
+            seatRefusal={seatRefusal}
             isWaiting={isWaiting}
             viewerUserId={viewerUserId}
             waitlistEnabled={plan.waitlistEnabled}

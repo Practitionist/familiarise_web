@@ -99,9 +99,10 @@ export interface CaseBookingFacts {
   /** Sessions parked for ops, as the lists count them. */
   parkedSessions?: number;
   reschedule: {
-    by: "EXPERT" | "REQUESTER";
+    by: "EXPERT" | "REQUESTER" | "OPERATOR";
     proposedStartsAt: string | null;
     originalStartsAt: string | null;
+    releasedFirst?: boolean;
     expiresAt: string | null;
   } | null;
 }
@@ -118,6 +119,8 @@ export interface CasePayment {
 /** The staff view also names how the payment was funded: a credit-funded refund always returns the whole booking. */
 export interface StaffCasePayment extends CasePayment {
   rail: FundingRail;
+  /** Whose payment it is, who may not be the person who asked. */
+  buyerId: string;
   /** Who a refund goes back to, who may not be the person who asked: the organisation on its own funds, else the buyer. */
   payerName: string | null;
 }

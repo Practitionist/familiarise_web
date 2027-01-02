@@ -30,11 +30,11 @@ This document is the definitive reference for how appointment cancellation works
 
 Cancellation is one of the most architecturally nuanced flows in the booking system. On the surface it seems simple -- "delete the appointment" -- but in practice it must coordinate across four concerns: database integrity, notification delivery, payment/refund tracking, and audit trail preservation. The cancellation endpoint is designed around three strict principles:
 
-1. **The cancellation itself must never fail because of a side effect.** If a notification or a refund fails, the user still gets a successful cancellation. This is the "fire-and-forget" philosophy, and it is why the refund runs after the cancellation transaction has already committed.
+1. **A cancel stands only with its notices, and never waits for anything outside.** The bells and emails are written in the cancel's own transaction, so one that is required and can't be written stops the cancel. Sending them, and refunding, come after the commit: a failure there is tried again and never undoes the cancel.
 2. **Nothing is deleted.** The appointment, its slots and its payment records are all preserved; the cancellation is a status change plus audit fields. `Payment.appointment` is `onDelete: Restrict`, so the database refuses to delete an appointment a payment points at; the app never tries, and the trail stays intact.
 3. **Refunds are automatic and policy-driven.** The cancellation flow computes a refund from the tiers frozen onto the booking at checkout and drives it through the payment operations, without an admin in the loop.
 
-> **Refreshed 2026-08-15 (#1013).** This chapter previously described an earlier design in which cancellation deleted the appointment, required no authentication and never touched money. All three statements were false against the route, and the walkthrough, the diagrams and the record tables below have now been rewritten against it: soft-cancel under a compare-and-set guard, participant/privileged/org-admin authorization, and automatic policy-driven refunds including the whole-event fan-out for webinars and classes (#1003). Learners leave group events via participant self-leave (#1005), not appointment cancel. The refund maths described here is per session: a plan refunds each undelivered session at its own notice tier, one unit being the price over the sessions sold (`sessionsTotal`); see "How the amount is computed" below.
+> The refund maths here is per session: a plan refunds each undelivered session at its own notice tier, one unit being the price over the sessions sold (`sessionsTotal`); see "How the amount is computed" below.
 
 Here is the complete decision tree for the cancellation endpoint, from the moment a request arrives to the final response:
 
@@ -54,7 +54,9 @@ flowchart TD
     J --> K{Appointment found?}
     K -->|No| L[404 Appointment not found]
     K -->|Yes| AUTH{"Participant, privileged,\nor org admin of the funder?"}
-    AUTH -->|No| AUTH403[403 Not authorized]
+    AUTH -->|No| KNOWS{"Tied to it?"}
+    KNOWS -->|No| L
+    KNOWS -->|Yes| AUTH403[403 Not authorized]
     AUTH -->|Yes| DISP{"1:1 booking with an\nactive payment dispute?"}
     DISP -->|Yes| DISP409["409 DISPUTE_ACTIVE"]
     DISP -->|No| M["Extract notification data\n(user IDs, names, plan title, dateTime)"]
@@ -73,14 +75,15 @@ flowchart TD
     CAS -->|0| CAS409["409 NOT_CANCELLABLE"]
     CAS -->|1| U["updateMany AppointmentOccurrence:\ncompletionStatus = CANCELLED"]
     U --> U2["Close any open RescheduleRequest\n(status = DECLINED)"]
-    U2 --> W[Commit transaction]
+    U2 --> N1["stageCancelNotices()\n(bells and emails; a required one\nthat can't be written rolls back)"]
+    N1 --> W[Commit transaction]
     W --> RF{Paid 1:1 booking?}
     RF -->|Yes| RF1["Policy refund:\nprorated base x tier"]
     RF -->|No| Y
     RF1 --> Y{Webinar or Class?}
     Y -->|Yes| Z["refundWholeEventPayments()\n(webinar seats in full,\nclass seats their undelivered share)"]
     Y -->|No| X
-    Z --> X["void notifyAppointmentCancelled()\n(fire-and-forget)"]
+    Z --> X["Send the stored notices\n(a relay repeats what fails)"]
     X --> AA["Return 200\n(success, refund, eventRefund)"]
 
     style C fill:#f44336,color:#fff
@@ -116,7 +119,7 @@ Cancellation is authorized at the API layer, not merely hidden in the UI. Here i
 
 **The expert of an organisation's plan.** The expert named on an organisation's plan, whether 1:1, mentorship, webinar or class, is a party to its bookings only while an `ACTIVE` member of that organisation with the `EXPERT` persona. `resolveCancelActor` (`lib/booking/cancel-actor.ts`) asks `isNamedExpertOfPlan` (`lib/enterprise/membership-guards.ts`) for the cancel and its preview, and `resolveEventHostActor` (`lib/auth-helpers.ts`) asks it for the per-session class cancel and make-up. A removed or suspended expert gets 403 `FORBIDDEN` from each, the answer any other non-party gets, unless they are separately an operator of the host organisation or hold the paying organisation's cancel grant; admitted that way they cancel for that organisation: the refund is still the expert's tier, never the learner's, and the cancel is not the expert's own.
 
-**A cancel for an organisation.** When an operator of the host organisation, or a holder of the paying organisation's cancel grant, cancels a booking (`forOrganisation` on the cancel actor), nobody gets a strike. The booking's own history edge carries the reason `CANCELLED_FOR_ORGANISATION` beside the member who did it, so the booking page does not name the expert; the reason given with the click stays on the session edges and, for a 1:1, on the booking. The bell and the email name the expert only for the expert's own cancel; for an organisation they say "The platform" and "Familiarise". For the host organisation, the refund and who hears it whatever their switches say are the same as for the expert's cancel; the paying organisation's tier is described below. A trial's cancel follows the same rule ([trials](./09-trials.md#cancellation-behaviour)).
+**A cancel for an organisation.** When an operator of the host organisation, or a holder of the paying organisation's cancel grant, cancels a booking (`forOrganisation` on the cancel actor), nobody gets a strike. The booking's history edge carries the reason `CANCELLED_FOR_ORGANISATION` beside the member who did it, so the booking page does not name the expert; the click's reason stays on the session edges and, for a 1:1, on the booking. The bell and the email name the expert for the expert's own cancel, and the organisation that paid for a 1:1, its own plan included; a host that did not pay reads "The platform" and "Familiarise". For the host, the refund and who always hears it are the same as for the expert's cancel; the paying organisation's tier is described below. A trial's cancel follows the same rule ([trials](./09-trials.md#cancellation-behaviour)).
 
 **Around the parties.** Leaving a seat of their own goes through the seat routes, which do not read this check. An independent expert's plan reads no membership. A 1:1 or mentorship booking whose expert has left stays cancellable by its learner, by an operator of the host organisation and by the paying organisation's cancel-grant holder.
 
@@ -247,8 +250,8 @@ A credit-funded booking reports `REFUNDED` with an `amountRefundedPaise` of zero
 | ------ | ----------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | 401    | No session / expired session              | `{ "error": "Unauthorized" }`                                      | `getSession()` returns null or no user                                     |
 | 400    | Zod validation fails on a valid JSON body | `{ "error": "Validation failed", "details": [<ZodIssue[]>] }`      | Body is valid JSON but fails schema validation                             |
-| 403    | Caller is not entitled to cancel          | `{ "error": "You are not authorized to cancel this appointment" }` | Not a participant, not privileged, not an org admin of the funder          |
-| 404    | Appointment not found in database         | `{ "error": "Appointment not found" }`                             | ID does not match any appointment row                                      |
+| 403    | Caller is not entitled to cancel          | `{ "error": "You are not authorized to cancel this appointment" }` | A refused caller named on the booking, on a seat, or in its organisations  |
+| 404    | Appointment not found                     | `{ "error": "Appointment not found" }`                             | No such row, or a caller with no tie to it (preview too)                   |
 | 409    | Open payment dispute                      | `{ "error": "...", "code": "DISPUTE_ACTIVE" }`                     | A dispute is live on this consultation or plan                             |
 | 409    | Booking is no longer cancellable          | `{ "error": "...", "code": "NOT_CANCELLABLE" }`                    | The CAS update matched zero rows — already cancelled, completed or expired |
 | 423    | Lock held, or out of the request budget   | `{ "error": "...", "code": "APPOINTMENT_BUSY" }`                   | Another writer holds the booking, or the cancel could not commit by 16 s   |
@@ -320,7 +323,7 @@ That second read is not merely an optimization; it is a correctness requirement,
 
 **Phase 2 (Transaction)**: The transaction contains only fast write operations — a compare-and-set `updateMany` on the event row, an `updateMany` marking the slots `CANCELLED`, and an `updateMany` closing any open reschedule proposal, all on indexed columns. No joins, no nested includes, and no network calls. This keeps the transaction fast and reduces lock contention.
 
-**Phase 3 (Post-Transaction)**: The refund and the notifications happen after the transaction has committed, using the data gathered in Phase 1. The refund runs its own Serializable transaction, and the compare-and-set in Phase 2 is what guarantees this block runs at most once per appointment: a second cancel answers 409 before it ever gets here. Notifications are fault-tolerant and use `void` (fire-and-forget).
+**Phase 3 (Post-Transaction)**: The refund is made and the stored notices are sent after the transaction has committed. The refund runs its own Serializable transaction, and the compare-and-set in Phase 2 is what guarantees this block runs at most once per appointment: a second cancel answers 409 before it ever gets here. A notice that could not be sent waits for the relay.
 
 ### What Would Happen Without This Pattern
 
@@ -547,7 +550,7 @@ WHERE "appointmentId" = '0193a0c0-0000-7000-8000-00000000a99d'
   AND "completionStatus" IN ('SCHEDULED', 'RESCHEDULED')
 ```
 
-`RESCHEDULED` is in that set on purpose. A slot released by a pending reschedule is not `SCHEDULED`, so filtering on `SCHEDULED` alone would strand those rows in a non-terminal state on a booking that no longer exists — and reschedule proposals hang off exactly those rows. For a mentorship or a class the filter widens from one appointment to the whole booking (`mentorshipId` or `classId`), because those bookings span many appointments.
+`RESCHEDULED` is in that set on purpose: a slot an older build released for a move is not `SCHEDULED`, and filtering on `SCHEDULED` alone would strand it on a booking that no longer exists. For a mentorship or a class the filter widens from one appointment to the whole booking (`mentorshipId` or `classId`), because those bookings span many appointments.
 
 **Operation 3** -- Close any live reschedule proposal:
 
@@ -583,27 +586,9 @@ refundAmount      = min(floor(500000 x 100 / 100), refundablePaise)
 
 Had this been a four-session mentorship with one session already delivered, the base would have been prorated first — `floor(500000 x 3 / 4) = 375000` — and the tier applied to that. The next section works that case through in full.
 
-### Step 8: Fire-and-Forget Notification
+### Step 8: The Notices Are Sent
 
-After the refund settles, the notification fires using the data extracted in Step 4:
-
-```typescript
-void notifyAppointmentCancelled(
-  ["user_bob", "user_alice"], // Both parties receive notification
-  {
-    appointmentType: "CONSULTATION",
-    expertName: "Bob Smith",
-    learnerName: "Alice Johnson",
-    planTitle: "Career Strategy Session",
-    dateTime: "2025-06-17T10:00:00.000Z",
-    dashboardUrl: notificationHref(null, "appointments"),
-    reason: "SCHEDULE_CONFLICT",
-    cancelledBy: "learner", // Because user_alice !== user_bob (expert)
-  },
-);
-```
-
-The `void` keyword is critical here. It means "call this function but do not await it." The API response is sent to Alice immediately without waiting for Novu to deliver the notification. If Novu is down or slow, Alice still gets her 200 OK.
+Both parties' bells and emails were written with the cancel, before the refund ([Notification Delivery](#notification-delivery)). They are sent now, under a time limit, and a relay repeats one that fails. If Novu is down, Alice still gets her 200 OK, and her notice later.
 
 The `cancelledBy` label is three-way rather than two-way. Comparing only against the expert would have meant that any platform or organization actor was reported to both parties as "the learner", so an admin cancellation read as though Alice had walked away. A group event has no learner at all, which is the other reason the third value exists: `system` is what the payload carries when the canceller is neither party.
 
@@ -909,7 +894,7 @@ For example, an ₹8,000 seat of eight sessions, two held: leaving returns ₹6,
 
 For example, an ₹8,000 seat of eight sessions; session 2 ends, the host cancels the class, and ₹6,000 goes back. Attendance then shows the expert stayed 1 of 60 minutes. Staff see one row for ₹1,000 and decide.
 
-A class seat has no window ([leaving and removal](27-leaving-removal-and-freezes.md)). A learner leaving a class, before or after its first session, is quoted per session on the platform ladder (`PLATFORM_DEFAULT_TERMS`), never the expert's or an organisation's own ladder: in full at 24 hours or more, half from 2 to 24 hours, nothing under 2 hours. The class plan's `refundWindowHours` and the seat's snapshot of it are no longer read or written for a class. For example, on an ₹8,000 class of eight ₹1,000 sessions, a leave five hours before session 1 refunds ₹7,500, thirty hours before it ₹8,000, and one hour before it ₹7,000; after two sessions with the next five hours away it refunds ₹5,500. Each seat has its own ledger (`lib/booking/class-series.ts`): the seat holds only the sessions that start after it was bought, one unit is the seat price divided by the sessions it holds with the rounding remainder on the last one sold, and the refund is every remaining session at its own notice tier plus every never-scheduled session in full, less any session already refunded on its own, at most by that session's price in this quote: a returned session that was held, is under way or is priced under its full unit takes nothing from the others ([leaving and removal](27-leaving-removal-and-freezes.md)). The same quote answers `GET /api/appointments/[id]/cancel/preview?scope=seat`, which the leave dialog shows as "Leaving now refunds ₹X for the N remaining sessions". The leave commits only the quote its dialog showed, or answers 409 with the current one ([Refund Quote Binding and Durability](#refund-quote-binding-and-durability)). Every seat refund is keyed on the seat and the payment, so a repeated click never refunds twice. An organiser removing an attendee for no fault (a mistaken enrolment) refunds the balance of a webinar seat, or of a class seat nothing has been delivered of yet. From a class already under way it refunds the seat's undelivered share through the released-seat share: every session that had not ended at the removal instant in full (a session under way counts as not delivered, and no notice tier applies), less what is recorded as owed or paid for those sessions, capped at the balance. When a refund on the payment records no purpose, nothing is sent, one `seat-share-unrecorded:` operator item is written and the seat is still released and blocked from a rejoin. For example, an ₹8,000 seat of eight ₹1,000 sessions with two delivered is refunded ₹6,000; with a recorded ₹1,000 hand settlement for session 3 already paid, ₹5,000 more. A host or co-host removing an attendee for conduct refunds nothing at once: the seat ends, a support case reviews it within 72 hours, and only an overturn or a missed deadline refunds what is still unrefunded on the seat ([leaving and removal](27-leaving-removal-and-freezes.md)).
+A class seat has no window ([leaving and removal](27-leaving-removal-and-freezes.md)). A learner leaving a class, before or after its first session, is quoted per session on the ladder the seat was sold under (`AppointmentParticipant.cancellationPolicyId`, stamped with the platform row at checkout), never the expert's or an organisation's: today in full at 24 hours or more, half from 2 to 24 hours, nothing under 2 hours. The class plan's `refundWindowHours` and the seat's snapshot of it are no longer read or written for a class. For example, on an ₹8,000 class of eight ₹1,000 sessions, a leave five hours before session 1 refunds ₹7,500, thirty hours before it ₹8,000, and one hour before it ₹7,000; after two sessions with the next five hours away it refunds ₹5,500. Each seat has its own ledger (`lib/booking/class-series.ts`): the seat holds only the sessions that start after it was bought, one unit is the seat price divided by the sessions it holds with the rounding remainder on the last one sold, and the refund is every remaining session at its own notice tier plus every never-scheduled session in full, less any session already refunded on its own, at most by that session's price in this quote: a returned session that was held, is under way or is priced under its full unit takes nothing from the others ([leaving and removal](27-leaving-removal-and-freezes.md)). The same quote answers `GET /api/appointments/[id]/cancel/preview?scope=seat`, which the leave dialog shows as "Leaving now refunds ₹X for the N remaining sessions". The leave commits only the quote its dialog showed, or answers 409 with the current one ([Refund Quote Binding and Durability](#refund-quote-binding-and-durability)). Every seat refund is keyed on the seat and the payment, so a repeated click never refunds twice. An organiser removing an attendee for no fault (a mistaken enrolment) refunds the balance of a webinar seat, or of a class seat nothing has been delivered of yet. From a class already under way it refunds the seat's undelivered share through the released-seat share: every session that had not ended at the removal instant in full (a session under way counts as not delivered, and no notice tier applies), less what is recorded as owed or paid for those sessions, capped at the balance. When a refund on the payment records no purpose, nothing is sent, one `seat-share-unrecorded:` operator item is written and the seat is still released and blocked from a rejoin. For example, an ₹8,000 seat of eight ₹1,000 sessions with two delivered is refunded ₹6,000; with a recorded ₹1,000 hand settlement for session 3 already paid, ₹5,000 more. A host or co-host removing an attendee for conduct refunds nothing at once: the seat ends, a support case reviews it within 72 hours, and only an overturn or a missed deadline refunds what is still unrefunded on the seat ([leaving and removal](27-leaving-removal-and-freezes.md)).
 
 **Leaving and coming back.** Both kinds of removal mark the seat with its remover (`AppointmentParticipant.removedByUserId`), set on the same compare-and-set that releases it, and a self-leave never does. A marked seat cannot be bought again: checkout answers `SEAT_REBUY_UNSUPPORTED` with "The organiser removed you from this event." until staff (`POST /api/staff/appointments/[appointmentId]/seats/lift`, `appointments.liftSeatRemoval`) or, for a plain removal they made themselves, the organiser (`POST /api/participants/{webinar|class}/[eventId]/allow-back`, which admits no staff bypass) lifts the block. Both read only webinar and class seats. Lifting clears the mark by compare-and-set and tells the learner; it gives no seat back and records no support decision. A learner who left a price-free seat, or whose block was lifted on one, registers again through checkout on the same ₹0 payment. Every one of these moves writes a SEAT history row (`registered`, `self_leave`, `organiser_removal`, `conduct_removal`, `block_lifted`, `rejoined`, `refunded`) in the transaction that makes it, which the staff timeline, the organiser's roster and the learner's booking page read. See [late joiners](24-late-joiners.md).
 
@@ -1098,41 +1083,28 @@ The user receives a 500 error, and the system state is as if the cancellation ne
 
 ## Post-Cancellation Cascade
 
-After the transaction commits successfully, three post-transaction effects fire: the refund, the notification fan-out, and the activity log. None of them can cause the cancellation to "fail" from the user's perspective, because the transaction has already committed — a refund that throws is reported and recorded, not rolled back into the booking.
+After the transaction commits successfully, three post-transaction effects fire: the refund, the sending of the notices, and the activity log. None of them can cause the cancellation to "fail" from the user's perspective, because the transaction has already committed — a refund that throws is reported and recorded, not rolled back into the booking.
 
 ### Notification Delivery
 
 ```mermaid
 sequenceDiagram
+    accTitle: How a cancel's notices reach both parties
+    accDescr: The notices are written in the cancel's transaction. After the commit they are sent once under a time limit, and a relay repeats what fails.
     participant API as Cancel API
-    participant Novu as Novu Service
-    participant Bob as Bob (Expert)
-    participant Alice as Alice (Learner)
+    participant DB as Outbox
+    participant Out as Novu and Resend
+    participant Relay
 
-    Note over API: Transaction committed successfully
-
-    API--)Novu: void notifyAppointmentCancelled()<br/>(fire-and-forget, not awaited)
-    Note over API: API continues immediately<br/>to build response
-
-    API-->>Alice: 200 OK (success: true)
-    Note over API: Response sent BEFORE<br/>notification is delivered
-
-    Novu->>Bob: Cancellation notification<br/>(email/in-app/push)
-    Novu->>Alice: Cancellation notification<br/>(email/in-app/push)
+    API->>DB: In the cancel's transaction: every bell and email
+    Note over API,DB: A required one that can't be written rolls the cancel back
+    API->>DB: COMMIT
+    API->>Out: Send once, under a time limit
+    API-->>API: 200 OK, whatever the send did
+    Relay->>Out: Repeat what failed
 ```
 
-**Mechanism**: Novu (`lib/novu/service.ts` -> `notifyAppointmentCancelled`)
-
-**Who receives notifications**: Both the expert and the learner. The user IDs are collected into an array and filtered to remove any `undefined` values (which can happen if relations are broken or missing):
-
-```typescript
-const userIds = [
-  notificationMeta.expertUserId,
-  notificationMeta.learnerUserId,
-].filter((id): id is string => !!id);
-```
-
-For webinars and classes the organiser is read off the plan and every paid attendee is gathered after the refund fan-out, so the `userIds` array carries the organiser plus the attendees. It was empty for group events before #1003, which is why cancelling a class used to tell nobody at all.
+**The notices commit with the cancel.** `stageCancelNotices` (`lib/booking/cancel-notice.ts`) writes every bell and email in the cancel's own transaction, and a required email that can't be written or rendered rolls the cancel back, so nobody is cancelled and left untold. An event's emails are rendered before the transaction, from the plan it is about to make (`prepareEventEmails`), so a full class can't use up its time. The refund is only owed then, so the email says where the money goes ("Your ₹590.00 refund goes back to the card, bank account or UPI you paid with"), and the receipt follows once it has gone. A seat whose payment dispute is open, or lost with no word yet of what the bank took, reads that its refund waits. For webinars and classes the organiser, the co-hosts and every seat holder are told.
 
 **Notification payload**:
 
@@ -1147,7 +1119,7 @@ For webinars and classes the organiser is read off the plan and every paid atten
 | `reason`          | e.g., `"SCHEDULE_CONFLICT"` or `undefined`                  | From validated body                                                                                                                                                                                                           |
 | `cancelledBy`     | `"expert"`, `"learner"`, or `"system"`                      | Three-way: the expert's user ID, then the learner's, then `system` for a platform or org actor and for group events, which have no learner                                                                                    |
 
-**Why fire-and-forget**: The notification is a courtesy, not a critical operation. If Novu is down for 5 minutes, the cancellation should still succeed. The user can always check their dashboard. Making the notification blocking would mean a Novu outage causes cancellation failures, which would be unacceptable.
+**Why sending waits for the commit**: Novu or Resend being down for five minutes must not stop a cancel. Only our own database decides whether it stands.
 
 ### Refund and Earnings
 
@@ -1165,10 +1137,10 @@ A consultation whose session was voided and is not yet settled refunds in full w
 
 The ladder is two tables. `CancellationPolicy` is one published version of a policy, and `CancellationPolicyTier` holds its rungs. A version carries the scope it belongs to, its version number, its status, and the percentage that an expert-initiated cancellation always settles at; a rung carries the notice threshold and the refund percentage for it. Both percentages are stored as basis points, following the repo convention that money and splits are integers, and the API and the UI speak whole percent.
 
-| Scope        | Which row                                                                                                                                                                                                        | Who may publish it                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Platform     | The single row whose `organizationId` is null, at a fixed id. The seed creates it, and `ensurePlatformCancellationPolicy` creates it idempotently on first use so a database nobody seeded still quotes refunds. | Nobody through the product; it is changed in the seed and in code.      |
-| Organisation | The organisation's newest `ACTIVE` version. An organisation that has never published has no row, and its bookings use the platform ladder.                                                                       | An OWNER, through `PUT /api/organizations/{orgId}/cancellation-policy`. |
+| Scope        | Which row                                                                                                                                          | Who may publish it                                                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform     | The single row whose `organizationId` is null, at a fixed id. The seed creates it, and `ensurePlatformCancellationPolicy` creates it on first use. | Nobody through the product. A migration archives the row and adds the new ladder under a new id, and the code constants change with it. |
+| Organisation | The organisation's newest `ACTIVE` version. An organisation that has never published has no row, and its bookings use the platform ladder.         | An OWNER, through `PUT /api/organizations/{orgId}/cancellation-policy`.                                                                 |
 
 The platform default remains one hundred per cent a day out, fifty per cent inside the day, and nothing inside two hours, with expert-initiated cancellations always settling in full.
 
@@ -1176,7 +1148,7 @@ A published version is immutable. Editing an organisation's ladder does not upda
 
 Checkout resolves the version once, inside the booking transaction, and stamps it on the appointment. An organisation's ladder governs the bookings that **organisation funds**, because on a refund it is the organisation's money that moves; a personal booking that merely carries an organisation tag keeps the platform ladder. Sessions that an expert allocates later against a mentorship inherit the version from the row checkout created, rather than resolving a fresh one, since resolving again would hand the buyer whatever ladder was published since they paid.
 
-Webinar and class seats are the documented exception. One shared `Appointment` row serves every registrant of an event, so it cannot carry one buyer's terms; its policy pointer stays null and the platform ladder applies, which is what whole-event refunds already assumed. Organisation tiers therefore do not reach event seats. If they ever need to, the seat rather than the event has to become the row that carries the terms.
+Webinar and class seats are the documented exception. One shared `Appointment` row serves every registrant of an event, so it cannot carry one buyer's terms; its policy pointer stays null and the platform ladder applies, which is what whole-event refunds already assumed. Organisation tiers therefore do not reach event seats. A class seat carries its own pointer, stamped with the platform row at checkout, so a later platform ladder never changes a seat already sold.
 
 #### How the amount is computed
 
@@ -1184,7 +1156,7 @@ A plan sold with a known `sessionsTotal` is quoted per session by `quoteUnusedSe
 
 **A session the platform ruined, or the expert missed, comes back in full, whatever the terms.** A plan session voided as `PLATFORM_OUTAGE` goes back into the plan. When the plan is cancelled before it has been made up, that session is refunded at its full share of the price and the other sessions follow the terms. The one rule for "made up": the plan makes an outage up last, so the ruined sessions still owed are the last ones the plan has not delivered, `min(outage voids not refunded by name, sessions sold − taken off the plan − held)` (`outageOwed` in `quoteUnusedSessions`, from `outageVoids` in `resolveBookingRefundContext`). A ruined session is refunded by name when an incident paid it in cash, or when support took a session off the plan on a case that names it (`SupportCase.appointmentOccurrenceId`, `takenOffByName` in `lib/booking/plan-refund.ts`). A removal whose case names another session, or none, was for another session, so the ruined one is still owed: on a no-refund plan of four ₹1,500 sessions with one held, one ruined and one taken off for ₹1,500, the cancel pays ₹1,500 more, and ₹0 when the case names the ruined session. It cannot pay twice, because it only re-prices sessions the quote already counts as undelivered and never adds one; what the payment already got back for single sessions comes off as before, and the balance still caps it. An unplaced session is re-priced first, then the placed one that really runs last, whatever notice the learner moved it with (`startsAt` beside `noticeAt` in `scheduledStarts`); every other session keeps its own notice, so a replacement booked but not held is still owed and a held one is not. For example, a 4-session ₹4,000 plan sold with no refund and one session ruined refunds ₹1,000 when the learner cancels, and nothing for the other three. The preview carries `outageSessions` and `outageRefundPaise`, the dialog names them, and the refund's reason carries the count and the whole amount, from which the cancellation email, the bell and the receipt say the same (`outageRefundNote` in `lib/payments/operations/refund-cause.ts`). They say it only of a payment of that whole amount: a hand refund in parts, or one that a smaller balance or a dispute cut, does not claim the session came back in full. An expert's, operator's or ban's cancel and the plan end already return every undelivered session in full. Credit has no fraction, so on a plan paid wholly in referral credit whose terms return nothing the ruined session is queued for an operator. Why: [the decision](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-a-ruined-plan-session-is-refunded-in-full).
 
-A session released for a move is still on the calendar for this quote. It is priced at its original start, and when the learner released it, the notice they gave at that moment caps its tier, before and after it gets a new time (`scheduledStarts` in `resolveBookingRefundContext`, `lib/booking/cancellation-scope.ts`). A session the expert released, or an expert's proposal nobody has answered, changes nothing: the session is priced at its original start. One exception: a released session whose original time has passed with no new time was never given one, so it counts as full notice and refunds in full (`NEVER_REPLACED_NOTICE_HOURS`), unless the learner released it, in which case their release notice still caps it. For example, Priya Anderson's plan session is on Thu 3 Dec 2026 at 18:00 IST and one unit is ₹1,000. At 17:00 she proposes a new time, which releases the session with one hour of notice, and at 17:01 she cancels the plan. That session is inside 2 hours, so it refunds ₹0; her other sessions are quoted at their own tiers. An expert's cancel still refunds every undelivered session in full.
+A session someone asked to move is on the calendar for this quote like any other, priced at its own start. When the learner asked, the notice they gave at that moment caps its tier, before and after it gets a new time (`scheduledStarts` in `resolveBookingRefundContext`, `lib/booking/cancellation-scope.ts`). An expert's request changes nothing. For example, Priya Anderson's plan session is on Thu 3 Dec 2026 at 18:00 IST and one unit is ₹1,000. At 17:00 she proposes a new time, and at 17:01 she cancels the plan. That session is inside 2 hours, so it refunds ₹0; her other sessions are quoted at their own tiers. One exception is left from moves an older build opened: a session released then, whose original time has passed with no new time, was never given one, so it refunds in full (`NEVER_REPLACED_NOTICE_HOURS`) unless the learner released it. An expert's cancel still refunds every undelivered session in full.
 
 The formula below is the fallback for a row whose sold `sessionsTotal` is unknown, and for a consultation: the **base** is narrowed to what the buyer has not yet received, and the **policy tier** then applies to that base.
 
@@ -1334,7 +1306,7 @@ flowchart TD
 
 #### Post-Transaction Failures (Non-Blocking)
 
-**Notification failure**: If `notifyAppointmentCancelled` throws, the error is silently swallowed because of the `void` prefix. The function runs as an unhandled promise, but since it uses Novu's client (which has its own error handling), unhandled rejections are rare. The cancellation response has already been sent.
+**Sending failure**: The notice stays in the outbox and the relay repeats it. Writing one is part of the transaction: if that fails for a required recipient, the cancel rolls back and answers 500.
 
 ## Cancellation vs Reschedule Comparison
 
@@ -1342,18 +1314,18 @@ Developers frequently ask: "What is the difference between cancelling and resche
 
 ### Side-by-Side Comparison
 
-| Aspect                           | Cancellation                       | Reschedule                                                               |
-| -------------------------------- | ---------------------------------- | ------------------------------------------------------------------------ |
-| **Intent**                       | End the booking entirely           | Move the booking to a different time                                     |
-| **Appointment record**           | Preserved (money rows hang off it) | Preserved (slots are swapped)                                            |
-| **Event record**                 | Status set to `CANCELLED`          | Status unchanged (remains `APPROVED`)                                    |
-| **Slot records**                 | Marked `CANCELLED`                 | Replaced slots flipped to `RESCHEDULED`, new times re-confirmed in place |
-| **Payment**                      | Preserved; refunded per policy     | Untouched (no additional charge)                                         |
-| **Refund triggered**             | Yes, automatically per policy      | No                                                                       |
-| **Notifications**                | "Your appointment was cancelled"   | "Your appointment was rescheduled"                                       |
-| **Audit fields written**         | Yes (consultation/mentorship)      | Different fields (rescheduled timestamp)                                 |
-| **Can happen after event start** | Allowed; the tier simply pays zero | Refused — the deadline is `min(now + 72h, earliest session − 24h)`       |
-| **Reversible**                   | No (must rebook from scratch)      | Yes (can reschedule again)                                               |
+| Aspect                           | Cancellation                       | Reschedule                                                         |
+| -------------------------------- | ---------------------------------- | ------------------------------------------------------------------ |
+| **Intent**                       | End the booking entirely           | Move the booking to a different time                               |
+| **Appointment record**           | Preserved (money rows hang off it) | Preserved (slots are swapped)                                      |
+| **Event record**                 | Status set to `CANCELLED`          | Status unchanged (remains `APPROVED`)                              |
+| **Slot records**                 | Marked `CANCELLED`                 | Unchanged until accepted, then replaced in one transaction         |
+| **Payment**                      | Preserved; refunded per policy     | Untouched (no additional charge)                                   |
+| **Refund triggered**             | Yes, automatically per policy      | No                                                                 |
+| **Notifications**                | "Your appointment was cancelled"   | "Your appointment was rescheduled"                                 |
+| **Audit fields written**         | Yes (consultation/mentorship)      | Different fields (rescheduled timestamp)                           |
+| **Can happen after event start** | Allowed; the tier simply pays zero | Refused — the deadline is `min(now + 72h, earliest session − 24h)` |
+| **Reversible**                   | No (must rebook from scratch)      | Yes (can reschedule again)                                         |
 
 ### Decision Guide: When to Cancel vs Reschedule
 
@@ -1384,8 +1356,7 @@ flowchart LR
 
     subgraph Reschedule["Reschedule"]
         direction TB
-        RA["Slot: Tue 10:00-12:00"] -->|"Flipped to RESCHEDULED"| RB["Slot: Thu 14:00-16:00"]
-        RB -.->|"Re-confirmed in place"| RC["New time takes its place"]
+        RA["Slot: Tue 10:00-12:00"] -->|"Kept until the other side accepts"| RB["Slot: Thu 14:00-16:00"]
     end
 
     style CB fill:#f44336,color:#fff
@@ -1445,6 +1416,7 @@ sequenceDiagram
         API->>DB: UPDATE AppointmentOccurrence SET completionStatus = CANCELLED<br/>WHERE appointmentId = ? AND status IN (SCHEDULED, RESCHEDULED)
         API->>DB: UPDATE RescheduleRequest SET status = DECLINED<br/>WHERE appointmentId = ? AND status IN (open)
         Note over API,DB: Webinar or class: stampWholeEventRefundsOwed owns every seat's marker,<br/>or throws 409 REFUND_IN_PROGRESS / REFUND_NEEDS_SUPPORT (rolls back)
+        API->>DB: stageCancelNotices: every bell and email<br/>(a required one that fails rolls back)
         DB-->>API: COMMIT<br/>(success, cancellationReason,<br/>cancelledAt, webinarId, classId)
     end
 
@@ -1463,10 +1435,8 @@ sequenceDiagram
             DB-->>API: attendee user IDs
         end
 
-        API--)Novu: void notifyAppointmentCancelled<br/>(both parties + any attendees)
-        Note over API: Not awaited (void prefix)
-        Novu->>Email: Deliver to every recipient
-        Email-->>Novu: Delivered
+        API->>Novu: Send the stored bells<br/>(both parties + any attendees)
+        API->>Email: Send the stored emails<br/>(a relay repeats what fails)
 
         API->>DB: logConsultationCancelled / logMentorshipCancelled
         Note over API,DB: Awaited — a dropped activity write<br/>is lost in serverless
@@ -1494,13 +1464,13 @@ Consultation and mentorship cancellations write an expert-dashboard activity row
 
 What each refund door's click confirms, where the commit checks it, and what a paid booking with no confirmation gets. The two member fields are what a member paid for sessions past a sponsor organisation's limit and gets back, or no longer owes; a click that omits them confirms ₹0.
 
-| Door                                                     | What the click confirms                                                                                                                                                                                                                                   | Where the commit checks it                                                                                                                                                                                                                   | Paid click with no confirmation                                                                  |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Booking cancel (a 1:1 consultation or plan)              | `expectedRefundPaise`, `expectedMemberRefundPaise`, `expectedMemberCancelledPaise`, `expectedCreditRestoresInFull`, `expectedPaid` from `shownQuoteBody()`                                                                                                | `assertQuoteMatchesClick` in the cancel route, inside the cancel transaction and before the status compare-and-swap                                                                                                                          | Refused with `REFUND_QUOTE_REQUIRED`; a free booking cancels                                     |
-| Trial cancel                                             | `confirmedRefundPaise` and `expectedPaid` from `trialCancelRequest()` (`schemas/trials.ts`)                                                                                                                                                               | `assertTrialQuoteConfirmed` in `lib/trials/cancellation.ts`, under the trial's lock                                                                                                                                                          | Refused with `REFUND_QUOTE_REQUIRED`                                                             |
-| Seat leave (a learner leaving a webinar or class seat)   | The seat quote from `GET …/cancel/preview?scope=seat`: `expectedRefundPaise`, `expectedCreditRestoresInFull`, `expectedPaid`, `expectedSupportDecides`, sent as a JSON body on the participant `DELETE` by `seatLeaveRequest()` (`schemas/seat-leave.ts`) | `assertSeatQuoteConfirmed` in `lib/booking/seat-leave-quote.ts`, called by `leaveEventSeat` inside its locked Serializable transaction, on the terms `sizeSeatLeaveTx` gives at the priced instant, after the seat row and before the commit | Refused with `REFUND_QUOTE_REQUIRED` and the current quote. A free or unpaid seat needs no quote |
-| Class exit (the exit right, `mode=exit`)                 | The exit quote from `GET …/cancel/preview?scope=seat&mode=exit`, in the same four fields                                                                                                                                                                  | The same check, on the exit plan (`planSeriesExit`)                                                                                                                                                                                          | Refused with `REFUND_QUOTE_REQUIRED` and the current quote                                       |
-| Whole-event cancel (the host cancels a webinar or class) | Nothing. The dialog shows the roster's total as an estimate                                                                                                                                                                                               | Not bound. `refundWholeEventPayments` refunds each attendee what they are owed                                                                                                                                                               | Not applicable                                                                                   |
+| Door                                                     | What the click confirms                                                                                                                                                                                | Where the commit checks it                                                                                                                                                                                                                   | Paid click with no confirmation                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Booking cancel (a 1:1 consultation or plan)              | `expectedRefundPaise`, `expectedMemberRefundPaise`, `expectedMemberCancelledPaise`, `expectedCreditRestoresInFull`, `expectedPaid` from `shownQuoteBody()`                                             | `assertQuoteMatchesClick` in the cancel route, inside the cancel transaction and before the status compare-and-swap                                                                                                                          | Refused with `REFUND_QUOTE_REQUIRED`; a free booking cancels                                     |
+| Trial cancel                                             | `confirmedRefundPaise` and `expectedPaid` from `trialCancelRequest()` (`schemas/trials.ts`)                                                                                                            | `assertTrialQuoteConfirmed` in `lib/trials/cancellation.ts`, under the trial's lock                                                                                                                                                          | Refused with `REFUND_QUOTE_REQUIRED`                                                             |
+| Seat leave (a learner leaving a webinar or class seat)   | The seat quote from `GET …/cancel/preview?scope=seat`: the same fields and `expectedSupportDecides`, sent as a JSON body on the participant `DELETE` by `seatLeaveRequest()` (`schemas/seat-leave.ts`) | `assertSeatQuoteConfirmed` in `lib/booking/seat-leave-quote.ts`, called by `leaveEventSeat` inside its locked Serializable transaction, on the terms `sizeSeatLeaveTx` gives at the priced instant, after the seat row and before the commit | Refused with `REFUND_QUOTE_REQUIRED` and the current quote. A free or unpaid seat needs no quote |
+| Class exit (the exit right, `mode=exit`)                 | The exit quote from `GET …/cancel/preview?scope=seat&mode=exit`, in the same fields                                                                                                                    | The same check, on the exit plan (`planSeriesExit`)                                                                                                                                                                                          | Refused with `REFUND_QUOTE_REQUIRED` and the current quote                                       |
+| Whole-event cancel (the host cancels a webinar or class) | Nothing. The dialog shows the roster's total as an estimate                                                                                                                                            | Not bound. `refundWholeEventPayments` refunds each attendee what they are owed                                                                                                                                                               | Not applicable                                                                                   |
 
 **The seat leave and the class exit.** One function, `sizeSeatLeaveTx` in `lib/booking/seat-leave-quote.ts`, gives the preview (`quoteSeatLeave`) and the commit (`leaveEventSeat`) their terms, at one instant each. Every paid seat is sized by the released-seat share, `releasedSeatShareTx` in `lib/payments/operations/event-refunds.ts` for the commit and `previewReleasedSeatShare` (the same facts and sizing, with no row locked and nothing written) for the preview. With nothing delivered the share is the balance, so a webinar and a class with nothing delivered refund what is left of the payment. A learner's own leave and exit count a session under way as delivered (the learner forfeits it) and pass that count to the share, so the share's nothing-delivered and credit checks agree with the leave's price; every other door counts only sessions that have ended. Otherwise the share counts the sessions not delivered: a learner's own leave passes its own price of them (`undeliveredPaise`: each remaining one at its notice tier, or every one in full for the exit right, a voided one among them), and an organiser's removal lets the share count every session not ended at the removal instant at its unit, a session under way included. The share then takes off what is already owed or paid for those sessions (their own keys, `admin-event-refund:` among them, and a hand refund by the key its record says it settled), what an incident already returned for one of them, and the bank's figure (a session's own refund only up to what this door prices that session at, `sessionReturnsBeyondSharePaise`; the leave passes its short-notice prices as `sessionPrices`), and caps the result at the owed balance. For example, an ₹8,000 seat with two sessions delivered whose ₹6,000 admin event refund was paid by hand, recorded as settling that marker, is quoted ₹0 more on a leave and sent ₹0 more on a removal, ₹6,000 in all; a hand refund recorded against an unrelated obligation does not reduce the leave. The credits rail returns only referral credit the seat spent and has not had back, for sessions it has not had (`creditSeatOwesNothing` in `lib/booking/seat-leave-quote.ts`, which reads `ReferralCreditUsage` on the transaction): a `free_` seat that spent no credit (a 100 % discount code) was not paid for and is told so, and a credit seat whose every held session was delivered owes nothing; neither queues an item for a person. A credit seat that has had any session delivered is returned by a person as well, because the credits rail cannot split, and so is one an operator already returned in part, because the rail restores a seat whole only once: `creditSeatState` in `lib/payments/operations/event-refunds.ts` says whether the payment already carries a live refund, and the refund door's credit branch, the leave's preview and its commit all read it. For example, a ₹8,000 credit class seat with ₹1,000 of its credit already given back is quoted "support decides" before any session is delivered, and the leave writes one `partial-credit:<paymentId>` item in its commit instead of calling the refund door; an organiser's removal answers which of the two it is (`supportReason`: `UNRECORDED_REFUND` or `PARTIAL_CREDIT`) and the roster says so. When a refund on the payment does not record what it paid for (`purposeRecorded`), nothing is sent automatically: the preview says the support team works out the refund (`supportDecides`), the click confirms that, and the commit releases the seat and writes one `seat-share-unrecorded:<paymentId>` operator item. The terms are the refund, whether a credit-funded seat gets its credits back whole, whether a payment carrying money or credit funds the seat (`seatCarriesMoney`), and whether support decides. The commit locks the event, re-reads the seat and its payment, then holds the seat row and then the payment row `FOR UPDATE` (`lockSeatThenPaymentTx` in `lib/booking/seat-leave.ts`; the share then does not lock the payment again), and only after those waits reads the one instant (`pricedAt`) it judges its start cutoff at, prices the plan at, compares the click at and decides the waitlist's "a seat opened" notice at (`stageSeatOpenedNotices`), so an organiser's removal that waited across a webinar's start tells no waiter a seat opened in a webinar that has started. A leave that waited on a row another writer held across a session start is therefore refused or re-quoted, never priced from before the wait. A learner leaves a webinar until its first session starts and a class until its last one starts (`startCutoffRefusal` in `lib/booking/seat-leave-cutoff.ts`, 409 `EVENT_STARTED`). The route reads the same rule early only as a fast refusal. Any difference throws `SeatRefundQuoteError`: a different amount, a different credit answer, or a seat that was shown unpaid and is now paid because a capture landed between the preview and the click. The transaction rolls back, so nothing is written: the seat keeps its status, and the refund-owed marker, the seat's history row, the seat access intent and the waitlist notice are not written. The route answers 409 with `{ error, code, refundPaise, refundPct, creditRestoresInFull, paid, supportDecides }`, which `readRefundQuoteChanged()` reads. The leave dialog and the exit confirm stay open on the new figure and a second click confirms it. A click made on an unpaid seat whose payment has since landed closes the dialog with "Your payment just went through", and the reopened dialog shows the paid quote. A leave that went through is told what the DELETE answered: `seatReleaseSentence` in `lib/events/removal-result.ts` words that answer (parsed by `SeatReleaseAnswerSchema`) for the learner's leave and exit toasts and for the organiser's roster toast alike, naming the refund that started, why support sizes it, or that there is nothing to refund, so a class exit that support sizes never says the refund is on its way.
 

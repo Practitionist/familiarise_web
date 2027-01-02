@@ -13,6 +13,7 @@ import {
 } from "@/lib/appointments/window";
 import { canReadEventSlots } from "@/lib/booking/event-slots-access";
 import { reportSentryError } from "@/lib/observability/report";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(request: NextRequest) {
   const authResult = await requireApiAuth();
@@ -173,10 +174,12 @@ export async function GET(request: NextRequest) {
     });
 
     // `meta.nextCursor` is where the next "Load older" page starts.
-    return NextResponse.json({
-      data: rows.map((row) => withPublicRequesterForStaff(row, session.user)),
-      meta: { nextCursor },
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: rows.map((row) => withPublicRequesterForStaff(row, session.user)),
+        meta: { nextCursor },
+      }),
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "bookings",

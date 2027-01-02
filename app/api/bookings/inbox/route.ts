@@ -21,6 +21,7 @@ import {
 } from "@/lib/dashboard/requests-inbox-state";
 import { countRequestsToAnswer } from "@/lib/data/needs-you";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/bookings/inbox — the Requests inbox's HTTP twin (#1775). The RSC
@@ -184,7 +185,7 @@ export async function GET(request: NextRequest) {
           : listQuery.query.limit,
     });
     // Money truth is never cached (#1775).
-    return NextResponse.json(payload, {
+    return NextResponse.json(withAmountCurrency(payload), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

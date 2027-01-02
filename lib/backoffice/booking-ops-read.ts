@@ -4,6 +4,7 @@
  * Read-only; the doors it opens are the existing console routes.
  */
 
+import { asPersonRefunds } from "@/lib/payments/billing/paid-by-member";
 import prisma from "@/lib/prisma";
 import { RELEASED_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
@@ -66,7 +67,7 @@ export async function readBookingOps(
         where: { deletedAt: null },
         orderBy: { createdAt: "desc" },
         take: PAYMENTS_SHOWN,
-        select: { id: true, ...REFUND_DOOR_SELECT },
+        select: REFUND_DOOR_SELECT,
       },
       participants: {
         where: {
@@ -118,6 +119,9 @@ export async function readBookingOps(
     appt._count.occurrences > 0
       ? await parkedSessionIds(prisma, [appt.id])
       : new Set<string>();
+  const payments = await Promise.all(
+    appt.payments.map((payment) => asPersonRefunds(prisma, payment)),
+  );
   return {
     appointmentId: appt.id,
     type: appt.appointmentType,
@@ -136,7 +140,7 @@ export async function readBookingOps(
       outcome: o.outcome,
       parked: parkedIds.has(o.id),
     })),
-    payments: appt.payments.map((p) => ({
+    payments: payments.map((p) => ({
       id: p.id,
       status: p.paymentStatus,
       amountPaise: Number(p.amountPaise),

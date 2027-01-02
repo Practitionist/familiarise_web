@@ -463,7 +463,10 @@ export function AppointmentDetailClient({
       detail?.appointment.mentorship?.status === "APPROVED",
   });
 
-  const moveControl = useRescheduleAnswer(appointmentId, role);
+  const moveControl = useRescheduleAnswer(
+    appointmentId,
+    detail?.appointment.occurrences.some(isReleasedForReschedule) ? role : null,
+  );
   const payments = detail?.appointment.payments ?? [];
   // #1527 — one request page, two doors: "Get help" opens on the intent
   // options, "Problem with this charge" already on PAYMENT_STATUS.
@@ -660,6 +663,7 @@ export function AppointmentDetailClient({
           canApproveRequestedTimes:
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
+            !detail.appointment.rescheduleRequests?.[0] &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
           allocateHref: `/dashboard/expert/${expertId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
           requestsHref: `/dashboard/expert/${expertId}/requests`,
@@ -733,7 +737,7 @@ export function AppointmentDetailClient({
   // Names the money door: "charge" only where the money state says money was taken.
   const hasOwnCharge = viewerWasCharged(moneyState.state, payments, viewerId);
   const liveVmOccurrences = vm.occurrences.filter((s) => !isDeadOccurrence(s));
-  // An open move keeps its released session's time until the new one is accepted.
+  // A session an earlier build released for an open move keeps its time until the new one is accepted.
   const keptSession = openProposal
     ? vm.occurrences.find((s) => isReleasedForReschedule(s))
     : undefined;
@@ -1073,6 +1077,8 @@ export function AppointmentDetailClient({
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
+          planStartsAt={detail.appointment.mentorship?.schedulingPeriodStartsAt}
+          planZone={detail.appointment.mentorship?.schedulingTimezone}
           footnote={
             moveActions.problem ??
             returnActions.footnote ??
@@ -1597,7 +1603,9 @@ export function AppointmentDetailClient({
                         quote,
                         queryClient,
                       }).then((outcome) => {
-                        if (outcome !== "requoted") refreshDetail();
+                        // A released seat may not read this booking; the page says so.
+                        if (outcome === "left") router.refresh();
+                        if (outcome === "closed") refreshDetail();
                         return outcome;
                       }),
                   }

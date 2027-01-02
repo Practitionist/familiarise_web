@@ -1,3 +1,4 @@
+import { readProposedTimes } from "@/lib/booking/proposed-times";
 import { ownSeatWhere } from "@/lib/booking/seat-clash";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
@@ -19,6 +20,12 @@ import {
   buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  asHeld,
+  EXTENSION_READ,
+  holdsTimeDuring,
+  type HeldSession,
+} from "@/utils/scheduling-engine/extendedTime";
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import { getSession } from "@/lib/auth-server";
 import {
@@ -83,6 +90,8 @@ type SlotTimingWithOverlap = TIntervalTiming & {
   outsideCoHostHoursOf?: string[];
   /** Starts later than a 1:1 booking may be placed. */
   beyondHorizon?: true;
+  /** The caller's own session covers it; never sent about anyone else. */
+  viewerBusy?: true;
   /** A booked session of the host's own that no published window covers; only for a viewer who sees booking details. */
   outsidePublishedHours?: true;
   /** Wholly held for a host booking that is not confirmed yet; only for a viewer who sees booking details. */
@@ -275,6 +284,7 @@ async function readAvailabilityGrid(
     // A picker that lets the host go outside their own hours must still know
     // which of that time a co-host has closed.
     const wantsCoHostClosed = searchParams.get("coHostClosed") === "1";
+    const wantsProposals = searchParams.get("proposals") === "1";
     const requestedMentorshipId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
@@ -308,6 +318,7 @@ async function readAvailabilityGrid(
       includeAppointmentDetailsRequested ||
       requestedLearnerUserId ||
       requestedMentorshipId ||
+      wantsProposals ||
       webinarId ||
       classId
         ? await getSession()
@@ -349,6 +360,13 @@ async function readAvailabilityGrid(
       webinarId: plansEvent ? webinarId : null,
       classId: plansEvent ? classId : null,
     };
+
+    // A proposed time names a learner, so it goes only to the expert and staff;
+    // anyone else asking gets the grid without it.
+    const showsProposals =
+      wantsProposals &&
+      !!session?.user?.id &&
+      (isOwningExpert || isPrivileged(session.user.role));
 
     let includeAppointmentDetails = false;
     if (includeAppointmentDetailsRequested) {
@@ -394,6 +412,7 @@ async function readAvailabilityGrid(
     // be a busy/free oracle for any user id. You may ask about yourself, or the
     // expert (and staff) may ask about a learner booking with them.
     let learnerUserId: string | null = null;
+    let learnerIsCaller = false;
     // A 1:1 door that asks before booking over the caller's own class or webinar
     // seat offers those times; only for the caller's own calendar.
     let overOwnSeats = false;
@@ -432,6 +451,7 @@ async function readAvailabilityGrid(
         );
       }
       learnerUserId = requestedLearnerUserId;
+      learnerIsCaller = isSelf;
       overOwnSeats = isSelf && searchParams.get("overOwnSeats") === "1";
     }
 
@@ -696,7 +716,7 @@ async function readAvailabilityGrid(
       expertId,
       learnerUserId,
       { startsAt: startDate, endsAt: endDate },
-      plannedEvent,
+      { ...plannedEvent, ...(showsProposals ? { proposalsAt: now } : {}) },
     );
     // A soft-deleted expert is refused before the 304, so no poller keeps
     // a stale green grid for them.
@@ -723,6 +743,7 @@ async function readAvailabilityGrid(
           quotaFold: quotaSubject?.fold ?? null,
           excludedAppointmentId,
           coHostClosed: wantsCoHostClosed,
+          proposals: showsProposals,
         })
       : null;
     const ifNoneMatchHeader =
@@ -814,24 +835,7 @@ async function readAvailabilityGrid(
       occurrences: {
         some: {
           ...OCCUPYING_OCCURRENCE_WHERE,
-          OR: [
-            {
-              startsAt: {
-                gte: startDate,
-                lt: endDate,
-              },
-            },
-            {
-              endsAt: {
-                gt: startDate,
-                lte: endDate,
-              },
-            },
-            {
-              startsAt: { lte: startDate },
-              endsAt: { gte: endDate },
-            },
-          ],
+          ...holdsTimeDuring({ startsAt: startDate, endsAt: endDate }),
         },
       },
     };
@@ -844,8 +848,7 @@ async function readAvailabilityGrid(
     // fetched on every 60s poll.
     const windowOccurrencesWhere = {
       ...OCCUPYING_OCCURRENCE_WHERE,
-      startsAt: { lt: endDate },
-      endsAt: { gt: startDate },
+      ...holdsTimeDuring({ startsAt: startDate, endsAt: endDate }),
     };
 
     // The moved or re-planned event's own appointment, left out of host and co-host occupancy.
@@ -873,7 +876,7 @@ async function readAvailabilityGrid(
     // #997 Phase 2 — two separate queries (rather than one conditionally-built
     // `include`) so the PUBLIC path (majority of traffic — learner/trials
     // browsing) never pays for the extra plan-title/participant-name joins.
-    let rawSlotsOfAppointment: { id: string; startsAt: Date; endsAt: Date }[];
+    let rawSlotsOfAppointment: (HeldSession & { id: string })[];
     let overlapMetaIndex: Map<number, OverlapAppointmentMeta[]> = new Map();
     let detailAppointments: AppointmentForOverlapMeta[] = [];
     const occupancyNow = now;
@@ -908,7 +911,10 @@ async function readAvailabilityGrid(
             ],
           },
           include: {
-            occurrences: { where: windowOccurrencesWhere },
+            occurrences: {
+              where: windowOccurrencesWhere,
+              include: EXTENSION_READ,
+            },
             ...LIVE_OCCUPANCY_SELECT,
           },
         })
@@ -935,7 +941,10 @@ async function readAvailabilityGrid(
               ],
             },
             include: {
-              occurrences: { where: windowOccurrencesWhere },
+              occurrences: {
+                where: windowOccurrencesWhere,
+                include: EXTENSION_READ,
+              },
               ...LIVE_OCCUPANCY_SELECT,
             },
           })
@@ -947,7 +956,10 @@ async function readAvailabilityGrid(
           relationLoadStrategy: "join",
           where: occupiedAppointmentWhere,
           include: {
-            occurrences: { where: windowOccurrencesWhere },
+            occurrences: {
+              where: windowOccurrencesWhere,
+              include: EXTENSION_READ,
+            },
             consultation: {
               select: {
                 status: true,
@@ -1005,7 +1017,10 @@ async function readAvailabilityGrid(
           where: occupiedAppointmentWhere,
           // Same tombstone + window exclusion as the detail branch above.
           include: {
-            occurrences: { where: windowOccurrencesWhere },
+            occurrences: {
+              where: windowOccurrencesWhere,
+              include: EXTENSION_READ,
+            },
             ...LIVE_OCCUPANCY_SELECT,
           },
         }),
@@ -1020,12 +1035,18 @@ async function readAvailabilityGrid(
     // No overlap metadata is attached to these: the expert may see that the
     // time is taken, not what it is taken by (ADR 20). Already resolved by the
     // Promise.all above — this await does not add a round-trip.
-    const otherPartySlots: { startsAt: Date; endsAt: Date }[] = [];
+    const otherPartySlots: HeldSession[] = [];
+    let callerSessions: { startsAt: Date; endsAt: Date }[] = [];
     if (learnerUserId || coHostProfiles.length > 0) {
       const [learnerAppointments, coHostAppointments] = await Promise.all([
         learnerOccupancy,
         coHostOccupancy,
       ]);
+      if (learnerIsCaller) {
+        callerSessions = learnerAppointments
+          .filter((appt) => isOccupiedByLiveAppointment(appt, occupancyNow))
+          .flatMap((appt) => appt.occurrences.map(asHeld));
+      }
 
       const seen = new Set(rawSlotsOfAppointment.map((s) => s.id));
       for (const appt of [...learnerAppointments, ...coHostAppointments]) {
@@ -1041,7 +1062,7 @@ async function readAvailabilityGrid(
     }
     // Another party's busy time over a host hold leaves the cell booked.
     const heldBuckets = includeAppointmentDetails
-      ? buildHeldBuckets(detailAppointments, otherPartySlots)
+      ? buildHeldBuckets(detailAppointments, otherPartySlots.map(asHeld))
       : new Set<number>();
 
     // Occupied time clipped to the window; an impossible row is dropped and
@@ -1054,7 +1075,7 @@ async function readAvailabilityGrid(
       Math.ceil(endDate.getTime() / THIRTY_MIN_MS) * THIRTY_MIN_MS,
     );
     const occupiedSlots = occupiedIntervalsIn(
-      rawSlotsOfAppointment,
+      rawSlotsOfAppointment.map(asHeld),
       { start: startDate, end: cellsEnd },
       occupiedFindings.sink,
     );
@@ -1334,6 +1355,14 @@ async function readAvailabilityGrid(
             slot.onHold = true;
           }
         }
+        if (
+          callerSessions.some(
+            (own) =>
+              own.startsAt.getTime() < endMs && own.endsAt.getTime() > startMs,
+          )
+        ) {
+          slot.viewerBusy = true;
+        }
         // The writers refuse a start at or before the cutoff.
         if (endMs > nowMs && startMs <= leadCutoffMs) slot.tooSoon = true;
         if (horizonApplies && isBeyondBookingHorizon(startMs, nowMs)) {
@@ -1359,9 +1388,21 @@ async function readAvailabilityGrid(
     }
 
     return NextResponse.json(
-      quotaSource
-        ? { data, quota: quotaSource.quota, leadMs }
-        : { data, leadMs },
+      {
+        data,
+        ...(quotaSource ? { quota: quotaSource.quota } : {}),
+        leadMs,
+        ...(showsProposals
+          ? {
+              proposals: await readProposedTimes(
+                prisma,
+                expertId,
+                { startsAt: startDate, endsAt: endDate },
+                now,
+              ),
+            }
+          : {}),
+      },
       {
         status: 200,
         headers: {

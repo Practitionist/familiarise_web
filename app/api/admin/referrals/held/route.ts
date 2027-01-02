@@ -7,6 +7,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { HELD_REFERRAL_WHERE } from "@/lib/backoffice/queue-predicates";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const QuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -58,11 +59,13 @@ export async function GET(req: NextRequest) {
     prisma.referral.count({ where }),
   ]);
 
-  return NextResponse.json({
-    data: rows,
-    total,
-    page,
-    limit,
-    totalPages: Math.ceil(total / limit),
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: rows,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    }),
+  );
 }

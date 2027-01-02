@@ -1,9 +1,16 @@
-import type { RescheduleInitiatorRole } from "@prisma/client";
-import prisma from "@/lib/prisma";
-import { reportSentryError } from "@/lib/observability/report";
-import { notifyAppointmentRescheduled } from "@/lib/novu";
-import { sendAppointmentRescheduledEmail } from "@/lib/email";
-import { notificationScope } from "@/lib/novu/workflows";
+import type { AppointmentsType, RescheduleInitiatorRole } from "@prisma/client";
+import type { Tx } from "@/lib/prisma";
+import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
+import { ReleasedSessionsSchema } from "@/lib/booking/released-sessions";
+import { notifyAppointmentRescheduled } from "@/lib/novu/service";
+import {
+  flushNotificationsAfter,
+  type StagedNotificationBundle,
+} from "@/lib/novu/stage-then-attempt";
+import {
+  notificationScope,
+  type RescheduleOutcomeFields,
+} from "@/lib/novu/workflows";
 import { appointmentItemHref } from "@/lib/novu/resolve-href";
 
 const PARTY_USER = { select: { user: { select: { id: true, name: true } } } };
@@ -103,105 +110,195 @@ export function rescheduleNoticeUserIds(
   return [...new Set([...opener, expertUser.id, learnerUser.id])];
 }
 
-/**
- * Tell both parties that a reschedule ended with the booking back on its
- * original time: the initiator withdrew it (PR 2e), or nobody answered and it
- * expired (#1846, #1527 decision 9). One event on the existing
- * `appointment-rescheduled` family and its email twin, both awaited, because a
- * trigger left running after the response is lost when the instance freezes.
- *
- * Never throws: the ending has committed, and a notice failure must not undo
- * it or abort a sweep. `oldDateTime` is the earliest restored session, so the
- * copy can say which time stands.
- */
-export async function notifyRescheduleRestored(
-  rescheduleRequestId: string,
-  outcome: "WITHDRAWN" | "EXPIRED",
-  emailBudgetMs: number,
-): Promise<void> {
-  try {
-    const detail = await prisma.rescheduleRequest.findUnique({
-      where: { id: rescheduleRequestId },
-      select: {
-        initiatedById: true,
-        initiatorRole: true,
-        releasedOccurrenceIds: true,
-        appointment: {
-          select: {
-            id: true,
-            organizationId: true,
-            appointmentType: true,
-            ...RESCHEDULE_PARTIES_SELECT,
-          },
-        },
-      },
-    });
-    const appt = detail?.appointment;
-    const parties = appt ? rescheduleParties(appt) : null;
-    if (!detail || !parties || !appt) return;
+type MoveEnding = {
+  requestId: string;
+  /** RELEASED only for a session an earlier build released, whose original time was taken. */
+  outcome: "DECLINED" | "WITHDRAWN" | "EXPIRED" | "RELEASED";
+  /** Who declined; absent on a withdrawal or a lapse. */
+  declinedById?: string;
+};
 
-    const { planTitle, expertUser, learnerUser } = parties;
-    const userIds = rescheduleNoticeUserIds(detail, parties);
-
-    const restored = await prisma.appointmentOccurrence.findFirst({
-      where: {
-        id: { in: detail.releasedOccurrenceIds },
-        completionStatus: "SCHEDULED",
-        deletedAt: null,
-      },
-      orderBy: { startsAt: "asc" },
-      select: { startsAt: true },
-    });
-    const dashboardUrl = appointmentItemHref(appt.id);
-    // A lapse reaches every party; a withdrawal reaches everyone but the proposer who withdrew.
-    const required =
-      outcome === "EXPIRED"
-        ? { kind: "PROPOSAL_LAPSED" as const, recipients: userIds }
-        : {
-            kind: "PROPOSAL_WITHDRAWN" as const,
-            recipients: userIds.filter((id) => id !== detail.initiatedById),
-          };
-
-    await notifyAppointmentRescheduled(
-      userIds,
-      {
-        ...notificationScope(appt.organizationId),
-        appointmentId: appt.id,
-        appointmentType: appt.appointmentType,
-        expertName: expertUser.name || "Expert",
-        learnerName: learnerUser.name || "Learner",
-        planTitle,
-        dashboardUrl,
-        outcome,
-        ...(restored ? { oldDateTime: restored.startsAt.toISOString() } : {}),
-      },
-      { required },
-    );
-    // #1653 — the email twin; the sender never throws.
-    await sendAppointmentRescheduledEmail(
-      {
-        appointmentId: appt.id,
-        userIds,
-        attendeeUserIds: [learnerUser.id],
-        outcome,
-        appointmentType: appt.appointmentType,
-        oldStartsAt: restored?.startsAt ?? null,
-        requiredFor: required.recipients,
-        dashboardUrl,
-      },
-      emailBudgetMs,
-    );
-  } catch (notifyErr) {
-    reportSentryError(
-      notifyErr instanceof Error ? notifyErr : new Error(String(notifyErr)),
-      {
-        subsystem: "bookings",
-        op:
-          outcome === "EXPIRED"
-            ? "reschedule-expiry-notify"
-            : "reschedule-withdraw-notify",
-        expected: true,
-      },
-    );
+/** Whom the ending must reach whatever their switches say: everyone it was done to. */
+function requiredFor(
+  { outcome, declinedById }: MoveEnding,
+  userIds: string[],
+  openerId: string,
+) {
+  if (declinedById) {
+    return {
+      kind: "REQUEST_DECLINED" as const,
+      recipients: userIds.filter((id) => id !== declinedById),
+    };
   }
+  return outcome === "WITHDRAWN"
+    ? {
+        kind: "PROPOSAL_WITHDRAWN" as const,
+        recipients: userIds.filter((id) => id !== openerId),
+      }
+    : { kind: "PROPOSAL_LAPSED" as const, recipients: userIds };
+}
+
+const MOVE_NOTICE_SELECT = {
+  initiatedById: true,
+  initiatorRole: true,
+  releasedOccurrenceIds: true,
+  releasedSessions: true,
+  appointment: {
+    select: {
+      id: true,
+      organizationId: true,
+      appointmentType: true,
+      ...RESCHEDULE_PARTIES_SELECT,
+    },
+  },
+} as const;
+
+/**
+ * Stages the bell and the email that tell both parties a move ended without a
+ * new time, in the transaction that ends it: the ending and its notices commit
+ * together or not at all. The caller sends them with {@link sendMoveNotices}.
+ */
+export async function stageMoveEnding(
+  tx: Tx,
+  ending: MoveEnding,
+): Promise<StagedNotificationBundle> {
+  const { outcome } = ending;
+  const detail = await tx.rescheduleRequest.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: ending.requestId },
+    select: MOVE_NOTICE_SELECT,
+  });
+  const appt = detail?.appointment;
+  const parties = appt ? rescheduleParties(appt) : null;
+  if (!detail || !parties || !appt) return {};
+
+  // The earliest session that stands, or the earliest one left without a time.
+  const session = await tx.appointmentOccurrence.findFirst({
+    where: {
+      id: { in: detail.releasedOccurrenceIds },
+      completionStatus: outcome === "RELEASED" ? "RESCHEDULED" : "SCHEDULED",
+      deletedAt: null,
+    },
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true },
+  });
+  // Placed, held, dropped or cancelled meanwhile: there is no time left to speak of.
+  if (!session) return {};
+  const userIds = rescheduleNoticeUserIds(detail, parties);
+  return stageMoveNotices(tx, {
+    appointment: appt,
+    parties,
+    userIds,
+    outcome,
+    oldStartsAt: session.startsAt,
+    required: requiredFor(ending, userIds, detail.initiatedById),
+  });
+}
+
+/** Stages the notices of a move the other side accepted, in the transaction that moves the sessions. */
+export async function stageMoveAccepted(
+  tx: Tx,
+  args: {
+    requestId: string;
+    newStartsAt: Date;
+    /** Who just accepted, when they need no notice of it. */
+    exceptUserId?: string;
+  },
+): Promise<StagedNotificationBundle> {
+  const detail = await tx.rescheduleRequest.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: args.requestId },
+    select: MOVE_NOTICE_SELECT,
+  });
+  const appt = detail?.appointment;
+  const parties = appt ? rescheduleParties(appt) : null;
+  // The moved rows are replaced by now: the request's own record keeps their old times.
+  const moved = ReleasedSessionsSchema.safeParse(detail?.releasedSessions);
+  const first = moved.success
+    ? moved.data.map((s) => new Date(s.startsAt)).sort((a, b) => +a - +b)[0]
+    : undefined;
+  if (!detail || !parties || !appt || !first) return {};
+  return stageMoveNotices(tx, {
+    appointment: appt,
+    parties,
+    userIds: rescheduleNoticeUserIds(detail, parties).filter(
+      (id) => id !== args.exceptUserId,
+    ),
+    outcome: "MOVED",
+    oldStartsAt: first,
+    newStartsAt: args.newStartsAt,
+  });
+}
+
+async function stageMoveNotices(
+  tx: Tx,
+  args: {
+    appointment: {
+      id: string;
+      organizationId: string | null;
+      appointmentType: AppointmentsType;
+    };
+    parties: RescheduleParties;
+    userIds: string[];
+    outcome: MoveEnding["outcome"] | "MOVED";
+    oldStartsAt: Date | null;
+    newStartsAt?: Date;
+    required?: ReturnType<typeof requiredFor>;
+  },
+): Promise<StagedNotificationBundle> {
+  const { appointment: appt, parties, userIds, oldStartsAt, required } = args;
+  const dashboardUrl = appointmentItemHref(appt.id);
+  const oldDateTime = oldStartsAt?.toISOString();
+  const fields: RescheduleOutcomeFields =
+    args.outcome === "MOVED"
+      ? {
+          outcome: "MOVED",
+          oldDateTime: oldDateTime ?? "",
+          newDateTime: args.newStartsAt?.toISOString() ?? "",
+        }
+      : { outcome: args.outcome, ...(oldDateTime ? { oldDateTime } : {}) };
+  const bells = await notifyAppointmentRescheduled(
+    userIds,
+    {
+      ...notificationScope(appt.organizationId),
+      appointmentId: appt.id,
+      appointmentType: appt.appointmentType,
+      expertName: parties.expertUser.name || "Expert",
+      learnerName: parties.learnerUser.name || "Learner",
+      planTitle: parties.planTitle,
+      dashboardUrl,
+      ...fields,
+    },
+    { tx, deferAttempt: true, ...(required ? { required } : {}) },
+  );
+  const rows = await stageAppointmentRescheduledEmail(tx, {
+    appointmentId: appt.id,
+    userIds,
+    attendeeUserIds: [parties.learnerUser.id],
+    outcome: args.outcome,
+    appointmentType: appt.appointmentType,
+    oldStartsAt,
+    newStartsAt: args.newStartsAt,
+    requiredFor: required?.recipients,
+    dashboardUrl,
+  });
+  return {
+    bells: bells.map((row) => row.staged),
+    emails: [{ rows, emailType: "APPOINTMENT_RESCHEDULED" }],
+  };
+}
+
+/** Attempts committed move notices; the relay delivers what this misses. */
+export function sendMoveNotices(
+  staged: StagedNotificationBundle,
+  op: string,
+  budgetMs?: number,
+): Promise<void> {
+  return flushNotificationsAfter(
+    {
+      bells: staged.bells,
+      emails: staged.emails?.map((entry) => ({ ...entry, budgetMs })),
+    },
+    op,
+  );
 }

@@ -44,6 +44,7 @@ import {
   shownQuoteBody,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
+import type { PayerAttendance } from "@/lib/booking/payer-attendance";
 import type { OrgEventMove } from "@/lib/appointments/org-event-move";
 import type { OrgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { trialCancelRequest } from "@/schemas/trials";
@@ -78,6 +79,8 @@ export interface OrgActorDetailProps {
     planEnded?: boolean;
     /** A one-session booking whose session was voided. */
     missed?: { outcome: string | null };
+    /** Set for an organisation that pays and does not host: what it may read of the attendance. */
+    attendance?: PayerAttendance;
     reschedule?: OpenRescheduleInput | null;
     expertName: string | null;
     learnerName: string | null;
@@ -91,6 +94,7 @@ export interface OrgActorDetailProps {
       endsAt: Date | null;
       /** The word for a voided session, else null. */
       voidedAs?: string | null;
+      attendance?: PayerAttendance;
     }[];
   };
   canCancel: boolean;
@@ -108,6 +112,12 @@ export interface OrgActorDetailProps {
   opsHref?: string | null;
 }
 
+const SESSION_WORDS: Record<NonNullable<PayerAttendance>, string> = {
+  WAITING: "waiting for confirmation",
+  ATTENDED: "attended",
+  ABSENT: "missed",
+};
+
 const count = (n: number, noun: string) =>
   `${n} ${n === 1 ? noun : `${noun}s`}`;
 
@@ -118,9 +128,9 @@ function releaseSentence(
   zone: string,
 ): string {
   if (!isPlan)
-    return "The current time is released and the expert picks a new one.";
+    return "The expert is asked to pick a new time. The session keeps its current time until then.";
   const n = sessions.length;
-  return `A plan moves one week at a time. ${n} session${n === 1 ? " is" : "s are"} released, from ${datedStamp(sessions[0].startsAt, zone)}, and the expert picks new times. The other sessions stay.`;
+  return `A plan moves one week at a time. The expert is asked for new times for ${n} session${n === 1 ? "" : "s"}, from ${datedStamp(sessions[0].startsAt, zone)}. Each keeps its current time until then, and the other sessions stay.`;
 }
 
 async function postJson(
@@ -211,7 +221,7 @@ function RefundQuote({
       </span>
       {/* A class refunds each seat its own undelivered part, so no one percentage is true of it. */}
       {wholeEvent ? "." : refundTermsNote(quote.data)}
-      {refundDetailLines(quote.data)}
+      {refundDetailLines(quote.data, wholeEvent ? "learners" : "learner")}
       {quote.data.sessionsAwaitingResult
         ? ` ${awaitingResultLine(quote.data)}`
         : ""}
@@ -281,6 +291,7 @@ export function OrgActorDetail({
         ...shownQuoteBody(
           quote && {
             estimatedRefundPaise: quote.estimatedRefundPaise,
+            paidByMember: quote.paidByMember,
             memberRefundPaise: quote.memberRefundPaise,
             memberCancelledPaise: quote.memberCancelledPaise,
             creditRestoresInFull: quote.creditRestoresInFull,
@@ -473,7 +484,10 @@ export function OrgActorDetail({
                     : meta.sessions
                         .map((s) => {
                           const at = datedStamp(s.startsAt, zone);
-                          return s.voidedAs ? `${at} (${s.voidedAs})` : at;
+                          const how =
+                            s.voidedAs ??
+                            (s.attendance && SESSION_WORDS[s.attendance]);
+                          return how ? `${at} (${how})` : at;
                         })
                         .join(" · "),
               },

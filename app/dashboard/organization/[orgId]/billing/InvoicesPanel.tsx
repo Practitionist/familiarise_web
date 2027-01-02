@@ -62,7 +62,8 @@ function InvoiceDetailLine({ inv }: Readonly<{ inv: OrgInvoice }>) {
   else if (inv.paidAt) {
     when = (
       <>
-        paid <ZonedDay at={inv.paidAt} />
+        {inv.settledByCreditNote ? "settled" : "paid"}{" "}
+        <ZonedDay at={inv.paidAt} />
       </>
     );
   } else if (inv.issuedAt) when = `sent ${shortDate(inv.issuedAt)}`;
@@ -141,11 +142,19 @@ export function InvoicesPanel({
   const filtered = state !== null || year !== null;
   const invoiced = summary.fundingSource === "INVOICE";
   const problem = summary.invoiceAddressProblem;
+  const billedAlways = invoiced || summary.fundingSource === "LICENSE";
+  // The list holds one page, newest first: an older held draft is asked for directly.
+  const drafts = useQuery({
+    queryKey: [...invoicesKey(orgId), "held-drafts"],
+    queryFn: () =>
+      fetchInvoices(orgId, { page: 1, state: "draft", year: null }),
+    enabled: problem !== null && !billedAlways && canPay,
+  });
   const held =
     problem !== null &&
-    (invoiced ||
-      summary.fundingSource === "LICENSE" ||
-      rows.some((inv) => inv.status === "DRAFT"));
+    (billedAlways ||
+      rows.some((inv) => inv.status === "DRAFT") ||
+      (drafts.data?.data.length ?? 0) > 0);
 
   const body = () => {
     if (invoices.isError && !invoices.data) {

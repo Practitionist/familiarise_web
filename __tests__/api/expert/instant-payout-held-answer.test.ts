@@ -74,11 +74,15 @@ async function answer(door: () => Promise<Response> = POST) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("PAYMENTS_LIVE_FROM", "2026-12-31T00:00:00+05:30");
   mockControls.row = null;
   mockProfile.payoutsPausedAt = null;
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 it("answers a stop and a pause identically: 409 PAYOUTS_PAUSED, the same headers and body", async () => {
   mockControls.row = STOPPED_ROW;

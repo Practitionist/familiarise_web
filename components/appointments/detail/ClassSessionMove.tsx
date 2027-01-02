@@ -58,6 +58,7 @@ const MovedSessionsSchema = z.object({
       share: z
         .object({
           amountPaise: z.number(),
+          cancelledPaise: z.number().optional(),
           credit: z.boolean(),
           taken: z.enum(["refunded", "pending", "owed"]).nullable(),
         })
@@ -73,11 +74,55 @@ const TAKEN_WORDS = {
   owed: "refund due, not sent yet",
 } as const;
 
+type Share = { amountPaise: number; cancelledPaise?: number; credit: boolean };
 /** What a learner gets back for one session, in words. */
-const shareWords = (share: { amountPaise: number; credit: boolean }) =>
+const shareWords = (share: Share) =>
   share.credit
     ? "this session's credit"
     : formatCurrencyAmount(share.amountPaise, SETTLEMENT_CURRENCY);
+
+/** The offer and its dialog: the credit, the money, or for a charge not paid yet how much less it is. */
+function shareOffer(share: Share, on: string) {
+  const rest = `for the session on ${on}. You keep your seat for the other sessions. You can do this until the session starts, and it can't be undone.`;
+  if (share.cancelledPaise) {
+    const less = formatCurrencyAmount(
+      share.cancelledPaise,
+      SETTLEMENT_CURRENCY,
+    );
+    return {
+      label: `Can't make it? Pay ${less} less`,
+      title: `Pay ${less} less and give this session up?`,
+      body: `${less} of your extra charge is cancelled ${rest}`,
+      confirmLabel: `Pay ${less} less`,
+      done: "Your extra charge is lower now",
+    };
+  }
+  const words = shareWords(share);
+  return share.credit
+    ? {
+        label: `Can't make it? Get ${words} back`,
+        title: "Give this session up?",
+        body: `Our team returns this session's credit to you ${rest}`,
+        confirmLabel: "Give it up",
+        done: "Our team will return this session's credit",
+      }
+    : {
+        label: `Can't make it? Get ${words} back`,
+        title: `Get ${words} back for this session?`,
+        body: `${words} comes back to you ${rest}`,
+        confirmLabel: `Get ${words} back`,
+        done: "Refund started for this session",
+      };
+}
+
+/** What a session already given up says beside its old time. */
+function takenNote(share: Share & { taken: keyof typeof TAKEN_WORDS }): string {
+  if (share.credit) return "Credit for this session is being returned";
+  if (share.cancelledPaise) {
+    return `${formatCurrencyAmount(share.cancelledPaise, SETTLEMENT_CURRENCY)} taken off your extra charge`;
+  }
+  return `${shareWords(share)} ${TAKEN_WORDS[share.taken]}`;
+}
 
 /**
  * "Move this session" on a sold class. The host picks its new time, may add
@@ -183,20 +228,19 @@ export function useClassSessionMoves({
     },
   });
   const giveUp = useMutation({
-    mutationFn: (args: {
-      id: string;
-      share: { amountPaise: number; credit: boolean };
-    }) =>
+    mutationFn: ({ id, share }: { id: string; share: Share; done: string }) =>
       postSessionAction(
-        `/api/appointments/${appointmentId}/occurrences/${args.id}/give-up`,
-        { amountPaise: args.share.amountPaise, credit: args.share.credit },
+        `/api/appointments/${appointmentId}/occurrences/${id}/give-up`,
+        {
+          amountPaise: share.amountPaise,
+          ...(share.cancelledPaise && {
+            cancelledPaise: share.cancelledPaise,
+          }),
+          credit: share.credit,
+        },
       ),
-    onSuccess: (_answer, { share }) => {
-      toast({
-        title: share.credit
-          ? "Our team will return this session's credit"
-          : "Refund started for this session",
-      });
+    onSuccess: (_answer, { done }) => {
+      toast({ title: done });
       changed();
     },
     onError: failed("Couldn't refund this session"),
@@ -241,20 +285,16 @@ export function useClassSessionMoves({
   const learnerActions = (s: ClassSessionRow): SessionRowAction[] => {
     const share = movedById.get(s.id)?.share;
     if (!share || share.taken) return [];
-    const words = shareWords(share);
+    const { label, done, ...dialog } = shareOffer(share, when(s.startsAt));
     return [
       {
         key: "give-up-session",
-        label: `Can't make it? Get ${words} back`,
+        label,
         disabled: giveUp.isPending,
         onSelect: () =>
           setPending({
-            title: share.credit
-              ? "Give this session up?"
-              : `Get ${words} back for this session?`,
-            body: `${share.credit ? "Our team returns this session's credit to you" : `${words} comes back to you`} for the session on ${when(s.startsAt)}. You keep your seat for the other sessions. You can do this until the session starts, and it can't be undone.`,
-            confirmLabel: share.credit ? "Give it up" : `Get ${words} back`,
-            onConfirm: () => giveUp.mutate({ id: s.id, share }),
+            ...dialog,
+            onConfirm: () => giveUp.mutate({ id: s.id, share, done }),
           }),
       },
     ];
@@ -268,8 +308,10 @@ export function useClassSessionMoves({
     const row = movedById.get(occurrenceId);
     if (!row) return null;
     const from = `Moved from ${when(row.movedFrom)}`;
-    if (!row.share?.taken) return from;
-    return `${from} · ${row.share.credit ? "Credit for this session is being returned" : `${shareWords(row.share)} ${TAKEN_WORDS[row.share.taken]}`}`;
+    const taken = row.share?.taken;
+    return row.share && taken
+      ? `${from} · ${takenNote({ ...row.share, taken })}`
+      : from;
   };
 
   const session = upcoming.find((s) => s.id === movingId);

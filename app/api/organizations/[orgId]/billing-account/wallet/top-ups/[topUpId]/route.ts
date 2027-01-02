@@ -16,6 +16,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { toTopUpStatus } from "@/schemas/wallet";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -46,13 +47,15 @@ export async function GET(
     return NextResponse.json({ error: "Top-up not found" }, { status: 404 });
   }
 
-  return NextResponse.json({
-    topUp: {
-      topUpId: topUp.clientIdempotencyKey,
-      gatewayPaymentId: topUp.gatewayPaymentId,
-      status: toTopUpStatus(topUp.status),
-      amountPaise: topUp.amountPaise,
-      createdAt: topUp.createdAt,
-    },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      topUp: {
+        topUpId: topUp.clientIdempotencyKey,
+        gatewayPaymentId: topUp.gatewayPaymentId,
+        status: toTopUpStatus(topUp.status),
+        amountPaise: topUp.amountPaise,
+        createdAt: topUp.createdAt,
+      },
+    }),
+  );
 }

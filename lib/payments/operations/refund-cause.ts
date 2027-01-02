@@ -76,7 +76,7 @@ export const noBookingRefundReason = (detail: string): string =>
 const NO_BOOKING_NOTE =
   "We found no booking for this payment, so nothing was booked. If you still want the session, please book it again.";
 
-const BOOKING_OVER =
+export const BOOKING_OVER =
   "This booking is now over, and none of its remaining sessions will take place.";
 
 /** What a refund's bell and receipt add: what the money is for, read back from its reason, and that the booking is over. */

@@ -33,6 +33,7 @@ import { handleClassCheckout } from "../../lib/payments/checkout/handlers/class"
 import { CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE } from "../../lib/booking/class-enrolment";
 import type { Tx } from "../../lib/prisma";
 import type { CheckoutInput } from "../../schemas/checkout";
+import { PLATFORM_CANCELLATION_POLICY_ID as PLATFORM_POLICY_ID } from "../../lib/payments/operations/cancellation-policy-store";
 
 const HOUR = 60 * 60 * 1000;
 const future = (days: number) => new Date(Date.now() + days * 24 * HOUR);
@@ -96,6 +97,10 @@ function txWith(
     },
     // The buyer's earlier payment on the class, read before the seat write: none.
     payment: { findFirst: vi.fn().mockResolvedValue(null) },
+    // The platform ladder the seat is stamped with.
+    cancellationPolicy: {
+      findUnique: vi.fn().mockResolvedValue({ id: PLATFORM_POLICY_ID }),
+    },
   };
   return tx as unknown as Tx;
 }
@@ -122,10 +127,14 @@ it("counts a RESCHEDULED session as planned: the gate opens and the meter says f
 
   expect(result.engagementsConsumed).toBe(4);
   expect(result.slotsLinked).toBe(4);
-  // The seat stores the sessions it was sold, by count and by number, in one write.
+  // The seat stores the sessions it was sold, by count and by number, and the ladder it was sold under, in one write.
   expect(tx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      data: { sessionsPurchased: 4, sessionsSold: [1, 2, 3, 4] },
+      data: {
+        sessionsPurchased: 4,
+        sessionsSold: [1, 2, 3, 4],
+        cancellationPolicyId: PLATFORM_POLICY_ID,
+      },
     }),
   );
   // One seat on the class wrapper, held until the payment captures.
@@ -312,7 +321,11 @@ describe("a class seat is sold only the session numbers the page showed", () => 
     expect(result.engagementIds).toEqual(["s2", "s3-makeup", "s4"]);
     expect(tx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { sessionsPurchased: 3, sessionsSold: [2, 3, 4] },
+        data: {
+          sessionsPurchased: 3,
+          sessionsSold: [2, 3, 4],
+          cancellationPolicyId: PLATFORM_POLICY_ID,
+        },
       }),
     );
   });

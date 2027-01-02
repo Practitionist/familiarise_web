@@ -248,6 +248,7 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
         flatFeePaise: null,
         ratePerSeatPaise: 150000,
         activeSeatCount: 12,
+        currency: "INR",
       });
     });
   });

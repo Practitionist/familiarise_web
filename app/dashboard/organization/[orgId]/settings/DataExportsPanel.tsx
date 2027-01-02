@@ -119,8 +119,10 @@ export function DataExportsPanel({ orgId }: Readonly<{ orgId: string }>) {
     onError: refused("Not asked for"),
   });
   const download = useMutation({
-    mutationFn: (id: string) =>
-      getJson(orgApi(orgId, `data-exports/${id}/download`), linkSchema),
+    mutationFn: async (id: string) =>
+      linkSchema.parse(
+        await sendJson(orgApi(orgId, `data-exports/${id}/download`), "GET"),
+      ),
     // The browser may show the file rather than save it, so the page stays open.
     onSuccess: ({ url }) => {
       window.open(url, "_blank", "noopener");

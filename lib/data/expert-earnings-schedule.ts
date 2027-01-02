@@ -11,6 +11,7 @@ import {
   SCHEDULE_PLAN_TYPES,
   type EarningsScheduleRow,
 } from "@/lib/dashboard/earnings-schedule";
+import { realPaymentSql } from "@/lib/payments/go-live";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
@@ -119,6 +120,8 @@ export async function readEarningsSchedule(
       SELECT x.*, ROW_NUMBER() OVER (ORDER BY x."createdAt", x."id") AS "batchOrder"
       FROM "ExpertEarnings" x
       WHERE x."expertProfileId" = ${expertProfileId}::uuid
+        -- As in every list: a free session's row of nothing is no earning (LISTED_EARNINGS).
+        AND x."grossAmountPaise" > 0
         AND (x."status" NOT IN ('PAID', 'REFUNDED')
              -- A refund leaves paidAt as it was, so a refunded row counts from its last write.
              OR CASE WHEN x."status" = 'REFUNDED' OR x."refundedSharePaise" > 0
@@ -189,6 +192,8 @@ export async function readEarningsSchedule(
       FROM "ExpertEarningsReversal" r
       WHERE r."expertEarningsId" = e."id"
     ) rv ON TRUE
+    -- Practice money from before the go-live moment has no payout day.
+    WHERE ${realPaymentSql("pay")}
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18`;
   return raw.map((value) => {
     const {

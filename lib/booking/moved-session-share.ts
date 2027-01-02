@@ -8,6 +8,15 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import {
+  recordedOn,
+  refundPricePaise,
+} from "@/lib/payments/billing/member-paid-record";
+import {
+  answeredRefund,
+  atSessionPrice,
+  memberPartOfPrice,
+} from "@/lib/payments/billing/paid-by-member";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
@@ -49,8 +58,10 @@ export interface MovedSession {
   movedFrom: Date;
   /** The viewer's own share of it; null when there is nothing they may take. */
   share: {
-    /** In paise; 0 for a seat paid in credit, whose credit a person returns. */
+    /** What comes back to them, in paise; 0 for a seat paid in credit, whose credit a person returns. */
     amountPaise: number;
+    /** What of their own charge for the seat, not paid yet, is cancelled instead. */
+    cancelledPaise?: number;
     credit: boolean;
     /** Null while it may be taken; else where its refund stands. A credit a person returns reads owed. */
     taken: "refunded" | "pending" | "owed" | null;
@@ -120,6 +131,31 @@ export async function readMovedSessions(
 }
 
 type SeatOrder = Awaited<ReturnType<typeof readSeatOrder>>;
+/** A share with the part of the session's price it is, which the refund is made of. */
+type SizedShare = NonNullable<MovedSession["share"]> & { pricePaise: number };
+type SizedSession<S> = Omit<S, "share"> & { share: SizedShare | null };
+/** What the learner is shown of a share. */
+const shownShare = <S extends { share: SizedShare | null }>(session: S) => {
+  if (!session.share) return { ...session, share: null };
+  const { pricePaise: _internal, ...share } = session.share;
+  return { ...session, share };
+};
+
+/** A member's own refund is on its way after the booking's row says it was made. */
+const memberRefundWaits = async (
+  db: Pick<PrismaLike, "payment">,
+  payment: NonNullable<SeatOrder["payment"]>,
+): Promise<boolean> =>
+  !!payment.paidByMember &&
+  (await db.payment.count({
+    where: {
+      parentPaymentId: payment.id,
+      OR: [
+        { refundOwedKey: { not: null } },
+        { refunds: { some: { status: "PENDING" } } },
+      ],
+    },
+  })) > 0;
 
 /** The share of each of these sessions this seat may take now or already took; one absent has none. `offered` is the door's own rule. */
 async function seatShares<
@@ -130,8 +166,8 @@ async function seatShares<
   { seat, payment }: SeatOrder,
   wanted: readonly T[],
   offered: (session: T) => boolean,
-): Promise<Map<string, NonNullable<MovedSession["share"]>>> {
-  const shares = new Map<string, NonNullable<MovedSession["share"]>>();
+): Promise<Map<string, SizedShare>> {
+  const shares = new Map<string, SizedShare>();
   if (
     !seat ||
     wanted.length === 0 ||
@@ -154,24 +190,59 @@ async function seatShares<
   if (!money) return shares;
   const credit = isFreeCreditIntent(payment.paymentIntent);
   const frozen = await frozenPayments(db, [payment.id]);
-  const paid = { ...money, id: payment.id, amountPaise: payment.amountPaise };
+  const paid = {
+    ...money,
+    id: payment.id,
+    amountPaise: payment.amountPaise,
+    refunds: money.refunds.map((refund) => ({
+      ...refund,
+      amountPaise: refundPricePaise(refund),
+    })),
+  };
+  const byMember = payment.paidByMember;
+  /** A part of the price in the money of whoever paid it. */
+  const inTheirMoney = (pricePaise: number) => {
+    if (!byMember) return { amountPaise: pricePaise };
+    const part = memberPartOfPrice(byMember, pricePaise);
+    return {
+      amountPaise: part.refundPaise,
+      ...(part.cancelledPaise > 0 && { cancelledPaise: part.cancelledPaise }),
+    };
+  };
+  const isWaiting = await memberRefundWaits(db, payment);
   const prices = sessionPrices(payment.amountPaise, sessionsSold);
   // What was really sent; an owed refund not sent yet reads as the session's price.
   const returned = (ordinal: number, ids: readonly string[]) => {
     const sent = money.refunds
       .map((refund) => ({
         status: refund.status,
+        sent: recordedOn(refund.metadata),
         paise: refundPaidForPaise(refund, payment.id, (key) =>
           ids.includes(sessionKeyOccurrence(key, payment.id) ?? ""),
         ),
       }))
       .filter((refund) => refund.paise > 0);
-    const settled = sent.every((refund) => refund.status === "SUCCEEDED");
+    const settled =
+      !isWaiting && sent.every((refund) => refund.status === "SUCCEEDED");
     const sentState = settled ? ("refunded" as const) : ("pending" as const);
+    const pricePaise =
+      sent.reduce((sum, refund) => sum + refund.paise, 0) ||
+      (prices.get(ordinal) ?? 0);
+    const cancelledPaise = sent.reduce(
+      (sum, r) => sum + (r.sent?.cancelledPaise ?? 0),
+      0,
+    );
     return {
-      amountPaise:
-        sent.reduce((sum, refund) => sum + refund.paise, 0) ||
-        (prices.get(ordinal) ?? 0),
+      pricePaise,
+      ...(byMember && sent.length > 0
+        ? {
+            amountPaise: sent.reduce(
+              (sum, r) => sum + (r.sent?.sentPaise ?? 0),
+              0,
+            ),
+            ...(cancelledPaise > 0 && { cancelledPaise }),
+          }
+        : inTheirMoney(pricePaise)),
       taken: sent.length > 0 ? sentState : ("owed" as const),
     };
   };
@@ -202,18 +273,23 @@ async function seatShares<
       credit,
       ...(taken
         ? returned(session.ordinal, ids)
-        : { amountPaise: openPaise, taken: null }),
+        : { ...inTheirMoney(openPaise), pricePaise: openPaise, taken: null }),
     });
   }
   return shares;
 }
 
 /** The sessions moved after this seat was bought, each with the share it may still take or already took. */
-export async function readSeatMovedSessions(
+export const readSeatMovedSessions = async (
+  ...args: Parameters<typeof sizedMovedSessions>
+): Promise<MovedSession[]> =>
+  (await sizedMovedSessions(...args)).map(shownShare);
+
+async function sizedMovedSessions(
   db: PrismaLike,
   appointmentId: string,
   order: SeatOrder,
-): Promise<MovedSession[]> {
+): Promise<SizedSession<MovedSession>[]> {
   const { seat, payment } = order;
   if (!seat) return [];
   const joinedAt = seatJoinedAt(seat, payment);
@@ -261,11 +337,16 @@ export async function readAddedSessions(
  * The sessions added after this seat was bought. One that clashed with a booking the learner already had may be
  * given back for 48 hours, while that other booking still stands.
  */
-export async function readSeatAddedSessions(
+export const readSeatAddedSessions = async (
+  ...args: Parameters<typeof sizedAddedSessions>
+): Promise<AddedSession[]> =>
+  (await sizedAddedSessions(...args)).map(shownShare);
+
+async function sizedAddedSessions(
   db: PrismaLike,
   appointmentId: string,
   order: SeatOrder,
-): Promise<AddedSession[]> {
+): Promise<SizedSession<AddedSession>[]> {
   const { seat, payment } = order;
   if (!seat) return [];
   const joinedAt = seatJoinedAt(seat, payment);
@@ -305,7 +386,12 @@ export async function readSeatAddedSessions(
 export async function seatsWithShareIn(
   db: Pick<
     PrismaLike,
-    "appointmentOccurrence" | "appointmentParticipant" | "dispute" | "payment"
+    | "appointmentOccurrence"
+    | "appointmentParticipant"
+    | "dispute"
+    | "overageEvent"
+    | "payment"
+    | "refund"
   >,
   appointmentId: string,
   occurrenceIds: readonly string[],
@@ -321,7 +407,7 @@ export async function seatsWithShareIn(
     },
     select: { userId: true, paymentId: true, sessionsSold: true },
   });
-  const payments = await db.payment.findMany({
+  const orders = await db.payment.findMany({
     where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
     select: {
       id: true,
@@ -332,6 +418,7 @@ export async function seatsWithShareIn(
       ...SHARE_MONEY_SELECT,
     },
   });
+  const payments = await atSessionPrice(db, orders);
   const carriers = await db.appointmentOccurrence.findMany({
     where: { appointmentId },
     select: { id: true, ordinal: true },
@@ -367,7 +454,7 @@ export async function giveUpMovedSession(args: {
   appointmentId: string;
   occurrenceId: string;
   userId: string;
-  shown: { amountPaise: number; credit: boolean };
+  shown: { amountPaise: number; cancelledPaise?: number; credit: boolean };
 }) {
   const { appointmentId, occurrenceId, userId, shown } = args;
   // The lock a cancel, a move and the skip of a make-up take, so the session cannot change under the refund.
@@ -376,12 +463,12 @@ export async function giveUpMovedSession(args: {
     const { seat, payment } = order;
     const mayTake = (s: { occurrenceId: string; share: unknown }) =>
       s.occurrenceId === occurrenceId && s.share !== null;
-    const moved = (
-      await readSeatMovedSessions(prisma, appointmentId, order)
-    ).find(mayTake);
+    const moved = (await sizedMovedSessions(prisma, appointmentId, order)).find(
+      mayTake,
+    );
     const session =
       moved ??
-      (await readSeatAddedSessions(prisma, appointmentId, order)).find(mayTake);
+      (await sizedAddedSessions(prisma, appointmentId, order)).find(mayTake);
     const share = session?.share;
     const why = moved
       ? "the host moved it"
@@ -402,19 +489,27 @@ export async function giveUpMovedSession(args: {
       if (share.credit) return credited;
       const refund = await prisma.refund.findUnique({
         where: { dedupeKey },
-        select: { id: true, amountPaise: true, status: true },
+        select: {
+          id: true,
+          paymentId: true,
+          amountPaise: true,
+          status: true,
+          metadata: true,
+        },
       });
       if (!refund)
         throw unavailable("This session's share is already being returned.");
+      const answer = await answeredRefund(prisma, refund);
       return {
         refundId: refund.id,
-        amountRefundedPaise: Number(refund.amountPaise),
-        status: refund.status,
+        amountRefundedPaise: answer.amountPaise,
+        status: answer.status,
       };
     }
     if (
       share.credit !== shown.credit ||
-      share.amountPaise !== shown.amountPaise
+      share.amountPaise !== shown.amountPaise ||
+      (share.cancelledPaise ?? 0) !== (shown.cancelledPaise ?? 0)
     ) {
       throw new BookingRuleError(
         "MOVED_SHARE_CHANGED",
@@ -441,7 +536,7 @@ export async function giveUpMovedSession(args: {
     return refundSeatSession({
       payment,
       dedupeKey,
-      amountPaise: share.amountPaise,
+      amountPaise: share.pricePaise,
       reason: `class session ${occurrenceId} given up — ${why}`,
       initiatedByUserId: userId,
       refusal: "MOVED_SHARE_UNAVAILABLE",

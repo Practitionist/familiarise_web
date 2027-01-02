@@ -20,12 +20,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
     description:
-      "Both parties, once a booking is confirmed (the buyer alone for a webinar or class seat); `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
+      "Both parties, once a booking is confirmed (the buyer alone for a webinar or class seat); `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session; `shortfallText` then says how many of its first sessions fit their open hours and what happens at 48 hours.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
         "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
-      body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
+      body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% if payload.shortfallText %} {{payload.shortfallText}}{% endif %}{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -206,11 +206,11 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_RESCHEDULED,
     name: "Appointment rescheduled",
     description:
-      "Both parties. `outcome` is MOVED (with `movesText` for a series), PROPOSED (with `respondBy`), RELEASED, DECLINED, WITHDRAWN or EXPIRED.",
+      "Both parties. `outcome` is MOVED (with `movesText` for a series), PROPOSED (with `respondBy`), RELEASED (with `keepsTime` while a new time is only asked for), DECLINED, WITHDRAWN or EXPIRED.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Schedule change",
-      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% elsif payload.onlySessions %}One session of your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.onlySessions %} The other sessions keep their times.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.shareBack %} Can't make it? Keep your seat and take that session's share back until it starts{% unless payload.movesText %} on {{payload.newDateTime}}{% endunless %}.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. The expert sets the new time next.{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% elsif payload.onlySessions %}One session of your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.onlySessions %} The other sessions keep their times.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.shareBack %} Can't make it? Keep your seat and take that session's share back until it starts{% unless payload.movesText %} on {{payload.newDateTime}}{% endunless %}.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' and payload.keepsTime %}A new time was asked for your {{payload.appointmentType}} for {{payload.planTitle}}. It {% if payload.oldDateTime %}stays on {{payload.oldDateTime}}{% else %}keeps its time{% endif %} until a new time is set.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. {% if payload.endsText %}{{payload.endsText}}{% else %}The expert sets the new time next.{% endif %}{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -337,11 +337,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.REFUND_FAILED,
     name: "Refund failed",
-    description: "The payer, when the gateway rejects a refund (#779).",
+    description:
+      "The payer, when a refund can’t be sent and a person takes it over.",
     category: "PAYMENTS",
     inApp: {
       subject: "Refund needs attention",
-      body: "The refund of {{payload.amountFormatted}} could not be completed. Our team will retry it — please contact support if it has not arrived in a few days.",
+      body: "We could not send your refund of {{payload.amountFormatted}} back to the card or UPI you paid with. Our team has it now. If it can’t go back there, we will ask you for a bank account or UPI ID in your own name and pay it within 5 working days of your answer.",
       redirect: "dashboardUrl",
     },
   },
@@ -397,7 +398,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_CREATED,
     name: "Dispute opened",
-    description: "The expert and ops, when a chargeback is raised.",
+    description: "The buyer whose bank raised it.",
     category: "PAYMENTS",
     inApp: {
       subject: "Payment dispute",
@@ -419,11 +420,11 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_RESOLVED,
     name: "Dispute resolved",
-    description: "The expert and ops, when the gateway closes a dispute.",
+    description: "The buyer who raised it, once their bank has decided.",
     category: "PAYMENTS",
     inApp: {
-      subject: "Dispute resolved",
-      body: "The dispute of {{payload.amount}} has been resolved{% if payload.status %} — {{payload.status | downcase | replace: '_', ' '}}{% endif %}.",
+      subject: "Your bank's decision",
+      body: "{% if payload.outcome %}{{payload.outcome}}{% else %}The dispute of {{payload.amount}} has been decided.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -484,6 +485,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject: "Next sessions coming",
       body: "{{payload.planTitle}} is ready for its next sessions: {{payload.expertName}} can now schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.MENTORSHIP_ENDING,
+    name: "Mentorship ends soon",
+    description:
+      "The learner, once, a week before a mentorship ends, with the renewal when the plan can be renewed.",
+    category: "MENTORSHIPS",
+    inApp: {
+      subject: "Your mentorship ends soon",
+      body: "{{payload.planTitle}} with {{payload.expertName}} ends {% if payload.endsOn %}on {{payload.endsOn}}{% else %}in about a week{% endif %}.{% if payload.unplacedSessions == 1 %} 1 session still has no time; if it is not held by then, it is refunded.{% elsif payload.unplacedSessions > 1 %} {{payload.unplacedSessions}} sessions still have no time; any not held by then is refunded.{% endif %}{% if payload.renewable %} To go on, renew it: the new one starts when this one ends.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

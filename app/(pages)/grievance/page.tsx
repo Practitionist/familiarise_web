@@ -114,8 +114,10 @@ export default function GrievanceRedressalPage() {
         Every support case and formal complaint opened on {COMPANY_INFO.name}{" "}
         receives a unique tracking reference {"("}
         <code>FAM-YYYY-NNNNNN</code> for support cases and{" "}
-        <code>RPT-XXXXXXXX</code> for content/review moderation
-        {" reports)"} so you can monitor progress end to end.
+        <code>RPT-XXXXXXXX</code> for content, review and product
+        {" reports)"} so you can monitor progress end to end. Any other message
+        sent through the contact form gets a reference such as{" "}
+        <code>MSG-XXXXXXXX</code> to quote when you write to us again.
       </p>
       <ul>
         <li>

@@ -142,6 +142,8 @@ vi.mock("../../lib/prisma", () => ({
         ),
     },
     refund: { findMany: async () => store.refunds },
+    // Its member pays nothing of this booking.
+    overageEvent: { findMany: async () => [] },
     // No decided dispute is waiting for its figure.
     dispute: { findMany: async () => [] },
     payment: {
@@ -151,6 +153,7 @@ vi.mock("../../lib/prisma", () => ({
               {
                 id: "pay-1",
                 amountPaise: store.amount,
+                paymentIntent: "pay_test",
                 refundOwedKey: store.marker?.key ?? null,
                 refundOwedPaise: store.marker?.paise ?? null,
                 appointment: { classId: store.classId },

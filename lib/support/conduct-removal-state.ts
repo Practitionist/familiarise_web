@@ -119,6 +119,27 @@ export async function conductRemovalStands(
   return lifted === null;
 }
 
+/** Which of these removed learners support has not decided on yet. */
+export async function removalsUnderReview(
+  db: Pick<PrismaLike, "supportCase">,
+  appointmentId: string,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const open = await db.supportCase.findMany({
+    where: {
+      appointmentId,
+      requesterUserId: { in: [...userIds] },
+      category: CONDUCT_REMOVAL_CATEGORY,
+      closedAt: null,
+      deletedAt: null,
+      decisions: { none: {} },
+    },
+    select: { requesterUserId: true },
+  });
+  return new Set(open.map((c) => c.requesterUserId));
+}
+
 /**
  * The required bell the removed learner gets when support decides their removal.
  * An overturn lifts the block: a price-free seat registers again, any other asks support.

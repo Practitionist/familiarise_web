@@ -19,7 +19,9 @@ export type SlotVerdict =
   | { kind: "conflict"; existing: string; appointmentId?: string }
   | { kind: "outsideAvailability" }
   | { kind: "tooSoon" }
-  | { kind: "outsidePeriod" };
+  | { kind: "outsidePeriod" }
+  /** The save would be refused for a reason no single time carries. */
+  | { kind: "refused" };
 
 /**
  * The validate routes hand back a slot as a zone-less ISO prefix
@@ -71,7 +73,13 @@ export function verdictFor(
   if (result.outsideAvailability.some((o) => sameInstant(o.slot, slot))) {
     return { kind: "outsideAvailability" };
   }
-  return { kind: "free" };
+  const named = [
+    result.conflicts,
+    result.tooSoon ?? [],
+    result.outsidePeriod ?? [],
+    result.outsideAvailability,
+  ].some((entries) => entries.length > 0);
+  return { kind: result.refusal && !named ? "refused" : "free" };
 }
 
 /**
@@ -103,6 +111,8 @@ export function summarizeVerdicts(verdicts: readonly SlotVerdict[]): string {
   if (outsidePeriod > 0) {
     parts.push(`${outsidePeriod} outside the scheduling period`);
   }
+  const refused = count("refused");
+  if (refused > 0) parts.push(`${refused} can't be booked`);
   if (parts.length === 1) parts.push(total === 1 ? "free" : "all free");
   return parts.join(" · ");
 }

@@ -72,6 +72,19 @@ const invoice = (heads: {
 const linesOf = (data: OrgInvoicePdfData) =>
   linesOfRender(() => renderOrgInvoicePdf(data));
 
+it("an invoice with a test number is headed as no tax invoice", async () => {
+  const data = invoice({
+    placeOfSupply: "29",
+    igstPaise: 1_800_000,
+    cgstPaise: 0,
+    sgstPaise: 0,
+  });
+  expect(await linesOf(data)).toContain("TAX INVOICE");
+  const lines = await linesOf({ ...data, invoiceNumber: "TEST_0A1B2C3D4E5" });
+  expect(lines).toContain("TEST INVOICE, NOT A TAX INVOICE");
+  expect(lines).not.toContain("TAX INVOICE");
+});
+
 it("an inter-state invoice names the place of supply, the IGST rate and no reverse charge", async () => {
   const lines = await linesOf(
     invoice({
@@ -88,6 +101,35 @@ it("an inter-state invoice names the place of supply, the IGST rate and no rever
       "IGST @ 18%",
     ]),
   );
+});
+
+it("one settled by credit note names the note and ₹0.00 received, and never says paid", async () => {
+  const lines = await linesOf({
+    ...invoice({
+      placeOfSupply: "29",
+      igstPaise: 1_800_000,
+      cgstPaise: 0,
+      sgstPaise: 0,
+    }),
+    status: "PAID",
+    paidAt: new Date("2027-02-10T05:00:00Z"),
+    credited: {
+      byCreditNote: true,
+      receivedPaise: 0,
+      notes: [{ creditNoteNumber: "WIPRO-CN-1", totalPaise: 11_800_000 }],
+    },
+  });
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      "SETTLED BY CREDIT NOTE",
+      "Settled: 10 Feb 2027",
+      "Credit note WIPRO-CN-1",
+      "-₹1,18,000.00",
+      "Received",
+      "₹0.00",
+    ]),
+  );
+  expect(lines.join(" ")).not.toMatch(/paid/i);
 });
 
 it("credit from an earlier invoice is a line under a total that does not change, with the total after it", async () => {

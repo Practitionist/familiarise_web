@@ -159,6 +159,30 @@ describe("keeping the account", () => {
     expect(await listed("open=1")).toEqual(["PENDING"]);
   });
 
+  it("makes the clean-up's request the person's own when they ask for deletion", async () => {
+    const { id } = await prisma.erasureRequest.create({
+      data: {
+        userId,
+        openedByCleanUp: true,
+        processAfter: new Date(Date.now() + 86_400_000),
+      },
+    });
+    const asked = await fileRequest(
+      new Request("http://localhost/api/users/me/erasure-requests", {
+        method: "POST",
+        body: "{}",
+      }),
+    );
+    expect(asked.status).toBe(201);
+    expect((await read(id)).status).toBe("WITHDRAWN");
+    const open = await prisma.erasureRequest.findMany({
+      where: { userId, status: "PENDING" },
+    });
+    expect(open).toMatchObject([
+      { openedByCleanUp: false, processAfter: null },
+    ]);
+  });
+
   it("points to support once staff have started, and changes nothing", async () => {
     const { id } = await ask("IN_PROGRESS");
     expect(await answer(await withdraw())).toEqual({

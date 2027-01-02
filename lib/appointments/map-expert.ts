@@ -27,9 +27,9 @@ import {
   isOccurrenceOver,
   liveOccurrences,
 } from "./occurrences";
-import { bookingEntitlement } from "./presentation-input";
+import { bookingEntitlement, planStandingOf } from "./presentation-input";
 import { normalizeStatus } from "./status";
-import { planProgressOf } from "./mentorship-progress";
+import { awaitsFirstTimes, planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
 import { bookingStatus, type BookingStatus } from "./booking-status";
 import {
@@ -432,7 +432,22 @@ function mapGroup(
       {
         status,
         occurrences,
-        ...bucketFactsOf({ kind: first.appointmentType, source }, facts, now),
+        ...bucketFactsOf(
+          {
+            kind: first.appointmentType,
+            source,
+            plan: planStandingOf(
+              {
+                appointmentType: first.appointmentType,
+                mentorship: first.mentorship,
+                occurrences: children.flatMap((c) => c.occurrences ?? []),
+              },
+              now,
+            ),
+          },
+          facts,
+          now,
+        ),
       },
       "expert",
     ),
@@ -444,7 +459,17 @@ function mapGroup(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group,
-    meta: null,
+    // An open move waits for an answer, not for times.
+    meta:
+      !facts.reschedule &&
+      awaitsFirstTimes({
+        kind: first.appointmentType,
+        status,
+        paid: facts.paid,
+        liveSessions: live.length,
+      })
+        ? "Paid, needs times"
+        : null,
     organizationId: first.organizationId ?? null,
     pendingPaymentUrl: null,
     collaborators: [],

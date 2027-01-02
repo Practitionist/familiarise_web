@@ -33,6 +33,7 @@ const CATALOG = {
   webinars: [
     {
       id: "w1",
+      webinars: [],
       title: "Old webinar",
       pricePaise: "49900",
       visibility: "PUBLIC",

@@ -1,4 +1,9 @@
-import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
+import {
+  EarningsHoldReason,
+  type AppointmentStatus,
+  type DisputeStatus,
+  type RefundStatus,
+} from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -37,7 +42,10 @@ import {
   MAX_REFUND_OWED_ATTEMPTS,
   owedKeyBase,
   SESSION_REFUND_FAILED_PREFIX,
+  wasLastTry,
 } from "@/lib/payments/operations/owed-refund-failure";
+import { bankRefundDue } from "@/lib/payments/operations/bank-refund";
+import { readSlowRefundItems } from "./slow-refunds";
 import {
   CARRIER_SELECT,
   paidSessionPart,
@@ -65,6 +73,12 @@ import {
   INCIDENT_UNDATED_SEAT_PREFIX,
   INCIDENT_REFUND_KEY_PREFIX,
 } from "@/lib/booking/incident-keys";
+import { refundPricePaise } from "@/lib/payments/billing/member-paid-record";
+import {
+  atSessionPrice,
+  inPayersMoney,
+  type PaidByMember,
+} from "@/lib/payments/billing/paid-by-member";
 import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
 
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
@@ -186,39 +200,121 @@ export async function readStuckOwedRefunds() {
     select: {
       id: true,
       createdAt: true,
+      amountPaise: true,
+      paymentIntent: true,
       refundOwedKey: true,
       refundOwedPaise: true,
       refundOwedAt: true,
       refundOwedAttempts: true,
-      disputes: { where: LIVE_DISPUTE, select: { id: true }, take: 1 },
+      paymentStatus: true,
+      disputes: {
+        select: {
+          id: true,
+          amountPaise: true,
+          status: true,
+          deductedAmountPaise: true,
+        },
+      },
+      refunds: {
+        orderBy: { createdAt: "desc" },
+        select: {
+          refundId: true,
+          amountPaise: true,
+          status: true,
+          metadata: true,
+          createdAt: true,
+        },
+      },
       user: { select: { name: true } },
       appointment: { select: PLAN_TITLE_SELECT },
     },
   });
-  return rows.map((row) => {
-    const owed =
+  const priced = await atSessionPrice(prisma, rows);
+  const item = (row: (typeof rows)[number]) => ({
+    id: `stuck-owed:${row.id}`,
+    createdAt: row.refundOwedAt ?? row.createdAt,
+    paymentId: row.id,
+    occurrenceId: null,
+    unitPaise: null,
+    kind: "stuck-owed-refund" as const,
+    caseId: null,
+    creditPlan: false,
+  });
+  return priced.map((row) => {
+    const owedPaise =
       row.refundOwedPaise === null
-        ? "the full balance"
-        : inr(Number(row.refundOwedPaise));
+        ? null
+        : inPayersMoney(row, Number(row.refundOwedPaise));
+    const owed = owedPaise === null ? "the full balance" : inr(owedPaise);
     const who = row.user?.name ?? "A buyer";
     const booking = row.appointment ? planTitle(row.appointment) : "a booking";
-    const message = `${
-      row.disputes.length > 0
-        ? `${who} is owed a refund of ${owed} on ${booking} that a live dispute holds. Settle the dispute, then refund it by hand.`
-        : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
-    } Its earnings stay held until this is settled.`;
+    if (owedPaise === 0 && row.paidByMember) {
+      return {
+        ...item(row),
+        byBank: null,
+        message: `${who} no longer owes all of their extra charge for ${booking}, and lowering it failed ${row.refundOwedAttempts} times. They have not paid, so nothing can be refunded by hand yet.`,
+      };
+    }
+    const due = bankRefundDue(row);
+    const byBank =
+      "paise" in due
+        ? { paymentId: row.id, name: who, amountPaise: due.paise }
+        : null;
     return {
-      id: `stuck-owed:${row.id}`,
-      message,
-      createdAt: row.refundOwedAt ?? row.createdAt,
-      paymentId: row.id,
-      occurrenceId: null,
-      unitPaise: null,
-      kind: "stuck-owed-refund" as const,
-      caseId: null,
-      creditPlan: false,
+      ...item(row),
+      message: `${who} is owed a refund of ${owed} on ${booking} ${stuckRefundStep(row, byBank !== null)} Its earnings stay held until this is settled.`,
+      byBank,
     };
   });
+}
+
+const PAY_BY_BANK =
+  "sk them for a bank account or UPI ID in their own name, pay it within 5 working days, then press I sent it.";
+
+/** Why an owed refund waits for a person, and what they do next. */
+function stuckRefundStep(
+  row: {
+    refundOwedAttempts: number;
+    refundOwedAt: Date | null;
+    disputes: { status: DisputeStatus; deductedAmountPaise: number | null }[];
+    refunds: {
+      refundId: string;
+      status: RefundStatus;
+      metadata: unknown;
+      createdAt: Date;
+    }[];
+  },
+  canPayByBank: boolean,
+): string {
+  if (
+    row.disputes.some((d) => !DISPUTE_INACTIVE_FOR_GATING.includes(d.status))
+  ) {
+    return "that a live dispute holds. Settle the dispute, then refund it by hand.";
+  }
+  if (row.disputes.some(disputeAwaitsFigure)) {
+    return "that waits for a dispute the bank decided against us. Record how much the bank took first; the refund is then less by that.";
+  }
+  const lastFailed = row.refunds.find((r) => r.status === "FAILED");
+  if (lastFailed && wasLastTry(lastFailed)) {
+    return `that Razorpay can’t send, because the payment is over six months old. ${
+      canPayByBank
+        ? `A${PAY_BY_BANK}`
+        : "Another refund of this payment is still on its way, so wait for it before you pay this one."
+    }`;
+  }
+  // A refund that failed before it was owed is nobody's to retry.
+  const wasRetried = !(
+    lastFailed &&
+    row.refundOwedAt &&
+    lastFailed.createdAt < row.refundOwedAt
+  );
+  const what = wasRetried
+    ? `that failed ${row.refundOwedAttempts} times`
+    : "that Razorpay did not send";
+  const failed = `${what}. Refund it by hand.`;
+  return canPayByBank
+    ? `${failed} If Razorpay refuses it again, a${PAY_BY_BANK}`
+    : failed;
 }
 
 /**
@@ -640,9 +736,14 @@ export type TopUpStatus = {
   holding: boolean;
   /** Another top-up on the same payment (so on the same earnings) is still unpaid. */
   otherUnpaid: boolean;
+  /** Set where the booking's member paid all of it: the figures above are of its price, and a person sends the member's money. */
+  paidByMember?: PaidByMember;
 };
 
-type TopUpDb = Pick<Tx, "systemEvent" | "payment" | "refund" | "earningsHold">;
+type TopUpDb = Pick<
+  Tx,
+  "systemEvent" | "payment" | "refund" | "earningsHold" | "overageEvent"
+>;
 
 /** Every held top-up recorded on these payments, as it stands, read on `db`. */
 export async function topUpStatuses(
@@ -669,19 +770,21 @@ export async function topUpStatuses(
     first.set(e.correlationId, { ...ctx.data, createdAt: e.createdAt });
   }
   if (first.size === 0) return new Map();
-  const payments = await db.payment.findMany({
+  const orders = await db.payment.findMany({
     where: { id: { in: ids } },
     select: {
       id: true,
       amountPaise: true,
+      paymentIntent: true,
       refundOwedKey: true,
       refundOwedPaise: true,
       appointment: { select: { classId: true } },
       ...REFUNDABLE_BALANCE_SELECT,
     },
   });
+  const payments = await atSessionPrice(db, orders);
   const byPayment = new Map(payments.map((p) => [p.id, p]));
-  const refunds = await db.refund.findMany({
+  const rows = await db.refund.findMany({
     where: { paymentId: { in: ids }, status: { in: ["SUCCEEDED", "PENDING"] } },
     select: {
       paymentId: true,
@@ -691,6 +794,7 @@ export async function topUpStatuses(
       metadata: true,
     },
   });
+  const refunds = rows.map((r) => ({ ...r, amountPaise: refundPricePaise(r) }));
   const activeHolds = await db.earningsHold.findMany({
     where: {
       reason: EarningsHoldReason.OPERATOR,
@@ -775,6 +879,7 @@ export async function topUpStatuses(
       older,
       holding: held.has(ref),
       otherUnpaid: false,
+      ...(payment?.paidByMember && { paidByMember: payment.paidByMember }),
     });
   }
   for (const s of statuses.values()) {
@@ -811,6 +916,12 @@ export function followedDisputeShareKey(
     : null;
 }
 
+/** The top-up and the older refund before it as a person sends them: a member's own money where they paid the booking whole, 0 while they have not. */
+function sentByHand(s: TopUpStatus): Pick<TopUpStatus, "owed" | "older"> {
+  const owed = inPayersMoney(s, s.owed);
+  return { owed, older: inPayersMoney(s, s.owed + s.older) - owed };
+}
+
 /** The row's instruction: the top-up (behind any still-owed older refund), or its hold release. */
 function topUpRowCopy(s: TopUpStatus, now: Date): string {
   if (s.awaitsFigure) {
@@ -824,12 +935,17 @@ function topUpRowCopy(s: TopUpStatus, now: Date): string {
   if (followedDisputeShareKey(s, now)) {
     return `the dispute's ${inr(s.owed)} is refunded automatically under its own key once the incident's refund ahead of it is made; refund nothing by hand.`;
   }
-  const topUp = handTopUpCopy(s.owed, s.holding);
-  if (s.older <= 0) return topUp;
-  return `${topUp} The older refund of ${inr(s.older)} is still owed and a hand refund settles it first, so refund ${inr(s.owed + s.older)} in total.`;
+  const { owed, older } = sentByHand(s);
+  if (owed <= 0) {
+    return "the learner has not paid their charge for this booking, so there is nothing to send. Refund it once they pay, or once the charge lapses and the booking's own payment carries the price.";
+  }
+  const topUp = handTopUpCopy(owed, s.holding);
+  if (older <= 0) return topUp;
+  return `${topUp} The older refund of ${inr(older)} is still owed and a hand refund settles it first, so refund ${inr(owed + older)} in total.`;
 }
 
 function topUpItem(s: TopUpStatus, now: Date) {
+  const { owed, older } = sentByHand(s);
   return {
     id: `owed-held:${s.ref}`,
     message: `Payment ${s.paymentId} (${s.heldKey}): ${topUpRowCopy(s, now)}`,
@@ -839,8 +955,8 @@ function topUpItem(s: TopUpStatus, now: Date) {
     unitPaise: null,
     /** The Issue-refund preset: the top-up, plus an older refund a hand refund settles first; null once only the hold is left. */
     amountPaise:
-      s.owed > 0 && !s.awaitsFigure && !followedDisputeShareKey(s, now)
-        ? s.owed + s.older
+      owed > 0 && !s.awaitsFigure && !followedDisputeShareKey(s, now)
+        ? owed + older
         : null,
     /** The hold its release door takes, once the money is paid and no other top-up on the payment is open. */
     holdRef: s.ref,
@@ -1066,6 +1182,7 @@ export async function readRefundNeedsHuman() {
   const feeCredits = await readFeeCreditItems(prisma);
   const orgCredits = await readUnusedOrgCreditItems(prisma);
   const unsent = await readUnsentSupportRefunds();
+  const slow = await readSlowRefundItems();
   const items = [
     ...credit,
     ...held,
@@ -1075,7 +1192,8 @@ export async function readRefundNeedsHuman() {
     ...unrecordedShares.map((e) => ({
       ...toItem(e, "seat-share-unrecorded"),
       message: live.get(e.id)?.message ?? e.message,
-      sharePaise: unrecordedShareRowOf(e)?.sharePaise ?? null,
+      sharePaise:
+        (live.get(e.id) ?? unrecordedShareRowOf(e))?.sharePaise ?? null,
       share: live.get(e.id)?.share ?? null,
     })),
     ...figureMismatches.map((e) => ({
@@ -1091,6 +1209,7 @@ export async function readRefundNeedsHuman() {
     ...feeCredits,
     ...orgCredits,
     ...unsent,
+    ...slow,
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;
 }

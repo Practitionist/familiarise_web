@@ -20,6 +20,7 @@ import {
   TOP_UP_NETTED_PREFIX,
   TOP_UP_SETTLED_PREFIX,
 } from "@/lib/payments/operations/top-up-attribution";
+import { MEMBER_REFUND_CLEARED_PREFIX } from "@/lib/payments/operations/cleared-member-cash";
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 import { SESSION_PAY_PREFIX } from "@/lib/payments/payouts/session-pay-keys";
 
@@ -51,6 +52,8 @@ const STATE_BEARING_EVENT_PREFIXES = [
   DISPUTE_FIGURE_MISMATCH_PREFIX,
   // What a learner's plan cancel priced; an outage found later is paid against it (`lateOutageShortfall`).
   PLAN_CANCEL_QUOTE_PREFIX,
+  // What an admin cleared to send a member who pays their seat whole; a refund a dispute holds may be sent years later.
+  MEMBER_REFUND_CLEARED_PREFIX,
   // What a refund took of a session's pay the bank had; a corrected ruling gives it back (`readSessionPay`).
   SESSION_PAY_PREFIX,
   // One per plan session: its no-show's effects were applied (`applyPlanNoShowTx`).

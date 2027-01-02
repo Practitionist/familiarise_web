@@ -158,6 +158,7 @@ const summary: BillingSummary = {
   pendingCharges: null,
   walletLeftPaise: 0,
   walletHeldPaise: 0,
+  walletPracticePaise: 0,
   disputePause: null,
   memberPaid: false,
   invoiceAddressProblem: null,
@@ -299,6 +300,19 @@ describe("credit of an earlier invoice on the invoice's page", () => {
     expect(
       screen.getByRole("link", { name: "invoice ACME-0001" }),
     ).toHaveProperty("href", expect.stringContaining("/id-ACME-0001"));
+  });
+
+  it("one its credit notes settled reads so, with ₹0.00 received", async () => {
+    const lines = await openInvoice({
+      status: "PAID",
+      paidAt: LATE_UTC,
+      outstandingPaise: 0,
+      settledByCreditNote: true,
+      receivedPaise: 0,
+    });
+    expect(lines).toContain("Received₹0.00");
+    expect(screen.getByText("Settled by credit note")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\bPaid\b/);
   });
 
   it("is owed again on an invoice that is due again after lending it", async () => {

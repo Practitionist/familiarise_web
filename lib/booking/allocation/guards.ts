@@ -9,12 +9,15 @@ import {
   liveOccurrenceWhere,
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
-import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
+import {
+  AllocationConflictError,
+  HostBusyError,
+} from "@/utils/scheduling-engine/errors";
 import {
   bookingIsFrozen,
   DISPUTE_FREEZE_REFUSAL,
 } from "@/lib/payments/dispute-guard";
-import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
+import { readEventAppointments } from "@/lib/booking/open-move";
 import { tentativeSlotCountOf } from "@/lib/booking/allocation/counts";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { liveLearnerSeat } from "@/lib/booking/participants";
@@ -39,6 +42,8 @@ export async function guardAllocationInTx(
   idempotencyKey: string | undefined,
   fresh: boolean,
   expectedSlotStarts?: string[],
+  /** The sessions this run replaces: still booked until it writes their new times. */
+  replacedSessionIds: readonly string[] = [],
 ): Promise<AllocationResult | null> {
   // #1518 — `$executeRaw`, not `$queryRaw`: `pg_advisory_xact_lock` returns
   // `void`, and the Prisma 7 driver adapter throws "Failed to deserialize
@@ -65,7 +70,9 @@ export async function guardAllocationInTx(
   ) {
     throw new AllocationConflictError(DISPUTE_FREEZE_REFUSAL, "DISPUTE_ACTIVE");
   }
-  if (fresh) await assertNoConfirmedSlots(tx, eventType, eventId);
+  if (fresh) {
+    await assertNoConfirmedSlots(tx, eventType, eventId, replacedSessionIds);
+  }
   return null;
 }
 
@@ -73,10 +80,14 @@ export async function assertNoConfirmedSlots(
   db: PrismaLike,
   eventType: EventType,
   eventId: string,
+  replacedSessionIds: readonly string[] = [],
 ): Promise<void> {
   const relationField = eventType;
   const confirmed = await db.appointmentOccurrence.count({
     where: {
+      ...(replacedSessionIds.length > 0
+        ? { id: { notIn: [...replacedSessionIds] } }
+        : {}),
       // The same predicate assertHeldSessionCountInTx below already used:
       // `isTentative: false` alone counted a CONFIRMED-but-voided row (a
       // cancelled or rescheduled-away session that was not tombstoned) as a
@@ -218,16 +229,8 @@ export async function assertExpectedTentativeSlotCountInTx(
   expected: number | undefined,
 ): Promise<void> {
   if (expected === undefined) return;
-  const relationField = eventType;
-  const existingAppointments: AppointmentWithSlots[] =
-    await tx.appointment.findMany({
-      where: {
-        [`${relationField}Id`]: eventId,
-      } as Prisma.AppointmentWhereInput,
-      include: { occurrences: true },
-    });
   assertExpectedTentativeSlotCount(
-    tentativeSlotCountOf(existingAppointments),
+    tentativeSlotCountOf(await readEventAppointments(tx, eventType, eventId)),
     expected,
   );
 }
@@ -275,7 +278,7 @@ export async function probeConfirmedOverlap(
   const intervals = mergeContiguousIntervals(slotStrings);
   if (intervals.length === 0) return;
   const relationField = `${eventType}Id`;
-  let taken: { startsAt: Date } | null;
+  let taken: { startsAt: Date; appointmentId: string } | null;
   try {
     taken = await prisma.appointmentOccurrence.findFirst({
       where: {
@@ -301,7 +304,7 @@ export async function probeConfirmedOverlap(
           ],
         } as Prisma.AppointmentWhereInput,
       },
-      select: { startsAt: true },
+      select: { startsAt: true, appointmentId: true },
     });
   } catch (error) {
     reportSentryError(error, {
@@ -313,10 +316,13 @@ export async function probeConfirmedOverlap(
     return;
   }
   if (taken) {
-    throw new AllocationConflictError(
+    throw new HostBusyError(
       "One of the times you picked is already booked. Pick another time and try again.",
-      "SLOT_TAKEN",
-      { takenStartsAt: taken.startsAt.toISOString() },
+      {
+        appointmentId: taken.appointmentId,
+        at: taken.startsAt,
+        expertProfileId,
+      },
     );
   }
 }

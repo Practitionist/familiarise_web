@@ -18,6 +18,7 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     invoiceCreditUse: { findMany: vi.fn(async () => []) },
     organizationInvoice: {
+      findMany: vi.fn(async () => []),
       findFirst: vi.fn().mockResolvedValue({
         id: "inv1",
         status: "ISSUED",
@@ -40,6 +41,7 @@ vi.mock("../../lib/prisma", () => ({
         lutNumber: null,
         organization: { billingEmail: null },
         lineItems: [],
+        creditNotes: [],
       }),
     },
   },

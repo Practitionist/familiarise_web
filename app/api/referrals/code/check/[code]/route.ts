@@ -11,6 +11,7 @@ import {
   getClientIp,
   referralCheckLimiter,
 } from "@/lib/rate-limit";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   req: NextRequest,
@@ -48,13 +49,15 @@ export async function GET(
     });
     const firstName = user?.name.trim().split(/\s+/)[0] || null;
 
-    return NextResponse.json({
-      data: {
-        valid: true,
-        referrerName: firstName,
-        terms: referralTerms(await readReferralProgramConfig()),
-      },
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: {
+          valid: true,
+          referrerName: firstName,
+          terms: referralTerms(await readReferralProgramConfig()),
+        },
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

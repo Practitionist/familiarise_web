@@ -39,8 +39,9 @@ Checkout resumes or supersedes the same buyer's open orders before it mints
 (`lib/payments/checkout/order-reuse.ts`). It supersedes only a lapsed hold, a
 released seat, or a same-window order at a stale price, stamping the old row
 `EXPIRED` with `expiresAt: new Date()` so its hold dies immediately. A live order
-for a **different** window is another booking and is neither resumed nor
-superseded, so one buyer can hold two checkouts in two tabs. A replay under the
+for a **different** 1:1 window is another booking and is neither resumed nor
+superseded, so one buyer can hold two checkouts in two tabs; a mentorship order at
+another start, payer or terms is superseded. A replay under the
 same idempotency key must match the priced inputs it was minted with: the
 `Payment.requestFingerprint` is compared, and a mismatch mints a fresh attempt
 instead of replaying (`replayByIdempotencyKey` in
@@ -54,7 +55,7 @@ item is the same plan and exactly the same window for a 1:1; for a mentorship,
 the same plan and exactly the same first cycle for a chosen later start, or any
 live "start now" order of the plan when the start is absent or already past
 (renewals keep the exact rule); and the same event with the seat still HELD for a
-webinar or class; another window is never counted. The commit-time credit CAS
+webinar or class; another 1:1 window is never counted. The commit-time credit CAS
 still decides (`CREDIT_SHORTFALL`, `DISCOUNT_EXHAUSTED`). Every unpaid exit also
 returns the organisation engagement with `reverseBookingUtilization`, beside the
 credits and the code use. `PaymentStatus` has exactly
@@ -183,20 +184,19 @@ attendee who leaves and as refundable for a host who cancels.
 
 **The notice floor is the learner's own, per session.** The tier's notice is
 the hours to the next live session, floored by the shortest notice the learner
-gave when they released that same session (by ordinal) in an earlier reschedule.
+gave when they asked to move that same session (by ordinal) earlier.
 The floor is read from `RescheduleRequest.releasedSessions` through
 `countedReleases` (`lib/booking/released-sessions.ts`), counting only
-learner-initiated requests that really moved sessions (not withdrawn, not
-restored), and timed from the request's `createdAt`. An expert's reschedule never
-lowers the buyer's refund. A released session whose original time passed with no
-replacement counts as full notice (past every tier), unless the learner
-released it, in which case the recorded floor still applies. A plan cancel
-prices one start per session on the calendar (`scheduledStarts`): each confirmed
-session, and each session released for a move, at its original start and capped
-by the same floor, before and after it gets a new time. A released session is
-never "never scheduled", so releasing a session and then cancelling the plan
-cannot refund it at 100 %; an expert's release or unanswered proposal leaves the
-session priced at its original start. A plan session awaiting its verdict keeps its
+learner-initiated requests that are open or really moved sessions (not ended
+without a new time), and timed from the request's `createdAt`. An expert's reschedule never
+lowers the buyer's refund. A session released by an older build
+whose original time passed with no replacement counts as full notice (past every
+tier), unless the learner asked, in which case the recorded floor still applies.
+A plan cancel prices one start per session on the calendar (`scheduledStarts`), a
+session on the move included, at its own start and capped by the same floor,
+before and after it gets a new time. So asking to move a session and then
+cancelling the plan cannot refund it at 100 %, and an expert's unanswered
+proposal changes no price. A plan session awaiting its verdict keeps its
 row and counts as held (`awaitingVerdictIds`); `oweCancelledPlanVoidTx` owes it later. A booking with no live session left gets no notice
 figure at all, so it never falls back to the floor; the window refuses it first
 (`resolveBookingRefundContext` in `lib/booking/cancellation-scope.ts`). Preview
@@ -220,12 +220,11 @@ in `lib/payments/operations/cancellation-policy-store.ts`
 module above stays Prisma-free. Checkout resolves the version once inside the
 booking transaction, and an org's ladder governs only the bookings that **org
 funds** — a personal booking merely tagged to an org keeps the platform ladder.
-Webinar and class seats always use the platform ladder, because one shared
-`Appointment` serves every registrant. Editing a ladder publishes a new version
-and archives the old one under `withSerializableRetry`; nothing updates a version
-in place.
+Webinar and class seats use the platform ladder; a class seat keeps the version
+it was sold under (`AppointmentParticipant.cancellationPolicyId`). An edit
+publishes a new version and archives the old one under `withSerializableRetry`.
 
-A learner leaving a class is priced on that platform ladder before and after
+A learner leaving a class is priced on the seat's own ladder before and after
 the first session alike (`classSeatQuote` in `lib/booking/seat-leave.ts`):
 each remaining session at its own notice, delivered sessions not at all. Only a
 webinar seat obeys the host's `refundWindowHours` (409 `REFUND_WINDOW_CLOSED`);
@@ -304,8 +303,8 @@ A decline is only for a request that was never confirmed. Every REJECTED door
 (the consultation and mentorship list and `[id]` PATCH routes) calls
 `assertNotBeingMoved` (`lib/booking/request-route-guards.ts`) inside its
 transaction: a booking with an open `PENDING_REVIEW` reschedule answers 409
-`USE_RESCHEDULE_RESPOND` (respond or withdraw instead), and one with live
-released sessions (tentative `RESCHEDULED`) and no proposal answers 409
+`USE_RESCHEDULE_RESPOND` (respond or withdraw instead), and one an older build
+left with released sessions (tentative `RESCHEDULED`) and no proposal answers 409
 `USE_CANCEL_ENDPOINT` (place a new time, or cancel, which quotes the refund and
 records the strike).
 
@@ -376,7 +375,7 @@ gate a concurrent writer walked through:
   `sessionsSold` and asks about the same ones.
 - A consultation or trial over the buyer's own seat (`lib/booking/seat-clash.ts`)
   answers 409 `SEAT_CLASH_UNCONFIRMED` until the body carries `acceptSeatClash`;
-  capture reads that yes from the opening history row. See
+  capture, and approving a request, read that yes from the opening history row. See
   `docs/finance/10-money-in/01-checkout-and-pricing.md`.
   `findLearnerOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
@@ -770,7 +769,7 @@ A trial is one session, and each side may move it once
 (`MAX_TRIAL_RESCHEDULES_PER_SIDE`, `trialCapReached`), with the same two codes. A
 trial reschedule always names its one new window and has no allocator behind
 it: `confirmTrialProposal` (`lib/booking/trial-reschedule.ts`) moves the
-released session in place and closes the request in one transaction, at once
+session in place and closes the request in one transaction, at once
 for a learner's time inside open hours and on the learner's Accept for an
 expert's. No money moves on a trial reschedule.
 

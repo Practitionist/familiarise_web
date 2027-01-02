@@ -1,3 +1,4 @@
+import { LIVE_ROW_FIRST } from "@/lib/appointments/occurrences";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import type { ReporterRelation } from "@/lib/moderation/review-relation-label";
 import { planReviewsWhere } from "@/lib/reviews-plan";
@@ -93,7 +94,7 @@ export async function readReviewReportContext(
     select: {
       id: true,
       occurrences: {
-        orderBy: { startsAt: "desc" },
+        orderBy: [LIVE_ROW_FIRST, { startsAt: "desc" }],
         take: 1,
         select: { completionStatus: true },
       },

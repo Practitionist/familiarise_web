@@ -143,7 +143,11 @@ export function formatNotificationAmountBare(
  */
 export function cancelledByLabel(
   cancelledBy: "expert" | "learner" | "system",
-  names: { expertName?: string | null; learnerName?: string | null },
+  names: {
+    expertName?: string | null;
+    learnerName?: string | null;
+    organizationName?: string | null;
+  },
 ): string {
   if (cancelledBy === "expert") {
     return names.expertName?.trim() || "Your expert";
@@ -151,7 +155,7 @@ export function cancelledByLabel(
   if (cancelledBy === "learner") {
     return names.learnerName?.trim() || "The participant";
   }
-  return "The platform";
+  return names.organizationName?.trim() || "The platform";
 }
 
 /**
@@ -366,33 +370,6 @@ export function disputeReasonLabel(
   return raw;
 }
 
-/**
- * Where a dispute stands, as the clause after "has been resolved". The
- * template used to downcase the enum inline (`WON` → "won" works, but
- * `WARNING_CLOSED` → "warning closed" is gateway jargon), so the mapping
- * lives here with the other status labels.
- */
-const DISPUTE_STATUS_LABEL: Record<string, string> = {
-  needs_response: "needs a response",
-  under_review: "under review",
-  warning_needs_response: "needs a response to an early warning",
-  warning_under_review: "under review after an early warning",
-  warning_closed: "closed after an early warning",
-  won: "won",
-  lost: "lost",
-};
-
-export function disputeStatusLabel(
-  status: string | null | undefined,
-): string | undefined {
-  const raw = status?.trim();
-  if (!raw) return undefined;
-  const key = raw.toLowerCase().replace(/[\s-]+/g, "_");
-  return Object.hasOwn(DISPUTE_STATUS_LABEL, key)
-    ? DISPUTE_STATUS_LABEL[key]
-    : key.replace(/_/g, " ");
-}
-
 /** A collaborator's role as prose ("Co-host", not "CO_HOST"), from the one role table. */
 export function collaboratorRoleLabel(role: string | null | undefined): string {
   const raw = role?.trim();
@@ -455,6 +432,17 @@ export function appointmentTypeLabel(
   if (!raw) return "session";
   const key = raw.toUpperCase().replace(/[\s-]+/g, "_");
   return APPOINTMENT_TYPE_LABEL[key] ?? key.toLowerCase().replace(/_/g, " ");
+}
+
+/** What a trial left without a time is told: no one can place it again, so it ends after `PARKED_MAX_DAYS`. */
+export const TRIAL_WITHOUT_TIME_TEXT =
+  "No new time was agreed, so it ends in 7 days and anything paid is refunded in full.";
+
+/** How a released booking goes on, when it is not that the expert sets the new time. */
+export function releasedEndsText(appointmentType: string): string | undefined {
+  return appointmentType.toUpperCase() === "TRIAL"
+    ? TRIAL_WITHOUT_TIME_TEXT
+    : undefined;
 }
 
 /**

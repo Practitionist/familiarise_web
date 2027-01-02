@@ -19,6 +19,10 @@ import {
 } from "@/lib/compliance/tds-return";
 import {
   accumulateByDeductee,
+  quarterCredits,
+  runningTotalsBefore,
+} from "@/lib/compliance/tds-credit";
+import {
   buildSourceRows,
   loadPaymentCodesBySection,
 } from "../../jobs/compliance/tds-26q-draft-export";
@@ -238,7 +242,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 1_000,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -250,7 +259,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -500,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -262,7 +276,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 400,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_2", amountPaise: 400_000, status: "COMPLETED" },
+        payout: {
+          id: "po_2",
+          amountPaise: 400_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);
@@ -290,7 +309,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 1_000,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -314,7 +338,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -200,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_failed", amountPaise: 200_000, status: "FAILED" },
+        payout: {
+          id: "po_failed",
+          amountPaise: 200_000,
+          tdsCreditPaise: 0,
+          status: "FAILED",
+        },
         orgPayout: null,
       },
     ]);
@@ -347,6 +376,7 @@ describe("buildTdsReturnDraft", () => {
       payout: {
         id: payoutId,
         amountPaise: tdsSection === "194J" ? 1_000 : 100_000,
+        tdsCreditPaise: 0,
         status: "COMPLETED",
       },
       orgPayout: null,
@@ -461,7 +491,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -1_000,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);
@@ -482,6 +517,91 @@ describe("buildTdsReturnDraft", () => {
     ]);
   });
 
+  it("measures a later quarter's credit from the year's own running total, not from the earlier year's total a reversal copied", () => {
+    // Q1: ₹10 given back on a payout of last year, whose running total was ₹8,00,000.
+    // Q2: a new ₹50,000 credit brings this year's running total to ₹50,000.
+    const record = (
+      quarter: number,
+      cumulativePaise: number,
+      tdsPaise: number,
+      isReversal: boolean,
+    ) => ({
+      id: `r${quarter}`,
+      quarter,
+      expertProfileId: "c1",
+      organizationId: null,
+      tdsSection: "194O",
+      tdsRateBps: 10,
+      cumulativeAmountCreditedPaise: cumulativePaise,
+      tdsAmountPaise: tdsPaise,
+      isReversal,
+      isReportedInForm26Q: false,
+      payout: null,
+      orgPayout: null,
+    });
+    const yearRecords = [
+      record(1, 80_000_000, -1_000, true),
+      record(2, 5_000_000, 5_000, false),
+    ] as unknown as Parameters<typeof quarterCredits>[0];
+
+    expect(runningTotalsBefore(yearRecords, 2)).toEqual(new Map());
+    expect(quarterCredits(yearRecords, 2)).toEqual(
+      new Map([["EXPERT:c1", 5_000_000]]),
+    );
+  });
+
+  it.each([
+    ["with a payout of its own that quarter", 5_000_000, 6_000_000],
+    ["with nothing else that quarter", 0, 1_000_000],
+  ])(
+    "pay given back after a corrected ruling is a credit again in its own quarter, %s",
+    (_case, paidInQ4, creditedInQ4) => {
+      const payout = (id: string, amountPaise: number) => ({
+        id,
+        amountPaise,
+        tdsCreditPaise: 0,
+        status: "COMPLETED",
+      });
+      const record = (
+        quarter: number,
+        tdsAmountPaise: number,
+        isReversal: boolean,
+        cited: ReturnType<typeof payout>,
+        cumulative: number,
+      ) => ({
+        id: `${quarter}:${tdsAmountPaise}`,
+        quarter,
+        expertProfileId: "c1",
+        organizationId: null,
+        tdsSection: "194O",
+        tdsRateBps: 10,
+        cumulativeAmountCreditedPaise: cumulative,
+        tdsAmountPaise,
+        isReversal,
+        isReportedInForm26Q: false,
+        payout: cited,
+        orgPayout: null,
+      });
+      // Q3: ₹30,000 paid, ₹10,000 of it taken back. Q4: the ruling gives that ₹10,000 back, with its ₹10 of tax.
+      const first = payout("p1", 3_000_000);
+      const yearRecords = [
+        record(3, 3_000, false, first, 83_000_000),
+        record(3, -1_000, true, first, 83_000_000),
+        record(4, 1_000, true, first, 83_000_000),
+        ...(paidInQ4
+          ? [record(4, 5_000, false, payout("p2", paidInQ4), 88_000_000)]
+          : []),
+      ] as unknown as Parameters<typeof quarterCredits>[0];
+
+      expect(quarterCredits(yearRecords, 3)).toEqual(
+        new Map([["EXPERT:c1", 2_000_000]]),
+      );
+      expect(quarterCredits(yearRecords, 4)).toEqual(
+        new Map([["EXPERT:c1", creditedInQ4]]),
+      );
+    },
+  );
+
   it("leaves a filed credit out of a later export of the quarter, linked to a payout or not", () => {
     const record = (
       expertProfileId: string,
@@ -497,7 +617,12 @@ describe("buildTdsReturnDraft", () => {
       isReversal: false,
       isReportedInForm26Q: over.filed,
       payout: over.payoutId
-        ? { id: over.payoutId, amountPaise: 1_000_000, status: "COMPLETED" }
+        ? {
+            id: over.payoutId,
+            amountPaise: 1_000_000,
+            tdsCreditPaise: 0,
+            status: "COMPLETED",
+          }
         : null,
       orgPayout: null,
     });
@@ -527,7 +652,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 500,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 500_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 500_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -539,7 +669,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -800,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 500_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 500_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);
@@ -567,7 +702,12 @@ describe("loadPaymentCodesBySection", () => {
         tdsAmountPaise: 1_000,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);

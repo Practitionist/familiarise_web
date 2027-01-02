@@ -84,6 +84,12 @@ vi.mock("../../../lib/rate-limit", async () =>
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
 import { mintApprovalPaymentAfterCommit } from "../../../lib/booking/approve-request";
+import { createPaymentIntent } from "../../../lib/payments/index";
+import {
+  resolvePayPage,
+  TIME_TAKEN_MESSAGE,
+  UNPAYABLE_MESSAGE,
+} from "../../../lib/payments/pay-page";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { cleanupExpiredApprovalPendingPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
 
@@ -234,6 +240,104 @@ describe("unpaid approval pay window", () => {
       )
       .filter((value) => value !== undefined);
     expect(told).toEqual([closesAt, closesAt]);
+  }, 30_000);
+
+  it.each([
+    ["was sold to someone else", true],
+    ["is still free", false],
+  ])(
+    "a lapsed pay link whose hour %s: an order only when it is free",
+    async (_name, sold) => {
+      const host = await seedHost();
+      const learner = await seedLearner();
+      const startsAt = inMinutes(3 * 24 * 60);
+      const window = {
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 60 * MIN),
+      };
+      const request = await seedOneToOne(
+        "consultation",
+        host,
+        learner,
+        window,
+        {
+          status: "APPROVED_PENDING_PAYMENT",
+          bookingSource: "REQUEST_SUBMITTED",
+          isTentative: true,
+          payment: {
+            status: "PENDING",
+            expiresAt: new Date(Date.now() - MIN),
+          },
+        },
+      );
+      if (sold) {
+        await seedOneToOne("consultation", host, await seedLearner(), window, {
+          status: "APPROVED",
+          isTentative: false,
+          payment: { status: "SUCCEEDED" },
+        });
+      }
+
+      const outcome = await mintApprovalPaymentAfterCommit({
+        kind: "consultation",
+        id: request.consultationId!,
+      });
+
+      const row = await prisma.payment.findUniqueOrThrow({
+        where: { id: request.payment!.id },
+        select: { paymentIntent: true, expiresAt: true },
+      });
+      if (sold) {
+        expect(outcome).toMatchObject({
+          status: "mint_failed",
+          error: { code: "SCHEDULE_CONFLICT" },
+        });
+        expect(row.paymentIntent).toBe(request.payment!.paymentIntent);
+        // The pay page says so and leads to the expert's page for another time.
+        expect(
+          await resolvePayPage(request.payment!.id, learner.userId),
+        ).toEqual({
+          kind: "unpayable",
+          doneHref: `/dashboard/learner/${learner.learnerProfileId}/appointments/${request.appointmentId}`,
+          message: TIME_TAKEN_MESSAGE,
+          pickHref: `/explore/experts/${host.expertProfileId}`,
+        });
+      } else {
+        expect(outcome.status).toBe("minted");
+        expect(row.paymentIntent).not.toBe(request.payment!.paymentIntent);
+        expect(row.expiresAt!.getTime()).toBeGreaterThan(Date.now());
+      }
+    },
+    30_000,
+  );
+
+  it("a lapsed pay link whose new order fails for any other reason keeps the general answer", async () => {
+    const host = await seedHost();
+    const learner = await seedLearner();
+    const startsAt = inMinutes(3 * 24 * 60);
+    const request = await seedOneToOne(
+      "consultation",
+      host,
+      learner,
+      { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
+      {
+        status: "APPROVED_PENDING_PAYMENT",
+        bookingSource: "REQUEST_SUBMITTED",
+        isTentative: true,
+        payment: { status: "PENDING", expiresAt: new Date(Date.now() - MIN) },
+      },
+    );
+    vi.mocked(createPaymentIntent).mockRejectedValueOnce(
+      new Error("gateway down"),
+    );
+
+    const state = await resolvePayPage(request.payment!.id, learner.userId);
+
+    expect(state).toMatchObject({
+      kind: "unpayable",
+      message: UNPAYABLE_MESSAGE,
+    });
+    expect(state).not.toHaveProperty("pickHref");
   }, 30_000);
 
   it("a capture after the first session started closes the request, releases its hold and refunds in full", async () => {

@@ -176,6 +176,29 @@ export async function committedSupportPaiseByPayment(
   return committed;
 }
 
+/** Approved remedies with no live refund yet. */
+export async function unsentSupportPaiseByPayment(
+  db: Pick<Tx, "supportFinancialRecommendation">,
+  paymentIds: string[],
+  { excludeRecommendationId }: { excludeRecommendationId?: string } = {},
+): Promise<Map<string, number>> {
+  const unsent = new Map<string, number>();
+  if (paymentIds.length === 0) return unsent;
+  const rows = await db.supportFinancialRecommendation.findMany({
+    where: {
+      paymentId: { in: paymentIds },
+      isApproved: true,
+      ...(excludeRecommendationId && { id: { not: excludeRecommendationId } }),
+      NOT: { refund: { status: { in: ["PENDING", "SUCCEEDED"] } } },
+    },
+    select: { paymentId: true, amountPaise: true },
+  });
+  for (const { paymentId, amountPaise } of rows) {
+    unsent.set(paymentId, (unsent.get(paymentId) ?? 0) + Number(amountPaise));
+  }
+  return unsent;
+}
+
 export interface RefundCharge {
   paymentId: string;
   /** New money this action sends back; 0 for a decline or a keyed replay. */

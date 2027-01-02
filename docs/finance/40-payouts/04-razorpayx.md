@@ -194,7 +194,7 @@ Webhook events reach `handleRazorpayPayoutWebhook` (`app/api/webhooks/utils.ts`)
 | `cancelled`               | CANCELLED                                                                                          | FAILED                         |
 | `reversed`                | REVERSED: after completion with the inverse journal, before it with the earnings detached to READY | The same                       |
 
-The dispatcher accepts `payout.queued`, `pending`, `initiated`, `processed`, `failed`, `rejected`, `reversed`, `cancelled` and `updated`. A `payout.updated` with a UTR backfills it, including a late NEFT one, and then applies the status. An unknown status changes nothing and is reported. The polling jobs read a status once through `classifyPayoutStatusRead`: `processed` completes; `queued`, `pending` and `processing` are in flight; `failed`, `rejected`, `cancelled` and `reversed` are terminal (the expert jobs record a reversal of an uncompleted payout as FAILED); an id the gateway does not know, a failed read, a non-INR answer or an unknown status holds the payout and moves nothing. `scheduled` counts as unknown here, although it is stored on the row.
+The dispatcher accepts `payout.queued`, `pending`, `initiated`, `processed`, `failed`, `rejected`, `reversed`, `cancelled` and `updated`. A `payout.updated` with a UTR backfills it, including a late NEFT one, and then applies the status. An unknown status changes nothing and is reported. The polling jobs read a status once through `classifyPayoutStatusRead`: `processed` completes; `queued`, `pending`, `scheduled` and `processing` are in flight; `failed`, `rejected`, `cancelled` and `reversed` are terminal (the expert jobs record a reversal of an uncompleted payout as FAILED); an id the gateway does not know, a failed read, a non-INR answer or an unknown status holds the payout and moves nothing.
 
 **RazorpayX's own word on the row.** Both payout tables also keep `gatewayStatus` (`GatewayPayoutStatus`) and `gatewayStatusAt`. `recordGatewayPayoutStatus` (`gateway-payout-status.ts`) is the one writer, called for the submission reply, the webhooks, the status and stuck-payout jobs and the organisation re-drive. It writes only forward, in one conditional statement:
 
@@ -210,14 +210,29 @@ A later rank replaces an earlier one, and within rank 5 only `failed` becomes `r
 
 ## Live-key guards and the balance check
 
-| Guard               | What happens                                                                                                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Test key, live on   | The client refuses to start (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`): no bank account would be debited while the ledger said COMPLETED                                           |
-| No static egress    | Live RazorpayX answers only allowlisted IPs and the host has none, so a live key without `RAZORPAYX_EGRESS_PROXY_URL` refuses every call (`RAZORPAYX_EGRESS_NOT_CONFIGURED`) |
-| Incomplete settings | While live payouts are on, nothing is borrowed from the checkout settings; a missing RazorpayX setting holds every payout (`RAZORPAYX_LIVE_SETTINGS_MISSING`)                |
-| Own webhook secret  | While live payouts are on, a `payout.*` or `fund_account.*` event is accepted only under the RazorpayX secret, which must differ from the checkout one                       |
+| Guard               | What happens                                                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Test key, live on   | The client refuses to start (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`): no bank account would be debited while the ledger said COMPLETED                                                                                                         |
+| No static egress    | Live RazorpayX answers only allowlisted IPs and the host has none, so a live key without `RAZORPAYX_EGRESS_PROXY_URL` refuses every call (`RAZORPAYX_EGRESS_NOT_CONFIGURED`)                                                               |
+| Incomplete settings | While live payouts are on, nothing is borrowed from the checkout settings; a missing RazorpayX setting, or no usable [go-live moment](11-practice-money-and-the-go-live-moment.md), holds every payout (`RAZORPAYX_LIVE_SETTINGS_MISSING`) |
+| Own webhook secret  | While live payouts are on, a `payout.*` or `fund_account.*` event is accepted only under the RazorpayX secret, which must differ from the checkout one                                                                                     |
 
 Before a run, `assertPayoutBalance` reads the balance once, from [`GET /v1/banking_balances`](https://razorpay.com/docs/api/x/account-validation/balance-fetch-api/), waiting at most 10 seconds. It takes `available_amount` for `RAZORPAYX_ACCOUNT_NUMBER`. A short or unread balance holds the run: approved payouts stay APPROVED, one page goes out and the next run tries again. For example, with ₹4,000 available and two approved payouts of ₹3,000 and ₹2,000, neither is sent (`RAZORPAYX_BALANCE_INSUFFICIENT`). A 401 on the read holds them too (`RAZORPAYX_BALANCE_UNKNOWN`), since a payout would use the same keys and fail. RazorpayX's own `queue_if_low_balance` covers a balance that drops after the read.
+
+## RazorpayX's own fee on a payout
+
+RazorpayX takes its fee and the GST on it from the same balance, and names both on the payout (`fees`, which includes `tax`). `bookPayoutFee` (`lib/payments/ledger/payout-fee.ts`) books them when the payout is `COMPLETED`: from the webhook, or from a status read in the 14 days `reconcile-payout-status` keeps reading it.
+
+**When it leaves.** A current account pays a day's fees and GST once, as a payout of their own; RazorpayX Lite pays them with each payout ([billing](https://razorpay.com/docs/x/manage-teams/billing)). So a current account's `CASH` is below the balance until then.
+
+**When none is reported,** nothing is booked and nothing warns: check RazorpayX's invoice for a completed payout with no `payoutfee:` journal or no GST line; the first booking stands.
+
+| Event               | Journal                             | Lines for a fee of ₹5.90                                           |
+| ------------------- | ----------------------------------- | ------------------------------------------------------------------ |
+| Payout completed    | `payoutfee:<RazorpayX id>`          | Dr `GATEWAY_FEE` 500, `GST_INPUT_CREDIT` 90 / Cr `CASH` 590        |
+| The bank returns it | `payoutfee:<RazorpayX id>:returned` | The same lines flipped, because RazorpayX credits the fee back too |
+
+A failed or cancelled payout books no fee. The balance check omits it.
 
 ## Rules and their enforcers
 
@@ -231,6 +246,7 @@ Before a run, `assertPayoutBalance` reads the balance once, from [`GET /v1/banki
 | Live payouts run only on complete RazorpayX settings | `missingLivePayoutSettings`, the webhook route            | `__tests__/payments/razorpayx-live-settings.test.ts`         |
 | Live payouts never run on test keys                  | `getRazorpayPayoutsService`                               | `__tests__/payments/razorpay-test-key-guard.test.ts`         |
 | A low or unread balance holds the run                | `assertPayoutBalance`                                     | `__tests__/enterprise/payout-balance-preflight.test.ts`      |
+| A payout's fee is booked once and returned with it   | `bookPayoutFee`, `returnPayoutFee`                        | `__tests__/db/booking/payout-fees.db.test.ts`                |
 | RazorpayX's status on a row only moves forward       | `recordGatewayPayoutStatus`                               | `__tests__/db/booking/gateway-payout-status.db.test.ts`      |
 
 ## Where in code

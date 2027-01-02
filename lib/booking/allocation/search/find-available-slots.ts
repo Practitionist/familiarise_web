@@ -23,13 +23,11 @@ import {
   type AllocationPreference,
 } from "@/utils/scheduling-engine/preferenceScoring";
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
+import { asHeld, EXTENSION_READ } from "@/utils/scheduling-engine/extendedTime";
 import {
   buildExpertOccupancyWhere,
-  buildOccupiedAppointmentFilter,
-  lapsedTrialHold,
   LIVE_OCCUPANCY_READ,
   OCCUPYING_OCCURRENCE_WHERE,
-  timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   MAX_CLASS_SESSIONS_PER_DAY,
@@ -49,17 +47,17 @@ import {
   SlotShortageError,
   SearchTimeoutError,
 } from "@/utils/scheduling-engine/errors";
-import {
-  customSpansInStartOrder,
-  sortWeeklyByNextOccurrence,
-} from "@/lib/booking/allocation/search/recurrence";
+import { customSpansInStartOrder } from "@/lib/booking/allocation/search/recurrence";
 import {
   DAY_MS,
   ALLOCATOR_SEARCH_TIME_BUDGET_MS,
   type AllocationWalkContext,
   type RowSpan,
 } from "@/lib/booking/allocation/search/constants";
+import { missingClassDates } from "@/lib/booking/allocation/search/missing-dates";
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import {
+  isWithinAvailability,
   projectableWeeklyRows,
   reportSearchBudgetSpent,
 } from "@/lib/booking/allocation/search/window-walk";
@@ -179,6 +177,8 @@ export async function findAvailableSlots(
   sharedBudget?: SearchBudget,
   // No candidate starts sooner than this from now (`leadMsFor`).
   leadTimeMs: number = MINIMUM_BOOKING_LEAD_TIME_MS,
+  // The clock the caller also checks the answer by.
+  occupancyClock: Date = new Date(),
 ): Promise<Date[]> {
   const walk: AllocationWalkContext = {
     eventType,
@@ -198,7 +198,6 @@ export async function findAvailableSlots(
   // keeps this query O(upcoming bookings) instead of O(entire expert
   // history) — the pool-starvation shape documented in
   // docs/performance/05-allocation-500-investigation.md.
-  const occupancyClock = new Date();
 
   // Get all existing booked slots for this expert
   // FIX Bug #15: Use centralized occupancy policy for consistent conflict detection
@@ -226,6 +225,7 @@ export async function findAvailableSlots(
   }
 
   const existingAppointments = await db.appointment.findMany({
+    relationLoadStrategy: "join",
     where: {
       AND: appointmentFilter,
     },
@@ -245,6 +245,7 @@ export async function findAvailableSlots(
             ? { id: { notIn: excludeOccurrenceIds } }
             : {}),
         },
+        include: EXTENSION_READ,
       },
       // What isOccupiedByLiveAppointment reads to drop a dead hold, matching
       // what the validator skips.
@@ -265,29 +266,28 @@ export async function findAvailableSlots(
       )
       .flatMap((appointment) =>
         appointment.occurrences.flatMap((slot) =>
-          intervalStartsOf(slot).map((start) => start.toISOString()),
+          intervalStartsOf(asHeld(slot)).map((start) => start.toISOString()),
         ),
       ),
   );
 
-  // #898 follow-up — also fold the LEARNER's existing bookings into
-  // bookedSlots so auto-allocate avoids slots where the learner is already
-  // busy with ANOTHER expert. Without this, selection picks
-  // expert-free slots that then fail validateNoConflicts' learner check
-  // (a graceful 400, but no placement and no retry). Mirrors the expert
-  // query above, scoped to the learner's seats — bounded to
-  // live intervals for the same reason.
+  // The learner's own time is taken out too, as the validator judges it: the
+  // seats they hold with anyone and, when they are an expert, what they host and
+  // co-host. A time picked over one of those would be refused, not retried.
   if (learnerUserId) {
+    const learnerProfile = await db.expertProfile.findUnique({
+      where: { userId: learnerUserId },
+      select: { id: true },
+    });
     const learnerAppointments = await db.appointment.findMany({
+      relationLoadStrategy: "join",
       where: {
         AND: [
-          { OR: buildOccupiedAppointmentFilter() },
-          { NOT: lapsedTrialHold(occupancyClock) },
-          {
-            participants: {
-              some: timeHoldingParticipant(occupancyClock, learnerUserId),
-            },
-          },
+          buildExpertOccupancyWhere(
+            learnerProfile?.id,
+            learnerUserId,
+            occupancyClock,
+          ),
           {
             occurrences: {
               some: {
@@ -318,6 +318,7 @@ export async function findAvailableSlots(
               ? { id: { notIn: excludeOccurrenceIds } }
               : {}),
           },
+          include: EXTENSION_READ,
         },
         ...LIVE_OCCUPANCY_READ,
       },
@@ -328,7 +329,7 @@ export async function findAvailableSlots(
       )
       .flatMap((appointment) =>
         appointment.occurrences.flatMap((slot) =>
-          intervalStartsOf(slot).map((start) => start.toISOString()),
+          intervalStartsOf(asHeld(slot)).map((start) => start.toISOString()),
         ),
       )
       .forEach((iso) => bookedSlots.add(iso));
@@ -350,9 +351,9 @@ export async function findAvailableSlots(
     );
   }
 
-  // The earliest a placed session may start: occupancy is read from the real
-  // clock above, candidates start no sooner than the lead time after it.
-  const now = new Date(occupancyClock.getTime() + leadTimeMs);
+  // The earliest a placed session may start: later than the lead time after
+  // the clock, since a start exactly on it is too soon (`isTooSoonFor`).
+  const now = new Date(occupancyClock.getTime() + leadTimeMs + 1);
   const selectedSlots: Date[] = [];
   // Opened once the reads are done, so the ceiling bounds the SEARCH (the only
   // O(window) work in this request) and not the queries that feed it. A
@@ -360,14 +361,6 @@ export async function findAvailableSlots(
   // `allowPartial` keeps working exactly as it does for a full calendar.
   const searchBudget =
     sharedBudget ?? createSearchBudget(ALLOCATOR_SEARCH_TIME_BUDGET_MS);
-
-  // Sort weekly slots by next calendar occurrence (not raw clock time)
-  // so auto-allocation picks the chronologically earliest slot first.
-  // Without this, Tue 08:00 (480min) would sort before Mon 09:00 (540min).
-  const sortedWeekly =
-    expert.scheduleType === ScheduleType.WEEKLY
-      ? sortWeeklyByNextOccurrence(projectableWeekly, now)
-      : [];
 
   // #1065 — the preference's ceiling. Zero when nothing was asked for, which
   // makes every "is this candidate perfect?" test below true on the first
@@ -382,7 +375,7 @@ export async function findAvailableSlots(
       slotsPerCall,
       bookedSlots,
       now,
-      sortedWeekly,
+      projectableWeekly,
       expert.availabilityWindowsCustom,
       config.schedulingTimezone,
       preference,
@@ -469,8 +462,9 @@ export async function findAvailableSlots(
       : MAX_MENTORSHIP_SESSIONS_PER_DAY;
 
   // Availability over the whole period, projected once and filed by the UTC day
-  // each span starts on: weekly occurrences in `sortedWeekly` order, custom rows
-  // as one slice per scheduling-zone day in start order.
+  // each span starts on, in start order within a day: weekly occurrences whole,
+  // custom rows as one slice per scheduling-zone day. A span already open when
+  // the period starts is filed under the first day walked.
   const periodStart = new Date(
     Date.UTC(
       startDate.getUTCFullYear(),
@@ -479,23 +473,24 @@ export async function findAvailableSlots(
     ),
   );
   const rowSpansByUtcDay = new Map<number, RowSpan[]>();
-  const fileSpan = (dayMs: number, span: RowSpan) => {
+  const fileSpan = (span: RowSpan) => {
+    const dayMs = Math.max(
+      Math.floor(span.start.getTime() / DAY_MS) * DAY_MS,
+      periodStart.getTime(),
+    );
     const spans = rowSpansByUtcDay.get(dayMs) ?? [];
     spans.push(span);
     rowSpansByUtcDay.set(dayMs, spans);
   };
   if (expert.scheduleType === ScheduleType.WEEKLY) {
     const periodEnd = new Date(endDate.getTime() + DAY_MS);
-    for (const slot of sortedWeekly) {
+    for (const slot of projectableWeekly) {
       for (const occurrence of weeklyRowIntervalsInRange(
         slot,
         periodStart,
         periodEnd,
       )) {
-        fileSpan(Math.floor(occurrence.start.getTime() / DAY_MS) * DAY_MS, {
-          start: occurrence.start,
-          endMs: occurrence.end.getTime(),
-        });
+        fileSpan({ start: occurrence.start, endMs: occurrence.end.getTime() });
       }
     }
   } else {
@@ -507,8 +502,11 @@ export async function findAvailableSlots(
       config.schedulingTimezone,
       { startMs: startDate.getTime(), endMs: endDate.getTime() },
     )) {
-      fileSpan(Math.floor(span.start.getTime() / DAY_MS) * DAY_MS, span);
+      fileSpan(span);
     }
+  }
+  for (const spans of rowSpansByUtcDay.values()) {
+    spans.sort((a, b) => a.start.getTime() - b.start.getTime());
   }
 
   /**
@@ -748,6 +746,37 @@ export async function findAvailableSlots(
   // a filter: everything it declined is reconsidered here.
   sweepPeriod(false);
 
+  /** What a class's search found, and the dates it could not fill, with other times for each. */
+  const shortClassPlan = (missing: number): ShortClassPlan => {
+    const placedNow = selectedSlots
+      .filter((_, i) => i % slotsPerCall === 0)
+      .sort((a, b) => a.getTime() - b.getTime());
+    const cohostClosed = new Set(heldSlotStarts);
+    const iso = (ms: number) => new Date(ms).toISOString();
+    return {
+      placedStarts: placedNow.map((start) => start.toISOString()),
+      missingDates: missingClassDates({
+        placed: [
+          ...survivingOccurrences.map((session) => new Date(session.startsAt)),
+          ...placedNow,
+        ],
+        missing,
+        sessionsPerWeek,
+        maxPerDay,
+        slotsPerCall,
+        timeZone:
+          config.schedulingTimezone ??
+          ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE,
+        from: now > startDate ? now : startDate,
+        until: endDate,
+        spans: [...rowSpansByUtcDay.values()].flat(),
+        isOpen: (ms) => isWithinAvailability(new Date(ms), expert, walk),
+        isCohostClosed: (ms) => cohostClosed.has(iso(ms)),
+        isBooked: (ms) => bookedSlots.has(iso(ms)),
+      }),
+    };
+  };
+
   if (selectedSlots.length < totalSlotsNeeded) {
     // A truncated sweep never saw the whole window, so neither a shortage nor a
     // partial plan is the truth: the expert retries or picks by hand.
@@ -787,6 +816,9 @@ export async function findAvailableSlots(
       `Only ${placeableSessions} of ${requiredSessions} sessions fit in the free times. Open up more availability, or schedule the ones that fit now.`,
       placeableSessions,
       requiredSessions,
+      eventType === "class" && placeableSessions > 0
+        ? shortClassPlan(requiredSessions - placeableSessions)
+        : undefined,
     );
   }
 

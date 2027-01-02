@@ -9,6 +9,7 @@ import {
 import type { OrgCallPrice, OrgOffer } from "@/lib/explore/organisation-types";
 import { jobLine, sessionLength } from "@/lib/explore/person-lines";
 import { LEVEL_LABEL } from "@/lib/explore/program-facts";
+import { planDurationText } from "@/lib/offerings/plan-length-copy";
 
 /** One organisation as its public page shows it, built from the joined read. */
 
@@ -57,6 +58,7 @@ export interface OrgPageRow {
   consultationPlans: readonly (PlanRow & { durationInHours: number })[];
   mentorshipPlans: readonly (PlanRow & {
     totalSessions: number;
+    durationInWeeks: number | null;
     durationInMonths: number;
   })[];
   classPlans: readonly (PlanRow & {
@@ -173,7 +175,7 @@ function programsOf(row: OrgPageRow): OrgProgram[] {
         startsAt: null,
         figure: String(p.totalSessions),
         unit: p.totalSessions === 1 ? "session" : "sessions",
-        facts: `${many(p.totalSessions, "session")} over ${many(p.durationInMonths, "month")}`,
+        facts: `${many(p.totalSessions, "session")} over ${planDurationText(p)}`,
       }),
     ),
     ...row.consultationPlans.map((p) =>

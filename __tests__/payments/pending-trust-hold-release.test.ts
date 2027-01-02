@@ -116,7 +116,11 @@ const notYet = new Date("2999-01-01");
 
 type Row = FakeEarning & {
   expertProfileId: string;
-  payment: { refunds: unknown[]; disputes: unknown[] };
+  payment: {
+    refunds: unknown[];
+    disputes: unknown[];
+    childPayments: unknown[];
+  };
 };
 
 function earning(
@@ -131,7 +135,7 @@ function earning(
     status,
     preHoldStatus: null,
     holdUntilAt: matured,
-    payment: { refunds: [], disputes: [] },
+    payment: { refunds: [], disputes: [], childPayments: [] },
     ...over,
   };
 }
@@ -155,6 +159,7 @@ function storeWith(rows: Row[]) {
       }),
     },
     collaborator: { findMany: vi.fn(async () => []) },
+    $queryRaw: vi.fn(async () => []),
   };
   return { store, tx: tx as never };
 }

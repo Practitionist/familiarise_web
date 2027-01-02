@@ -1,9 +1,10 @@
 /**
  * The payout hold of a paid 1:1 through the real reschedule doors: an open
- * proposal holds the earnings a week past the released end, a confirmed move
+ * proposal leaves the date alone, for the session keeps its time, a confirmed move
  * (auto-confirm, the other side's accept, or the expert placing times over an
  * open request) holds them to the new end plus the hold hours, and a
- * withdrawn, expired or declined one restores the old end's.
+ * withdrawn, expired or declined one changes nothing. A later date an older
+ * build's open move wrote is taken back when that move ends.
  */
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -18,6 +19,7 @@ import {
   type SeededHost,
 } from "./harness";
 import { halfHourStarts, publishEveryHour } from "./harness-host";
+import { asReleasedFirst } from "./harness-moves";
 
 const sessionUser = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
@@ -224,7 +226,7 @@ describe("the earnings hold across a reschedule's endings", () => {
     expect(await b.holds()).toEqual(both(new Date(newEnd.getTime() + HOLD_MS)));
   });
 
-  it("an open proposal keeps the buffer; the buyer's accept holds to the new end plus 48 hours", async () => {
+  it("an open proposal changes no date; the buyer's accept holds to the new end plus 48 hours", async () => {
     const b = await paidBooking();
     b.asExpert();
     const opened = await post(
@@ -235,9 +237,7 @@ describe("the earnings hold across a reschedule's endings", () => {
     );
     expect(opened.status).toBe(200);
     expect(await opened.json()).toMatchObject({ autoConfirmed: false });
-    expect(await b.holds()).toEqual(
-      both(new Date(b.oldEnd.getTime() + 7 * DAY_MS + HOLD_MS)),
-    );
+    expect(await b.holds()).toEqual(both(b.original));
 
     b.asBuyer();
     const accepted = await post(
@@ -251,7 +251,7 @@ describe("the earnings hold across a reschedule's endings", () => {
     expect(await b.holds()).toEqual(both(new Date(newEnd.getTime() + HOLD_MS)));
   });
 
-  it("an 'any time works' request keeps the buffer; the expert's placed time holds to the new end plus 48 hours", async () => {
+  it("an 'any time works' request changes no date; the expert's placed time holds to the new end plus 48 hours", async () => {
     const b = await paidBooking();
     b.asBuyer();
     const opened = await post(
@@ -260,9 +260,7 @@ describe("the earnings hold across a reschedule's endings", () => {
       b.booking.appointmentId,
     );
     expect(opened.status).toBe(200);
-    expect(await b.holds()).toEqual(
-      both(new Date(b.oldEnd.getTime() + 7 * DAY_MS + HOLD_MS)),
-    );
+    expect(await b.holds()).toEqual(both(b.original));
 
     const placed = await allocate({
       eventType: "consultation",
@@ -303,9 +301,14 @@ describe("the earnings hold across a reschedule's endings", () => {
     },
   };
 
-  it.each(Object.keys(endings) as (keyof typeof endings)[])(
-    "a proposal that ends by %s restores the old end's hold",
-    async (ending) => {
+  it.each(
+    (Object.keys(endings) as (keyof typeof endings)[]).flatMap((ending) => [
+      [ending, "this build"] as const,
+      [ending, "an older build"] as const,
+    ]),
+  )(
+    "a proposal that ends by %s, opened by %s, leaves the old end's hold",
+    async (ending, build) => {
       const b = await paidBooking();
       b.asExpert();
       const opened = await post(
@@ -315,7 +318,19 @@ describe("the earnings hold across a reschedule's endings", () => {
         { proposedSlots: hourAt(b.newStart) },
       );
       expect(opened.status).toBe(200);
-      expect((await b.holds()).expert).not.toEqual(b.original);
+      if (build === "an older build") {
+        await asReleasedFirst(b.booking.appointmentId);
+        const later = new Date(b.oldEnd.getTime() + 7 * DAY_MS + HOLD_MS);
+        const where = { paymentId: b.booking.payment!.id };
+        await prisma.expertEarnings.updateMany({
+          where,
+          data: { holdUntilAt: later },
+        });
+        await prisma.organizationEarnings.updateMany({
+          where,
+          data: { holdUntilAt: later },
+        });
+      }
 
       expect(await endings[ending](b)).toBe(200);
       expect(await b.holds()).toEqual(both(b.original));

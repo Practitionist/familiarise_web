@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,6 +13,7 @@ import {
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
 import type { PlanWeek } from "@/lib/booking/plan-weeks";
+import { invalidateRequestReads } from "@/lib/dashboard/requests-inbox-state";
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 
 /**
@@ -49,7 +51,11 @@ export function AllocateClient({
   nextRequestHref: string | null;
 }>) {
   const router = useRouter();
-  const [saved, setSaved] = useState(false);
+  const queryClient = useQueryClient();
+  // Where the saved page leads on, kept as it was at the save.
+  const [savedNextHref, setSavedNextHref] = useState<string | null>(null);
+  // The weeks as they stood before a save: hidden until the page is read again.
+  const [staleWeeks, setStaleWeeks] = useState<PlanWeek[]>();
   // Replaces the generic "allocate" crumb with the booking's own name (#1064).
   useSetBreadcrumbLabel(title);
 
@@ -59,18 +65,27 @@ export function AllocateClient({
   };
 
   // The grid's hook already announced the outcome (full, partial or saved
-  // times), so these only navigate.
+  // times), so these only refresh the request counts and navigate.
+  const onSaved = () => {
+    invalidateRequestReads(queryClient, subject.expertProfileId);
+    setStaleWeeks(planWeeks);
+    // With another request waiting, the saved page offers it; else the list.
+    if (!nextRequestHref) return goBack();
+    setSavedNextHref(nextRequestHref);
+    // A plan is filled week by week, so coming back to it must not show the weeks from before.
+    // A placed consultation has no grid: reading its page again would replace the saved page.
+    if (subject.eventType === "mentorship") router.refresh();
+  };
   const policy = allocatePolicy(
     {
-      // With another request waiting, the saved page offers it; else the list.
-      onSubmit: nextRequestHref ? () => setSaved(true) : goBack,
+      onSubmit: onSaved,
       // Allocated elsewhere, or no longer allocatable: the list is the answer.
       onConflict: goBack,
     },
     { settled, replacing: subject.hasReleasedSlots === true },
   );
 
-  if (saved && nextRequestHref) {
+  if (savedNextHref) {
     return (
       <div
         role="status"
@@ -78,12 +93,11 @@ export function AllocateClient({
       >
         <h1 className="text-lg font-semibold">Times saved</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          The times you picked for {title} are saved. Another request is waiting
-          for you.
+          The times for {title} are saved. Another request is waiting for you.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Button asChild>
-            <Link href={nextRequestHref}>
+            <Link href={savedNextHref}>
               Next request
               <ArrowRight aria-hidden className="ml-2 h-4 w-4" />
             </Link>
@@ -109,7 +123,7 @@ export function AllocateClient({
           </Link>
         </div>
       )}
-      {planWeeks && (
+      {planWeeks && planWeeks !== staleWeeks && (
         <PlanWeekRail
           weeks={planWeeks}
           zone={subject.schedulingTimezone ?? viewerZone ?? "UTC"}

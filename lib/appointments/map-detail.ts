@@ -11,7 +11,7 @@ import type {
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import { bookingEntitlement } from "./presentation-input";
+import { bookingEntitlement, planStandingOf } from "./presentation-input";
 import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
 import {
@@ -235,14 +235,15 @@ export function mapAppointmentDetail(
     now,
   );
   // The list's own facts and input, so the page files the booking in the list's tab.
+  const moveFacts = listStatusFacts(appointment, occurrences, {
+    side: role === "learner" ? "REQUESTER" : "EXPERT",
+  });
   const holdFacts = appointment.trial
     ? trialHoldFacts({
         paymentDueAt: appointment.trial.paymentDueAt,
         appointment,
       })
-    : listStatusFacts(appointment, occurrences, {
-        side: role === "learner" ? "REQUESTER" : "EXPERT",
-      });
+    : moveFacts;
   const bucketInput = bucketFactsOf(
     {
       kind: appointment.trial ? "TRIAL" : appointment.appointmentType,
@@ -251,6 +252,7 @@ export function mapAppointmentDetail(
         appointment.mentorship?.bookingSource ??
         null,
       seatStatus: ownSeat?.status ?? null,
+      plan: planStandingOf(appointment, now),
     },
     holdFacts,
     now,
@@ -296,10 +298,11 @@ export function mapAppointmentDetail(
     trialId: appointment.trial?.id ?? null,
     seatStatus: ownSeat?.status ?? null,
     paid: appointment.payments.some((p) => p.paymentStatus === "SUCCEEDED"),
-    refunded: listStatusFacts(appointment, occurrences).refunded,
+    refunded: moveFacts.refunded,
     payDeadline: pendingDeadline ?? null,
     payLapsed: paymentsLapsed(appointment.payments),
     parkedSessions: holdFacts.parkedSessions,
+    reschedule: moveFacts.reschedule,
     planEnded: planEndedOf(appointment.mentorship, now),
     sessionsToPlace: entitlement ? placeableNow(entitlement) : undefined,
     bookingSource:

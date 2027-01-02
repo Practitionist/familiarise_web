@@ -20,6 +20,10 @@ vi.mock("../../lib/payments/payouts/person-answer-gate", () => ({
   awaitsPersonsAnswer: async () => false,
   lockEarningsForSend: async () => undefined,
 }));
+/** The hold plan is proved on real rows (db/booking/payout-queue-head); here each claim's own gate decides. */
+vi.mock("../../lib/payments/payouts/held-payouts", () => ({
+  moneyHeldPayouts: async () => new Map(),
+}));
 vi.mock("../../lib/payments/payouts/payout-controls", async () =>
   (
     await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
@@ -103,6 +107,7 @@ beforeEach(() => {
   process.env.RAZORPAYX_KEY_ID = "kx";
   process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
+  process.env.PAYMENTS_LIVE_FROM = "2026-12-31T00:00:00+05:30";
   (global as unknown as { fetch: unknown }).fetch = vi
     .fn()
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });

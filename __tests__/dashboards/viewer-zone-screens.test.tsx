@@ -70,8 +70,8 @@ it("the organisation's booking page names the viewer's zone and a voided session
   ).toBeTruthy();
 });
 
-it("the learner's payment page prints the charge date in their zone", () => {
-  const detail = {
+const learnerPayment = (testPayment: boolean) =>
+  ({
     row: {
       id: "pay-1",
       status: "SUCCEEDED",
@@ -94,19 +94,37 @@ it("the learner's payment page prints the charge date in their zone", () => {
     refunds: [],
     taxDocumentsAvailable: true,
     gstUnregistered: false,
+    testPayment,
     receiptHref: null,
     invoicePdfHref: null,
     creditNotes: [],
     coPays: [],
     creditHeldPaise: 0,
     gatewayOrderMinted: true,
-  } as unknown as LearnerPaymentDetail;
-  inZone(
-    "America/Phoenix",
-    <PaymentDetailClient learnerId="ce-1" detail={detail} />,
-  );
-  expect(screen.getByText("22 Dec 2026, 11:00 pm MST")).toBeTruthy();
-});
+  }) as unknown as LearnerPaymentDetail;
+
+it.each([
+  ["a test payment says so and promises no tax invoice", true],
+  ["a real payment says when its tax invoice comes", false],
+])(
+  "the learner's payment page prints the charge date in their zone; %s",
+  (_, testPayment) => {
+    inZone(
+      "America/Phoenix",
+      <PaymentDetailClient
+        learnerId="ce-1"
+        detail={learnerPayment(testPayment)}
+      />,
+    );
+    expect(screen.getByText("22 Dec 2026, 11:00 pm MST")).toBeTruthy();
+    expect(!!screen.queryByText(/^Test payment, not a tax invoice/)).toBe(
+      testPayment,
+    );
+    expect(!!screen.queryByText(/A tax invoice is issued once/)).toBe(
+      !testPayment,
+    );
+  },
+);
 
 it("a public review prints the same day whatever the runtime's zone is", () => {
   const zone = process.env.TZ;

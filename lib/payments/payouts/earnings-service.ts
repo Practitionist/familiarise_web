@@ -47,6 +47,8 @@ import {
 } from "@/lib/payments/pricing/platform-fee";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
+import { LISTED_EARNINGS } from "@/lib/dashboard/earnings-state";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { hasUnappliedReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import type { RevenueSplit } from "@/types/collaborators";
 
@@ -83,18 +85,6 @@ interface OrgEarningsSplit {
   orgShare: number; // in paise (org retains this)
   expertSharePaise: number; // in paise (goes to expert, or 0 if internal)
   payoutRecipient: "SELF" | "ORGANIZATION";
-}
-
-/** Summary of an org's earnings across all statuses */
-interface OrgEarningsSummary {
-  organizationId: string;
-  totalEarnings: number;
-  pendingEarnings: number;
-  readyEarnings: number;
-  /** #837 — in a payout batch, cash not yet disbursed (distinct from PAID). */
-  batchedEarnings: number;
-  paidEarnings: number;
-  heldEarnings: number;
 }
 
 // Payments arrive via the extended client (money as number); the raw Payment model type still says bigint.
@@ -156,7 +146,6 @@ export interface PreplannedEarningsContext {
   resolvedPayment: ResolvedEarningsPayment;
   lastOccurrenceEndsAt: Date | null;
   orgSplit: OrgEarningsSplit | null;
-  parkForTrust: boolean;
   splits: RevenueSplit[];
   partySettlements: PartySettlement[];
   collabSettlements: Map<
@@ -164,7 +153,6 @@ export interface PreplannedEarningsContext {
     { sharePaise: number; orgSplit: OrgEarningsSplit }
   >;
   tranches: MentorshipTranches | null;
-  legs: Array<{ source: string; amountPaise: number }>;
   walletLegOrgId: string | null;
   orgOverageSurchargePaise: number;
 }
@@ -185,6 +173,7 @@ import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
 import { resolveClassSeatTranches } from "./class-seat-pay";
 import { amountsPerTranche, type ShareAmounts } from "./tranche-amounts";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
+import { hasPaidAnInvoice } from "@/lib/payments/billing/invoice-balance";
 import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
 import {
   soldTermsOf,
@@ -336,9 +325,10 @@ async function resolveOrgSplit(
   if (!ENABLE_HOST_ORGS) return null;
 
   // Webinar and class pass their plan; a 1:1 plan is read from the booking.
+  const oneToOnePlan = plan ? null : await readOneToOnePlan(tx, booking);
   const ownerOrgId = plan
     ? await resolveScopeOrganizationId(tx, plan)
-    : await resolveOneToOneOwnerOrgId(tx, booking);
+    : (oneToOnePlan?.organizationId ?? null);
 
   // Arch-4: OrgMembership where role=EXPERT and parent org canHost=true.
   // Rate card resolved via the time-scoped resolver at the booking instant.
@@ -380,29 +370,21 @@ async function resolveOrgSplit(
   const orgId = membership.organization.id;
   const payoutRecipient = membership.payoutRecipient;
 
-  const { resolveEffectiveRateCard, isScopedRateCardResolutionEnabled } =
+  const { resolveEffectiveRateCard } =
     await import("@/lib/api/organizations/rate-card");
 
-  // #1335 — the resolver has always ranked contract- and plan-scoped cards
-  // above the org default, but settlement only ever handed it the org, so
-  // those tiers were unreachable and a scoped card could be created and never
-  // chosen. Forwarding the scope changes which card settles live money, so it
-  // is gated: off, this is the pre-#1335 call verbatim.
-  const scoped =
-    booking && isScopedRateCardResolutionEnabled()
-      ? {
-          contractId: await resolveSettlementContractId(
-            tx,
-            booking.paymentId,
-            orgId,
-          ),
-          planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
-          // Only Webinar and Class carry a plan id into settlement. A
-          // consultation- or subscription-plan-scoped card therefore still
-          // resolves at planType granularity, not plan granularity.
-          planId: plan?.id ?? null,
-        }
-      : {};
+  // The booking's contract and plan reach the resolver, so a scoped card outranks the org default.
+  const scoped = booking
+    ? {
+        contractId: await resolveSettlementContractId(
+          tx,
+          booking.paymentId,
+          orgId,
+        ),
+        planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
+        planId: plan?.id ?? oneToOnePlan?.id ?? null,
+      }
+    : {};
 
   const resolved = await resolveEffectiveRateCard(tx, {
     orgId,
@@ -518,14 +500,14 @@ async function resolveScopeOrganizationId(
   );
 }
 
-/** The organisation that owns a consultation, mentorship or trial booking's plan. */
-async function resolveOneToOneOwnerOrgId(
+/** A consultation, mentorship or trial booking's plan, with the organisation that owns it. */
+async function readOneToOnePlan(
   db: Tx | typeof prisma,
   booking: {
     appointmentId: string | null;
     appointmentType: AppointmentType;
   } | null,
-): Promise<string | null> {
+): Promise<{ id: string; organizationId: string | null } | null> {
   if (
     !booking?.appointmentId ||
     (booking.appointmentType !== "CONSULTATION" &&
@@ -538,20 +520,26 @@ async function resolveOneToOneOwnerOrgId(
     relationLoadStrategy: "join",
     select: {
       consultation: {
-        select: { consultationPlan: { select: { organizationId: true } } },
+        select: {
+          consultationPlan: { select: { id: true, organizationId: true } },
+        },
       },
       mentorship: {
-        select: { mentorshipPlan: { select: { organizationId: true } } },
+        select: {
+          mentorshipPlan: { select: { id: true, organizationId: true } },
+        },
       },
       trial: {
-        select: { mentorshipPlan: { select: { organizationId: true } } },
+        select: {
+          mentorshipPlan: { select: { id: true, organizationId: true } },
+        },
       },
     },
   });
   return (
-    appointment?.consultation?.consultationPlan?.organizationId ??
-    appointment?.mentorship?.mentorshipPlan?.organizationId ??
-    appointment?.trial?.mentorshipPlan?.organizationId ??
+    appointment?.consultation?.consultationPlan ??
+    appointment?.mentorship?.mentorshipPlan ??
+    appointment?.trial?.mentorshipPlan ??
     null
   );
 }
@@ -613,21 +601,20 @@ async function resolveOwnerlessOrgSplit(
     );
   }
 
-  const { resolveEffectiveRateCard, isScopedRateCardResolutionEnabled } =
+  const { resolveEffectiveRateCard } =
     await import("@/lib/api/organizations/rate-card");
 
-  const scoped =
-    booking && isScopedRateCardResolutionEnabled()
-      ? {
-          contractId: await resolveSettlementContractId(
-            tx,
-            booking.paymentId,
-            orgId,
-          ),
-          planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
-          planId: plan?.id ?? null,
-        }
-      : {};
+  const scoped = booking
+    ? {
+        contractId: await resolveSettlementContractId(
+          tx,
+          booking.paymentId,
+          orgId,
+        ),
+        planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
+        planId: plan?.id ?? null,
+      }
+    : {};
 
   const resolved = await resolveEffectiveRateCard(tx, {
     orgId,
@@ -771,8 +758,8 @@ export async function resolvePaymentForEarnings(
 
 /**
  * Pre-transaction planner that reads rate card, expert profile,
- * collaborator splits, trust-park status, mentorship tranches, and payment
- * legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
+ * collaborator splits, mentorship tranches, and the wallet and overage parts
+ * of the legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
  * write ExpertEarnings + OrganizationEarnings + the `booking:<paymentId>`
  * journal atomically alongside appointment confirmation without ballooning
  * Serializable lock hold times.
@@ -820,14 +807,7 @@ async function checkSponsorTrustPark(
   },
 ): Promise<boolean> {
   const sponsorOrgId = payment.organizationId;
-  if (
-    !sponsorOrgId ||
-    !payment.billingAccountId ||
-    typeof db.billingAccount?.findUnique !== "function" ||
-    typeof db.organization?.findUnique !== "function"
-  ) {
-    return false;
-  }
+  if (!sponsorOrgId || !payment.billingAccountId) return false;
   const billingAccount = await db.billingAccount.findUnique({
     where: { id: payment.billingAccountId },
     select: { fundingSource: true },
@@ -842,27 +822,7 @@ async function checkSponsorTrustPark(
   if (sponsorOrg?.status !== "PENDING_VERIFICATION") {
     return false;
   }
-  const paidInvoiceCount = await db.organizationInvoice.count({
-    where: { organizationId: sponsorOrgId, status: "PAID" },
-  });
-  return paidInvoiceCount === 0;
-}
-
-async function resolveInTxTrustPark(
-  tx: Tx,
-  payment: {
-    organizationId?: string | null;
-    billingAccountId?: string | null;
-  },
-  preplanned?: PreplannedEarningsContext | null,
-): Promise<boolean> {
-  if (
-    typeof tx.billingAccount?.findUnique === "function" &&
-    typeof tx.organization?.findUnique === "function"
-  ) {
-    return checkSponsorTrustPark(tx, payment);
-  }
-  return preplanned?.parkForTrust ?? false;
+  return !(await hasPaidAnInvoice(db, sponsorOrgId));
 }
 
 async function settleOwnerlessOrgParty(
@@ -1129,7 +1089,7 @@ async function resolvePlannedWalletAndOverage(
     organizationId?: string | null;
     billingAccountId?: string | null;
   },
-  legs: PreplannedEarningsContext["legs"],
+  legs: ReadonlyArray<{ source: string; amountPaise: number }>,
 ): Promise<{
   walletLegOrgId: string | null;
   orgOverageSurchargePaise: number;
@@ -1156,10 +1116,7 @@ async function resolvePlannedWalletAndOverage(
   let orgOverageSurchargePaise = 0;
   const nominalTotal =
     (payment.originalAmountPaise ?? 0) + (payment.taxAmountPaise ?? 0);
-  if (
-    typeof db.overageEvent?.findMany === "function" &&
-    (overageAccrualPaise > 0 || wallet > nominalTotal)
-  ) {
+  if (overageAccrualPaise > 0 || wallet > nominalTotal) {
     orgOverageSurchargePaise = await orgOverageSurchargeOnPayment(
       db,
       payment.id,
@@ -1254,8 +1211,6 @@ export async function planEarningsForPayment(
     ? await lastLiveOccurrenceEnd(db, payment.appointmentId)
     : null;
 
-  const parkForTrust = await checkSponsorTrustPark(db, payment);
-
   const { splits } = await resolveEffectiveSplits(db, {
     payment,
     planType,
@@ -1316,12 +1271,10 @@ export async function planEarningsForPayment(
     resolvedPayment,
     lastOccurrenceEndsAt,
     orgSplit,
-    parkForTrust,
     splits,
     partySettlements,
     collabSettlements,
     tranches,
-    legs,
     walletLegOrgId,
     orgOverageSurchargePaise,
   };
@@ -1650,14 +1603,10 @@ async function resolveBookingJournalDebits(
   overageAccrualPaise: number;
   hasWalletSurcharge: boolean;
 }> {
-  const liveLegs =
-    typeof tx.paymentLeg?.findMany === "function"
-      ? await tx.paymentLeg.findMany({
-          where: { paymentId: payment.id },
-          select: { source: true, amountPaise: true },
-        })
-      : undefined;
-  const legs = Array.isArray(liveLegs) ? liveLegs : (preplanned?.legs ?? []);
+  const legs = await tx.paymentLeg.findMany({
+    where: { paymentId: payment.id },
+    select: { source: true, amountPaise: true },
+  });
   const orgId = payment.organizationId ?? null;
   let overageAccrualPaise = 0;
   let hasWalletSurcharge = false;
@@ -1721,10 +1670,7 @@ async function resolveOverageSurchargeForCredits(
   preplanned?: PreplannedEarningsContext | null,
 ): Promise<number> {
   if (overageAccrualPaise <= 0 && !hasWalletSurcharge) return 0;
-  if (
-    typeof tx.overageEvent?.findMany === "function" &&
-    (!preplanned || preplanned.orgOverageSurchargePaise === 0)
-  ) {
+  if (!preplanned || preplanned.orgOverageSurchargePaise === 0) {
     return orgOverageSurchargeOnPayment(tx, paymentId);
   }
   return preplanned?.orgOverageSurchargePaise ?? 0;
@@ -2133,7 +2079,7 @@ async function executeEarningsCreationInTx(
     return existing.id;
   }
 
-  const parkForTrust = await resolveInTxTrustPark(tx, payment, preplanned);
+  const parkForTrust = await checkSponsorTrustPark(tx, payment);
   const initialEarningStatus: EarningStatus = parkForTrust
     ? EarningStatus.PENDING_TRUST
     : EarningStatus.PENDING;
@@ -2363,8 +2309,16 @@ export async function createEarningsFromPayment(
 // while being dead. The behaviour has moved into the script (locked, bounded,
 // Serializable) and the dead copy is deleted rather than kept as a trap.
 
+const NET_SHARE = { expertSharePaise: true, refundedSharePaise: true } as const;
+
+/** What refunds left of a sum of expert shares. */
+const netSharePaise = (sum: {
+  expertSharePaise?: bigint | number | null;
+  refundedSharePaise?: bigint | number | null;
+}): number => sumPaise(sum.expertSharePaise) - sumPaise(sum.refundedSharePaise);
+
 /**
- * Get expert earnings summary.
+ * Get expert earnings summary: each status's shares, less what refunds took back.
  *
  * `organizationId` is an OPTIONAL view-scope filter (#org-appts #1024):
  * omitted (`undefined`) = no filter, identical to pre-#1024 behavior, for
@@ -2375,8 +2329,13 @@ export async function getExpertEarningsSummary(
   expertProfileId: string,
   organizationId?: string | null,
 ): Promise<EarningsSummary> {
-  const orgFilter =
-    organizationId !== undefined ? { payment: { organizationId } } : {};
+  // Practice money from before the go-live moment is never owed, so no figure counts it.
+  const orgFilter = {
+    payment: {
+      ...realPaymentWhere(),
+      ...(organizationId !== undefined ? { organizationId } : {}),
+    },
+  };
   const [pending, ready, batched, paid, held, pendingTrust] = await Promise.all(
     [
       prisma.expertEarnings.aggregate({
@@ -2385,7 +2344,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.PENDING,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2393,7 +2352,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.READY,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2401,7 +2360,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.BATCHED,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2409,7 +2368,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.PAID,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2417,7 +2376,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.HELD,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2425,17 +2384,17 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.PENDING_TRUST,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
     ],
   );
 
-  const pendingEarnings = sumPaise(pending._sum.expertSharePaise);
-  const readyEarnings = sumPaise(ready._sum.expertSharePaise);
-  const batchedEarnings = sumPaise(batched._sum.expertSharePaise);
-  const paidEarnings = sumPaise(paid._sum.expertSharePaise);
-  const heldEarnings = sumPaise(held._sum.expertSharePaise);
-  const pendingTrustEarnings = sumPaise(pendingTrust._sum.expertSharePaise);
+  const pendingEarnings = netSharePaise(pending._sum);
+  const readyEarnings = netSharePaise(ready._sum);
+  const batchedEarnings = netSharePaise(batched._sum);
+  const paidEarnings = netSharePaise(paid._sum);
+  const heldEarnings = netSharePaise(held._sum);
+  const pendingTrustEarnings = netSharePaise(pendingTrust._sum);
 
   return {
     expertProfileId,
@@ -2463,6 +2422,7 @@ const EXPERT_EARNING_INCLUDE = {
       amountPaise: true,
       originalAmountPaise: true,
       createdAt: true,
+      capturedAt: true,
       // The sponsor (legs are the funding truth; the instrument tells a
       // legless free row from a gateway one) and the plan title the row is named by.
       paymentMethod: true,
@@ -2515,7 +2475,7 @@ export async function getExpertEarningsAfter(
   take: number,
 ) {
   const rows = await prisma.expertEarnings.findMany({
-    where: keysetWhere(where, cursor),
+    where: keysetWhere({ ...where, ...LISTED_EARNINGS }, cursor),
     include: EXPERT_EARNING_INCLUDE,
     orderBy: NEWEST_FIRST,
     // One row past the page tells a full last page from one with more behind it.
@@ -2556,6 +2516,7 @@ export async function getExpertEarnings(
     prisma.expertEarnings.findMany({
       where: {
         expertProfileId,
+        ...LISTED_EARNINGS,
         ...(status ? { status } : {}),
         ...orgFilter,
       },
@@ -2568,6 +2529,7 @@ export async function getExpertEarnings(
     prisma.expertEarnings.count({
       where: {
         expertProfileId,
+        ...LISTED_EARNINGS,
         ...(status ? { status } : {}),
         ...orgFilter,
       },
@@ -2584,58 +2546,6 @@ export async function getExpertEarnings(
 // ============================================
 // Organization Earnings Functions
 // ============================================
-
-/**
- * Get org earnings summary (parallels getExpertEarningsSummary)
- */
-export async function getOrgEarningsSummary(
-  organizationId: string,
-): Promise<OrgEarningsSummary> {
-  const [pending, ready, batched, paid, held] = await Promise.all([
-    prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.PENDING },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.READY },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.BATCHED },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.PAID },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.HELD },
-      _sum: { orgSharePaise: true },
-    }),
-  ]);
-
-  const pendingEarnings = sumPaise(pending._sum.orgSharePaise);
-  const readyEarnings = sumPaise(ready._sum.orgSharePaise);
-  const batchedEarnings = sumPaise(batched._sum.orgSharePaise);
-  const paidEarnings = sumPaise(paid._sum.orgSharePaise);
-  const heldEarnings = sumPaise(held._sum.orgSharePaise);
-
-  return {
-    organizationId,
-    // #837 — batched money is real cleared earnings in transit; keep it in the total.
-    totalEarnings:
-      pendingEarnings +
-      readyEarnings +
-      batchedEarnings +
-      paidEarnings +
-      heldEarnings,
-    pendingEarnings,
-    readyEarnings,
-    batchedEarnings,
-    paidEarnings,
-    heldEarnings,
-  };
-}
 
 /**
  * Get paginated org earnings list

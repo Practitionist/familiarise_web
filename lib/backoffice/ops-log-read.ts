@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import { withoutOldAddress } from "@/lib/auth/company-address-record";
 import prisma from "@/lib/prisma";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { renderMemo } from "@/lib/render-memo";
@@ -123,7 +124,7 @@ async function withTargets(
     target: targets.get(targetKey(r.targetKind, r.targetId)) ?? null,
     reason: r.reason,
     before: r.before,
-    after: r.after,
+    after: withoutOldAddress(r.after),
   }));
 }
 

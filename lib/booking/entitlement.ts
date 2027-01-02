@@ -82,9 +82,14 @@ export interface MentorshipEntitlement {
 
 const COMPLETED_STATUSES = new Set(["COMPLETED", "UNVERIFIED"]);
 
+/** The fields that decide whether a session counts, whenever it is. */
+type OccurrenceState = Partial<
+  Pick<EntitlementOccurrence, "completionStatus" | "isTentative" | "deletedAt">
+>;
+
 /** Twin of `isDeadOccurrence` (lib/appointments/occurrences.ts), kept
  * Prisma-free: a tombstone or a released/cancelled status counts nothing. */
-function isLiveOccurrence(o: EntitlementOccurrence): boolean {
+function isLiveOccurrence(o: OccurrenceState): boolean {
   if (o.deletedAt) return false;
   return (
     o.completionStatus !== "CANCELLED" && o.completionStatus !== "RESCHEDULED"
@@ -113,12 +118,12 @@ export function isVerifiedDelivery(o: {
 }
 const isCompleted = isCompletedOccurrence;
 
-function isScheduled(o: EntitlementOccurrence): boolean {
+function isScheduled(o: OccurrenceState): boolean {
   return (o.completionStatus ?? "SCHEDULED") === "SCHEDULED" && !o.isTentative;
 }
 
 /** Takes up one of its plan week's sessions: live, and scheduled or done. */
-export function holdsPlanWeek(o: EntitlementOccurrence): boolean {
+export function holdsPlanWeek(o: OccurrenceState): boolean {
   return isLiveOccurrence(o) && (isCompleted(o) || isScheduled(o));
 }
 
@@ -366,6 +371,89 @@ export function purchaseTermsOf(
         ? weeksPlanEndOf(start, plan.durationInWeeks, tz)
         : planEndOf(start, plan.durationInMonths, tz),
   };
+}
+
+/** One spelling of a plan's terms, for telling one attempt from another. */
+export function planTermsKey(plan: PurchasePlanShape): string {
+  return [
+    plan.sessionsPerWeek,
+    plan.sessionDurationInHours,
+    plan.durationInMonths,
+    plan.durationInWeeks,
+  ].join("/");
+}
+
+/** The terms a purchase freezes, as a plan already held stores them. */
+type HeldTerms = {
+  [K in keyof ReturnType<typeof purchaseTermsOf>]:
+    ReturnType<typeof purchaseTermsOf>[K] | null;
+};
+
+export function sameTerms(a: HeldTerms, b: HeldTerms): boolean {
+  return (
+    a.sessionsPerWeek === b.sessionsPerWeek &&
+    a.sessionMinutes === b.sessionMinutes &&
+    a.sessionsTotal === b.sessionsTotal &&
+    a.planEndsAt?.getTime() === b.planEndsAt?.getTime()
+  );
+}
+
+/**
+ * A sold plan's end once it starts on `start` instead: its own length, which the offering's edits never change. That
+ * length is read back from the dates it was sold with, a whole number of weeks or of months.
+ */
+export function soldPlanEndFrom(
+  sold: {
+    sessionsPerWeek: number | null;
+    sessionsTotal: number | null;
+    planEndsAt: Date | null;
+    schedulingPeriodStartsAt: Date;
+    schedulingTimezone: string;
+    mentorshipPlan: MentorshipPlanLength & {
+      sessionsPerWeek: number;
+      totalSessions: number;
+    };
+  },
+  start: Date,
+): Date {
+  const { mentorshipPlan: offering, schedulingTimezone: tz } = sold;
+  const endFrom = (from: Date, length: MentorshipPlanLength) =>
+    length.durationInWeeks !== null
+      ? weeksPlanEndOf(from, length.durationInWeeks, tz)
+      : planEndOf(from, length.durationInMonths, tz);
+  const weeks = Math.round(
+    sessionsTotalOf(sold) / Math.max(1, soldSessionsPerWeek(sold)),
+  );
+  const soldEnd = mentorshipPlanEnd(sold).getTime();
+  const soldStart = sold.schedulingPeriodStartsAt;
+  const length = [
+    offering,
+    ...(weeks % 4 === 0
+      ? [{ durationInMonths: weeks / 4, durationInWeeks: null }]
+      : []),
+    { durationInMonths: offering.durationInMonths, durationInWeeks: weeks },
+  ].find((of) => endFrom(soldStart, of).getTime() === soldEnd);
+  return length
+    ? endFrom(start, length)
+    : new Date(soldEnd + start.getTime() - soldStart.getTime());
+}
+
+/** Whether a plan held since `schedulingPeriodStartsAt` was frozen on the terms its offering has now. */
+export function heldOnCurrentTerms(
+  held: HeldTerms & {
+    schedulingPeriodStartsAt: Date;
+    schedulingTimezone: string;
+  },
+  plan: PurchasePlanShape,
+): boolean {
+  return sameTerms(
+    held,
+    purchaseTermsOf(
+      plan,
+      held.schedulingPeriodStartsAt,
+      held.schedulingTimezone,
+    ),
+  );
 }
 
 /**
@@ -635,8 +723,8 @@ export function rescheduleWindow(
 /**
  * The allocate-page footer and the Home row read one short sentence:
  * "Week 3 of 26 · pick 3 for 16 – 22 Mar · 6 of 72 booked" while the open
- * week has room, "Week 4 of 26 is set · next opens 30 Mar · 9 of 72 booked"
- * once this week and the next are full, "All 72 sessions booked" at the end,
+ * week has room, "Week 4 of 26 is set · next opens 23 Mar · 9 of 72 booked"
+ * once this week and the next are full (week 5 opens when week 4 starts), "All 72 sessions booked" at the end,
  * and "Plan ended on 31 May" once the plan end has passed with sessions unplaced.
  */
 export function mentorshipCycleHeading(
@@ -654,8 +742,14 @@ export function mentorshipCycleHeading(
     return `All ${total} sessions booked`;
   if (windowEnd <= windowStart)
     return `Plan ended on ${formatDateLabel(lastDay, opts)} · ${booked}`;
-  if (targetBatch === 0)
-    return `${which} is set · next opens ${formatDateLabel(windowEnd, opts)} · ${booked}`;
+  if (targetBatch === 0) {
+    // The plan's last week has no week after it to open.
+    const opens =
+      ordinal + 1 < count
+        ? ` · next opens ${formatDateLabel(windowStart, opts)}`
+        : "";
+    return `${which} is set${opens} · ${booked}`;
+  }
   const window = formatDateRangeLabel(windowStart, lastDay, opts);
   return `${which} · pick ${targetBatch} for ${window} · ${booked}`;
 }

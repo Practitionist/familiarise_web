@@ -1,10 +1,17 @@
-// Approving a paid request confirms the times it already holds; they are
-// confirmed only while no other occupying row has landed on either calendar.
+// Approving a paid request confirms the times it already holds, and a new order
+// for a lapsed one holds them again: both only while no other occupying row has
+// landed on either calendar.
 
-import type { Tx } from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { liveParticipant } from "@/lib/booking/participants";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  HostTimeHeldError,
+  hostBatchEntries,
+  lockHostBatchInTx,
+  withHostSlotBatch,
+} from "@/lib/booking/host-slot-batch";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 
 /** Party-neutral: the other booking may be the learner's own, with someone else. */
@@ -53,5 +60,48 @@ export async function assertHeldTimesStillFree(
   );
   if (!recheck.isValid) {
     throw new BookingRuleError("SCHEDULE_CONFLICT", HELD_TIME_TAKEN);
+  }
+}
+
+/**
+ * Runs `write` so that a request whose hold lapsed takes its times again only
+ * while they are free. `write` calls `reclaim` first in its transaction: the
+ * time locks of both calendars, then the re-check. A time taken, or being
+ * booked right now, is the same SCHEDULE_CONFLICT.
+ */
+export async function withHeldTimesReclaimed<T>(
+  appointmentId: string,
+  buyer: { userId: string; expertProfileId: string | null },
+  write: (reclaim: (tx: Tx) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  const held = await prisma.appointmentOccurrence.findMany({
+    where: { appointmentId, completionStatus: "SCHEDULED", deletedAt: null },
+    select: { startsAt: true, endsAt: true, expertProfileId: true },
+  });
+  const profileIds = [
+    ...held.map((o) => o.expertProfileId),
+    buyer.expertProfileId,
+  ].filter((id): id is string => id !== null);
+  const entries = hostBatchEntries(profileIds, held);
+  try {
+    return await withHostSlotBatch(entries, () =>
+      write(async (tx) => {
+        await lockHostBatchInTx(
+          tx,
+          entries,
+          held.map(({ startsAt, endsAt }) => ({
+            userId: buyer.userId,
+            startsAt,
+            endsAt,
+          })),
+        );
+        await assertHeldTimesStillFree(tx, appointmentId);
+      }),
+    );
+  } catch (error) {
+    if (error instanceof HostTimeHeldError) {
+      throw new BookingRuleError("SCHEDULE_CONFLICT", HELD_TIME_TAKEN);
+    }
+    throw error;
   }
 }

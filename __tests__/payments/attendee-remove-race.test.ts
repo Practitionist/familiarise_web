@@ -46,6 +46,10 @@ vi.mock("@/lib/booking/event-waitlist", () => ({
   }),
   hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
+// What a removal tells the attendee is pinned on real rows; here it stages nothing.
+vi.mock("@/lib/booking/seat-removed-notice", () => ({
+  stageSeatRemoved: vi.fn(async () => ({})),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -241,6 +245,7 @@ describe.each(CASES)(
           amountRefundedPaise: 50_000,
           refundPct: 100,
           rail: "GATEWAY",
+          currency: "INR",
         },
       });
       // #1554 — one CAS statement: only a live seat flips, so the seat and

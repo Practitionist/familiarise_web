@@ -21,7 +21,10 @@ import {
   walletLedgerRow,
   withRunningBalance,
 } from "@/lib/api/organizations/wallet";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  SETTLEMENT_CURRENCY,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const LedgerQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -159,19 +162,21 @@ export async function GET(
     journalBalance - newerDelta,
   );
 
-  return NextResponse.json({
-    billingAccount: {
-      id: ba.id,
-      currency: SETTLEMENT_CURRENCY,
-      walletBalancePaise: ba.walletBalancePaise ?? 0,
-      minBalancePaise: ba.minBalancePaise,
-    },
-    ledger,
-    pendingTopUps: pendingTopUps.map((t) => ({
-      topUpId: t.clientIdempotencyKey,
-      amountPaise: Number(t.amountPaise),
-      createdAt: t.createdAt,
-    })),
-    meta: { total, page, perPage },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      billingAccount: {
+        id: ba.id,
+        currency: SETTLEMENT_CURRENCY,
+        walletBalancePaise: ba.walletBalancePaise ?? 0,
+        minBalancePaise: ba.minBalancePaise,
+      },
+      ledger,
+      pendingTopUps: pendingTopUps.map((t) => ({
+        topUpId: t.clientIdempotencyKey,
+        amountPaise: Number(t.amountPaise),
+        createdAt: t.createdAt,
+      })),
+      meta: { total, page, perPage },
+    }),
+  );
 }

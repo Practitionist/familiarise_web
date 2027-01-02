@@ -2,6 +2,7 @@ import { isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { SESSION_TOKEN_COOKIES } from "@/lib/auth/session-cookie-names";
+import { throughSignInGate } from "@/lib/auth/sign-in-gate";
 import { mobileJson } from "@/lib/mobile/v1/door";
 import {
   MobileRefusal,
@@ -9,6 +10,7 @@ import {
   fieldRefusal,
   operatorWebOnly,
   sessionLookupFailed,
+  unauthenticated,
 } from "@/lib/mobile/v1/refusal";
 import { tooMany } from "@/lib/mobile/v1/limits";
 import { SignedInResponse, type MobileUser } from "@/schemas/mobile/v1/auth";
@@ -40,7 +42,7 @@ export async function callAuth(
 ): Promise<Response> {
   let refused: AuthCallRefused;
   try {
-    const response = await run();
+    const response = await throughSignInGate(run);
     if (response.ok) return response;
     const body = RefusalBody.safeParse(await response.json().catch(() => null));
     refused = new AuthCallRefused(
@@ -91,6 +93,8 @@ function refusalFor(refused: AuthCallRefused): Error {
         httpStatus: 403,
         userMessage: "Confirm your email first. We sent you a new code.",
       });
+    case "SIGN_IN_ENDED":
+      return unauthenticated();
     case "BANNED_USER":
       return accountSuspended();
     case "OPERATOR_ACCOUNT_WEB_ONLY":

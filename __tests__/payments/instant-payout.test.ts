@@ -190,9 +190,13 @@ beforeEach(() => {
   store.payouts = [];
   flags.live = true;
   barrier = null;
+  vi.stubEnv("PAYMENTS_LIVE_FROM", "2026-12-31T00:00:00+05:30");
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 it("refuses with a typed 503 while live payouts are off", async () => {
   flags.live = false;

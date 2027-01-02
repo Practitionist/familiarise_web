@@ -17,6 +17,11 @@ export type OrgBillingReceiptKind =
   | "INVOICE_REFUNDED_TWICE"
   | "CREDIT_SENT_BACK";
 
+interface SettledByCreditNote {
+  total: string;
+  received: string;
+}
+
 export interface OrgBillingReceiptEmailProps {
   kind: OrgBillingReceiptKind;
   recipientName: string;
@@ -35,6 +40,8 @@ export interface OrgBillingReceiptEmailProps {
   creditPaidAll?: boolean;
   /** Paid with no money and no earlier credit: its own credit came back from an invoice that was cancelled. */
   creditCameBack?: boolean;
+  /** Credit notes took off the last of the invoice: its total, and the money that had come for it. */
+  byCreditNote?: SettledByCreditNote | null;
   paysByTransfer?: boolean;
   /** Where the money of a refund made twice had already gone, after "had already". */
   refundedAfter?: string;
@@ -90,6 +97,7 @@ function OrgBillingBody(props: {
   creditFrom?: string;
   creditPaidAll?: boolean;
   creditCameBack?: boolean;
+  byCreditNote?: SettledByCreditNote | null;
   paysByTransfer?: boolean;
   refundedAfter?: string;
   bankReference?: string;
@@ -118,6 +126,19 @@ function OrgBillingBody(props: {
             <strong>{props.owedText}</strong> is left to pay.
           </>
         ) : null}
+      </Text>
+    );
+  }
+  if (props.byCreditNote) {
+    return (
+      <Text style={paragraph}>
+        Invoice
+        {props.invLabel ? <strong>{props.invLabel}</strong> : null} of{" "}
+        <strong>{props.byCreditNote.total}</strong> for{" "}
+        <strong>{props.orgName}</strong> is settled by credit note, so nothing
+        is left to pay. Money received for it:{" "}
+        <strong>{props.byCreditNote.received}</strong>.
+        {props.creditText ? ` ${credit}: ${props.creditText}.` : null}
       </Text>
     );
   }
@@ -246,6 +267,7 @@ export const OrgBillingReceiptEmail = ({
   creditFrom,
   creditPaidAll = false,
   creditCameBack = false,
+  byCreditNote = null,
   paysByTransfer = false,
   refundedAfter,
   bankReference,
@@ -256,10 +278,12 @@ export const OrgBillingReceiptEmail = ({
   // Money refunded twice makes the invoice due again, unless other credit covered it.
   const shownAs =
     kind === "INVOICE_REFUNDED_TWICE" && owedText ? "INVOICE_DUE_AGAIN" : kind;
-  const title = billingTitle(shownAs, invLabel, orgName);
+  const title = byCreditNote
+    ? `Invoice${invLabel} settled by credit note for ${orgName}`
+    : billingTitle(shownAs, invLabel, orgName);
   let ctaLabel = BILLING_CTA_LABELS[shownAs];
   if (paysByTransfer) ctaLabel = "See what you owe";
-  else if (kind === "INVOICE_ISSUED" && creditPaidAll) {
+  else if (byCreditNote || (kind === "INVOICE_ISSUED" && creditPaidAll)) {
     ctaLabel = "View invoice";
   }
 
@@ -280,6 +304,7 @@ export const OrgBillingReceiptEmail = ({
         creditFrom={creditFrom}
         creditPaidAll={creditPaidAll}
         creditCameBack={creditCameBack}
+        byCreditNote={byCreditNote}
         paysByTransfer={paysByTransfer}
         refundedAfter={refundedAfter}
         bankReference={bankReference}

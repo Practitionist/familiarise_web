@@ -250,6 +250,7 @@ function caseStatusFacts(
             ? iso(toDate(r.proposedStartsAt))
             : null,
           originalStartsAt: null,
+          releasedFirst: r.releasedFirst,
           expiresAt: r.expiresAt ? iso(toDate(r.expiresAt)) : null,
         }
       : null,
@@ -269,7 +270,7 @@ async function readPaymentWhere(
       paymentStatus: true,
       createdAt: true,
       paymentIntent: true,
-      user: { select: { name: true } },
+      user: { select: { id: true, name: true } },
       organization: { select: { name: true } },
     },
   });
@@ -283,12 +284,20 @@ async function readPaymentWhere(
     status: p.paymentStatus,
     createdAt: p.createdAt.toISOString(),
     rail,
+    buyerId: p.user.id,
     payerName: payer?.name ?? null,
   };
 }
 
-export const readPayment = (paymentId: string | null) =>
-  readPaymentWhere(paymentId ? { id: paymentId } : null);
+/** The payment of the customer's own case; whose payment it is stays with staff. */
+export async function readPayment(
+  paymentId: string | null,
+): Promise<Omit<StaffCasePayment, "buyerId"> | null> {
+  const payment = await readPaymentWhere(paymentId ? { id: paymentId } : null);
+  if (!payment) return null;
+  const { buyerId: _staffOnly, ...own } = payment;
+  return own;
+}
 
 /** A removal case's decision deadline, shown only while the case is open and undecided. */
 export function removalReviewDueAt(c: {

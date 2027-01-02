@@ -27,6 +27,7 @@ import {
   PayoutNotParkedError,
 } from "@/lib/payments/payouts";
 import { gatewayPayoutIdSchema } from "@/schemas/backoffice/payout-accounts";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (!payout) {
       return NextResponse.json({ error: "Payout not found" }, { status: 404 });
     }
-    return NextResponse.json(payout, {
+    return NextResponse.json(withAmountCurrency(payout), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

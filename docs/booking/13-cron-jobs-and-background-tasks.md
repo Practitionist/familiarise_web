@@ -57,7 +57,7 @@ A buyer can release their own hold at once (`DELETE /api/checkout/pending/[payme
 
 `expire-stale-requests` ends requests past their deadline: the table is in [requests and approval](./11-requests-and-approval.md#5-expiry). Each arm that owes money stamps the refund in the same transaction as the `EXPIRED` move and drives it afterwards ([owed refunds](../jobs/04-worker-recovery.md#a-refund-that-is-owed)). The same run also:
 
-- cancels a consultation **parked** after a decline or expiry could not restore its original time, 7 days after the park or 48 hours after the released session's start, with a full refund and a strike only when the expert started the move (at most 25 cancellations a run, oldest first, reading past rows that wait or fail);
+- cancels a consultation **parked** because a move from [an older build](./07-rescheduling-flow.md#moves-opened-by-an-older-build) lost its original time, 7 days after the park or 48 hours after the released session's start, with a full refund and a strike only when the expert started the move (at most 25 cancellations a run, oldest first, reading past rows that wait or fail);
 - nudges the expert of an unplaced plan at 12, 24 and 36 hours, and weekly plan reminders on days 0, 1 and 3 ([plans](./16-recurring-events-journey.md));
 - expires and purges notify-me rows ([waitlist and backup interest](../growth/01-appointment-waitlist-and-backup-interest.md)).
 
@@ -67,7 +67,7 @@ It never expires a request with a live reschedule proposal or a released session
 
 ### e. Reschedule proposals
 
-`reschedule-proposals` expires a proposal nobody answered, at the earlier of 72 hours and 24 hours before the earliest released session. It restores the original times and the request's earlier status under the appointment lock and tells both parties. If the original time was booked meanwhile, the proposal expires without the restore, the sessions stay released for the expert to re-place, and the run counts it as unrestored.
+`reschedule-proposals` expires a proposal nobody answered, at the earlier of 72 hours and 24 hours before the earliest session it names. The sessions kept their times, so it only closes the request under the appointment lock and tells both parties in the same transaction. A session an older build released is put back, or, when its time was booked meanwhile, stays for the expert to place (a trial ends after 7 days instead) and the run counts it as unrestored.
 
 ### f. Reminders
 

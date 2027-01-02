@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { safeSameOriginPath } from "./safe-path";
 
-type AuthPage = "signin" | "signup";
+type AuthPage = "signin" | "signup" | "forgot-password" | "reset-password";
 
 export function authHref(
   page: AuthPage,
@@ -19,6 +19,18 @@ export function authHref(
   if (returnTo) query.set("returnTo", returnTo);
   const search = query.toString().replace(/\+/g, "%20");
   return `/auth/${page}${search ? `?${search}` : ""}`;
+}
+
+/** Where a password reset ends, read from Better Auth's reset URL, whose `callbackURL` is the `redirectTo` our page asked with. */
+export function resetReturnPath(resetUrl: string): string | null {
+  if (!URL.canParse(resetUrl)) return null;
+  const page = safeSameOriginPath(
+    new URL(resetUrl).searchParams.get("callbackURL"),
+  );
+  if (!page) return null;
+  return safeSameOriginPath(
+    new URL(page, resetUrl).searchParams.get("callbackUrl"),
+  );
 }
 
 /** The onboarding wizard, coming back to `callbackUrl`; its guard sends org members and invitees on to the gate. */

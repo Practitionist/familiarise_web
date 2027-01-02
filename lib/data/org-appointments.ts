@@ -22,8 +22,10 @@ import prisma from "@/lib/prisma";
 import {
   buildWhere,
   listAppointmentsScoped,
+  orgOwnedAppointmentWhere,
   type ListAppointmentsResult,
 } from "@/lib/api/scope/list-appointments";
+import { readPayerOpenVerdicts } from "@/lib/booking/payer-attendance";
 import { toPlain } from "@/lib/data/serialize";
 import {
   liveOccurrenceWhere,
@@ -51,10 +53,24 @@ export async function getOrgAppointments(
   orgId: string,
   args: GetOrgAppointmentsArgs = {},
 ): Promise<ListAppointmentsResult> {
+  const now = new Date();
+  // Only the status filter reads the whole organisation's; the list reads its own page's.
+  const openVerdicts = args.status
+    ? await readPayerOpenVerdicts(
+        prisma,
+        orgId,
+        orgOwnedAppointmentWhere(orgId),
+        now,
+      )
+    : undefined;
   const narrow = [
     args.suspendedMembersOnly ? suspendedMemberAttendeeWhere(orgId) : null,
     args.q ? orgAppointmentSearchWhere(orgId, args.q) : null,
-    args.status ? orgAppointmentStatusWhere(args.status) : null,
+    args.status
+      ? orgAppointmentStatusWhere(args.status, [
+          ...(openVerdicts?.keys() ?? []),
+        ])
+      : null,
   ].filter((w) => w !== null);
   const result = await listAppointmentsScoped({
     scope: { kind: "org", orgId },
@@ -64,6 +80,8 @@ export async function getOrgAppointments(
     appointmentType: args.appointmentType,
     page: args.page ?? 1,
     perPage: args.perPage ?? 20,
+    now,
+    openVerdicts,
     ...(narrow.length > 0 && { extraWhere: { AND: narrow } }),
   });
   return toPlain({

@@ -13,6 +13,7 @@ import { apiError } from "@/lib/errors";
 import { isTransientDbError, reportTransient } from "@/lib/data/fail-open";
 import { personScoreAtLeast } from "@/lib/reviews-display";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 // #1560 — Netlify's durable cache keys on the query string only for the
 // parameters `Netlify-Vary` names; without it every filter served page 1.
@@ -104,7 +105,7 @@ async function listExperts(request: NextRequest) {
 
     if (isDefaultView) {
       const result = await getDefaultExpertsPage(sort, limit);
-      return NextResponse.json(result, {
+      return NextResponse.json(withAmountCurrency(result), {
         headers: LIST_CACHE_HEADERS,
       });
     }
@@ -244,7 +245,7 @@ async function listExperts(request: NextRequest) {
     // this public endpoint. (#945)
     return NextResponse.json(
       {
-        data: experts.map(toExpertCard),
+        data: withAmountCurrency(experts.map(toExpertCard)),
         meta: {
           total,
           page,

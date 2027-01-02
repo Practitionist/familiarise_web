@@ -16,6 +16,12 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is but the stranger.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(
+    async (_db: unknown, userId: string) => userId !== "u-stranger",
+  ),
+}));
 vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
   captureException: vi.fn(),
@@ -115,11 +121,16 @@ describe("authorizeAppointment — coded failures", () => {
     });
   });
 
-  it("403 for a bystander with no privilege and no org grant", async () => {
+  it("403 for someone tied to the booking with no privilege and no org grant, an unknown id's 404 for a stranger", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
     expect(await authorizeAppointment("a1")).toEqual({
       code: "FORBIDDEN",
       status: 403,
+    });
+    mockedGetSession.mockResolvedValue({ user: { id: "u-stranger" } });
+    expect(await authorizeAppointment("a1")).toEqual({
+      code: "NOT_FOUND",
+      status: 404,
     });
   });
 });

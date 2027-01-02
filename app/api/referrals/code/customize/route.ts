@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth-server";
 import { applyRateLimit, referralCustomizeLimiter } from "@/lib/rate-limit";
 import { setCustomCode } from "@/lib/referrals/service";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const customizeBodySchema = z.object({
   customCode: z.string().trim().min(1).max(64),
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ data: result });
+    return NextResponse.json(withAmountCurrency({ data: result }));
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

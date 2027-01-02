@@ -51,6 +51,10 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
+}));
+
 import {
   getOrgReceivables,
   ORG_RECEIVABLES_PAGE_SIZE,

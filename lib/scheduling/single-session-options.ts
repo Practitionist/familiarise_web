@@ -47,6 +47,10 @@ export interface SingleSessionOption {
   startMs: number;
   endMs: number;
   state: SingleSessionState;
+  /** Taken by the signed-in buyer's own session, so waiting for it is pointless. */
+  viewerBusy?: boolean;
+  /** "Proposed to Charlotte": the host offered it for a move; it stays selectable. */
+  proposed?: string;
   /** Whether the option can be chosen at all. */
   selectable: boolean;
   /** Set when the host has not published it either, on a start a co-host closed. */
@@ -95,6 +99,9 @@ interface HostAtom {
   published: boolean;
   booked: boolean;
   coHostClosed: boolean;
+  /** Taken by the signed-in viewer's own session. */
+  viewerBusy: boolean;
+  proposed?: string;
 }
 
 /** Each half-hour the grid answer names, keyed by its start. */
@@ -120,6 +127,8 @@ export function atomIndex(
           booked: seen?.booked === true || booked,
           coHostClosed:
             seen?.coHostClosed === true || cell.outsideCoHostHours === true,
+          viewerBusy: seen?.viewerBusy === true || cell.viewerBusy === true,
+          proposed: seen?.proposed ?? cell.proposed,
         });
       }
     }
@@ -132,12 +141,19 @@ function coverOf(
   startMs: number,
   endMs: number,
 ): HostAtom {
-  const cover = { published: true, booked: false, coHostClosed: false };
+  const cover: HostAtom = {
+    published: true,
+    booked: false,
+    coHostClosed: false,
+    viewerBusy: false,
+  };
   for (let t = startMs; t < endMs; t += ATOM_MS) {
     const atom = atoms.get(t);
     if (!atom?.published) cover.published = false;
     if (atom?.booked) cover.booked = true;
     if (atom?.coHostClosed) cover.coHostClosed = true;
+    if (atom?.viewerBusy) cover.viewerBusy = true;
+    cover.proposed ??= atom?.proposed;
   }
   return cover;
 }
@@ -177,11 +193,13 @@ export function singleSessionOptions(input: {
     }
     let state: SingleSessionState;
     let outsideHostHours = false;
+    let proposed: string | undefined;
     if (startMs < input.notBeforeMs) {
       state = "too-soon";
     } else {
       const cover = coverOf(input.atoms, startMs, endMs);
       outsideHostHours = cover.coHostClosed && !cover.published;
+      proposed = cover.proposed;
       if (cover.booked) state = "taken";
       else if (cover.coHostClosed) state = "outside-cohost-hours";
       else state = cover.published ? "free" : "outside-hours";
@@ -192,6 +210,7 @@ export function singleSessionOptions(input: {
       state,
       selectable: state === "free" || state === "outside-hours",
       ...(outsideHostHours ? { outsideHostHours } : {}),
+      ...(proposed ? { proposed } : {}),
     });
   }
   return options;
@@ -245,12 +264,10 @@ export function buyerTimeOptions(input: {
       continue;
     }
     let state: SingleSessionState | null = null;
+    const cover = coverOf(index, startMs, endMs);
     if (input.heldStarts?.has(startMs)) state = "contended";
     else if (free.has(startMs)) state = "free";
-    else {
-      const { published, booked } = coverOf(index, startMs, endMs);
-      if (published && booked) state = "taken";
-    }
+    else if (cover.published && cover.booked) state = "taken";
     if (state === "free") {
       options.push({
         startMs,
@@ -258,9 +275,16 @@ export function buyerTimeOptions(input: {
         state,
         selectable: true,
         window: free.get(startMs),
+        ...(cover.proposed ? { proposed: cover.proposed } : {}),
       });
     } else if (state !== null) {
-      options.push({ startMs, endMs, state, selectable: false });
+      options.push({
+        startMs,
+        endMs,
+        state,
+        selectable: false,
+        ...(cover.viewerBusy ? { viewerBusy: true } : {}),
+      });
     }
   }
   return options;

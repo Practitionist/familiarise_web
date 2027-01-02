@@ -7,6 +7,7 @@ import {
   isWalletFrozen,
   WalletFrozenError,
 } from "@/lib/payments/wallet-freeze";
+import { lockOrgMoney } from "@/lib/payments/wallet-dispute";
 import {
   recordBookingUtilization,
   recordMemberPaidBooking,
@@ -58,13 +59,8 @@ export async function recordCheckoutUtilization(
     if (await isWalletFrozen(tx, billingAccountId)) {
       throw new WalletFrozenError(billingAccountId);
     }
-    await walletDebit(tx, {
-      billingAccountId,
-      amountPaise: amount,
-      reason: "BOOKING",
-      paymentId: payment.id,
-      orgMembershipId: callerMembershipId ?? undefined,
-    });
+    // The account before the programme's meter, the order a refund to the wallet locks them in.
+    if (organizationId) await lockOrgMoney(tx, organizationId);
   }
 
   if (programAssignmentId && isOrgSponsoredPayment) {
@@ -146,12 +142,10 @@ export async function recordCheckoutUtilization(
       });
     } catch (err) {
       if (err instanceof ProgramAssignmentLimitError) {
-        // The assignee + org operators are told the programme is
-        // spent. This is the one bell that belongs on the ROLLBACK
-        // path — the refusal IS the news — so it is rung from the
-        // retry wrapper's catch rather than after a commit that
-        // never happens.
-        exhaustedBell.programAssignmentId = programAssignmentId;
+        // The sponsor is told after the rollback: the refusal is the news.
+        if (err.limitUsedUp) {
+          exhaustedBell.programAssignmentId = programAssignmentId;
+        }
 
         // #1458 — a stable code, because the message-preservation
         // list below never matched this sentence and the buyer got
@@ -245,8 +239,46 @@ export async function recordCheckoutUtilization(
         userId,
         organizationId,
         paymentGateway: validatedData.paymentGateway,
+        walletPaysAfter: true,
+      }).catch((err: unknown) => {
+        // The ceiling on extra charges refused it, which the sponsor hears as well.
+        if (
+          err instanceof Error &&
+          "code" in err &&
+          err.code === "PROGRAM_CAP_EXHAUSTED"
+        ) {
+          exhaustedBell.programAssignmentId = programAssignmentId;
+        }
+        throw err;
       });
     }
   }
+  if (isOrgWalletPayment && billingAccountId) {
+    await debitWalletLeg(tx, {
+      billingAccountId,
+      paymentId: payment.id,
+      orgMembershipId: callerMembershipId ?? undefined,
+    });
+  }
   return { capNearBell, overageBell };
+}
+
+/** The wallet gives what its leg holds once the member's part is off it and a charge to the organisation is on it. */
+async function debitWalletLeg(
+  tx: Tx,
+  booking: {
+    billingAccountId: string;
+    paymentId: string;
+    orgMembershipId?: string;
+  },
+): Promise<void> {
+  const { amountPaise } = await tx.paymentLeg.findUniqueOrThrow({
+    where: {
+      paymentId_source: { paymentId: booking.paymentId, source: "WALLET" },
+    },
+    select: { amountPaise: true },
+  });
+  if (amountPaise > 0) {
+    await walletDebit(tx, { ...booking, amountPaise, reason: "BOOKING" });
+  }
 }

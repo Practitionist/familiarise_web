@@ -27,6 +27,7 @@ import { promises as dns } from "node:dns";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { revokeEnforcedDomainSessions } from "@/lib/sso/session-sweeps";
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
@@ -46,6 +47,8 @@ export async function POST(
     // Unverified orgs verify domain claims to unlock >5 seats (requireActive: true omitted; SUSPENDED rejected below).
   });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
   if (access.org?.status === "SUSPENDED") {
     return NextResponse.json(
       {

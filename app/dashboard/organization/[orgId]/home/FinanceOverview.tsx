@@ -47,7 +47,10 @@ import {
 } from "./OverviewParts";
 
 function invoiceLine(invoice: OverviewInvoice): string {
-  if (invoice.paidAt) return `Paid ${formatInvoiceDate(invoice.paidAt)}`;
+  if (invoice.paidAt) {
+    const how = invoice.settledByCreditNote ? "Settled" : "Paid";
+    return `${how} ${formatInvoiceDate(invoice.paidAt)}`;
+  }
   if (invoice.dueDate) return `Due ${formatInvoiceDate(invoice.dueDate)}`;
   return "Not sent yet";
 }
@@ -222,6 +225,7 @@ export function FinanceOverview({
           walletFrozen={billing.data.walletFrozen}
           dunningSuspended={billing.data.dunningSuspended}
           walletHeldPaise={billing.data.walletHeldPaise}
+          walletPracticePaise={billing.data.walletPracticePaise}
           disputePause={billing.data.disputePause}
           fundingSource={billing.data.fundingSource}
           help={

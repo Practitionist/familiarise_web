@@ -89,9 +89,11 @@ flowchart TB
 | `UNAPPLIED_RECEIPTS_RESIDUE`           | a parked capture's balance ignores a settled refund (**full only**)                                                                              |
 | `ORG_INVOICE_GST_MISMATCH`             | invoice or wallet-overage GST differs from `GST_PAYABLE`                                                                                         |
 | `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` | engagements used differ from the usage log                                                                                                       |
+| `PROGRAM_PERIOD_RETURNED_TOO_MUCH`     | a booking gave a programme period back more than that period had counted for it                                                                  |
 | `CREDIT_POOL_CONSUMED_DRIFT`           | pool money consumed differs from the usage log                                                                                                   |
-| `OVERAGE_COUNT_DRIFT`                  | the overage counter differs from live events                                                                                                     |
+| `OVERAGE_COUNT_DRIFT`                  | the overage counter differs from the sessions past the limit that still count                                                                    |
 | `OVERAGE_CHARGESTATUS_INTEGRITY`       | an overage's status lacks its payment, invoice line or time                                                                                      |
+| `MEMBER_CHARGE_AFTER_CANCEL`           | a booking its member pays whole was cancelled, and nothing of their charge went back                                                             |
 | `OVERAGE_SETTLEMENT_MISMATCH`          | a member overage and its journals disagree                                                                                                       |
 | `ACTIVE_SEAT_COUNT_DRIFT`              | the seat counter differs from active assignments                                                                                                 |
 | `PENDING_TRUST_PARK_STALE`             | earnings parked over 24 hours; age never releases them                                                                                           |

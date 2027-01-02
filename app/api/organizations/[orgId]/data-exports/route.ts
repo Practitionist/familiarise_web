@@ -24,6 +24,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   DATA_EXPORT_KINDS,
@@ -86,6 +87,8 @@ export async function POST(
   const { orgId } = await params;
   const access = await requireOrgAccess(orgId, { permission: EXPORT_GRANTS });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
 
   const parsed = RequestBodySchema.safeParse(
     await req.json().catch(() => null),

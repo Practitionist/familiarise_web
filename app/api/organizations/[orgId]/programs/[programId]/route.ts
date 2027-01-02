@@ -21,6 +21,7 @@ import { assertMergedOverageConfigValid } from "@/lib/enterprise/reachable-paths
 import { releaseSeatsForClosedAssignments } from "@/lib/api/organizations/seat-count";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { PROGRAM_STATUS_LABEL } from "@/lib/labels/org-labels";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const ProgramStatusSchema = z.enum([
   "ACTIVE",
@@ -150,19 +151,21 @@ export async function GET(
   // without a second round-trip (#777 §B).
   const { locked } = await getProgramLockState(programId);
   const { subscription, ...contract } = program.contract;
-  return NextResponse.json({
-    program: {
-      ...program,
-      contract,
-      locked,
-      // How the licence is charged is for whoever runs programs, not a person on one.
-      ...(readsAll && {
-        billedPerPerson:
-          program.type === "LICENSED_SEAT" &&
-          subscription?.model === "PER_SEAT",
-      }),
-    },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      program: {
+        ...program,
+        contract,
+        locked,
+        // How the licence is charged is for whoever runs programs, not a person on one.
+        ...(readsAll && {
+          billedPerPerson:
+            program.type === "LICENSED_SEAT" &&
+            subscription?.model === "PER_SEAT",
+        }),
+      },
+    }),
+  );
 }
 
 // TODO(#1332 server-actions): kept as a Route Handler + useMutation to match the
