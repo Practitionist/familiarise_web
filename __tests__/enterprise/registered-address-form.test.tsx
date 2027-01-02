@@ -68,6 +68,8 @@ const WHOLE_ADDRESS = {
 
 let settingsProfile: Record<string, unknown>;
 let invoices: unknown[];
+/** What the list answers when it is asked for drafts only. */
+let drafts: unknown[];
 const mockFetch = vi.fn(async function (url: string, init?: RequestInit) {
   return {
     ok: true,
@@ -80,7 +82,7 @@ const mockFetch = vi.fn(async function (url: string, init?: RequestInit) {
             profile: settingsProfile,
           }
         : {
-            data: invoices,
+            data: url.includes("state=draft") ? drafts : invoices,
             meta: { total: invoices.length, page: 1, perPage: 20, years: [] },
           };
     },
@@ -90,6 +92,7 @@ const mockFetch = vi.fn(async function (url: string, init?: RequestInit) {
 beforeEach(() => {
   mockRole = "OWNER";
   invoices = [];
+  drafts = [];
   settingsProfile = {
     billingEmail: "billing@acme.test",
     paymentTermsDays: 30,
@@ -319,6 +322,26 @@ describe("Billing when the address is missing", () => {
         .getByRole("link", { name: "Add the address" })
         .getAttribute("href"),
     ).toBe("/dashboard/organization/org-1/settings/tax");
+  });
+
+  it("says invoices are on hold for a held draft older than the page the list shows", async () => {
+    // The newest page holds no draft; the draft waiting on the address is older.
+    drafts = [
+      {
+        id: "inv-old",
+        invoiceNumber: "INV-2026-0007",
+        totalPaise: 118_000,
+        outstandingPaise: 118_000,
+        status: "DRAFT",
+        issuedAt: null,
+        dueDate: "2026-12-31T18:30:00.000Z",
+        paidAt: null,
+      },
+    ];
+    panel("WALLET", ORG_ADDRESS_REQUIRED_MESSAGE);
+    expect(
+      await screen.findByText("We can’t send your invoices yet."),
+    ).toBeTruthy();
   });
 
   it("stays quiet when the address is whole, or the organisation is not invoiced", () => {
