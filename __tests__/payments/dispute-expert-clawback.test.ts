@@ -33,6 +33,9 @@
 
 import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { noDisputeEmails } from "../fixtures/no-dispute-emails";
+// The dispute notice email is its own suite's; here it stages nothing.
+vi.mock("../../lib/email/senders/money", () => noDisputeEmails());
 import type {
   DisputeStatus,
   EarningStatus,

@@ -10,7 +10,11 @@ import {
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { handRecordedPaise } from "./top-up-record";
-import { owedKeyBase, restoredOwedKeyOwner } from "./owed-refund-failure";
+import {
+  FAILED_REFUND_KEY_PREFIX,
+  owedKeyBase,
+  restoredOwedKeyOwner,
+} from "./owed-refund-failure";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
 export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
@@ -54,6 +58,18 @@ export const SEAT_RELEASE_KEY_PREFIXES = [
   SEAT_SHARE_REFUND_KEY_PREFIX,
 ] as const;
 
+/** Keys of the other doors that end a whole booking: a cancel, a plan's end, a declined, expired or parked request. */
+const BOOKING_END_KEY_PREFIXES = [
+  "cancel:",
+  "plan-end:",
+  "rejection:",
+  "pending-consultation:",
+  "pending-mentorship:",
+  "approved-unallocated:",
+  "parked-consultation:",
+  "trial-cancel:",
+] as const;
+
 const SUPPORT_REMEDY_KEY_PREFIX = "case-recommendation:";
 
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
@@ -63,22 +79,16 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   INCIDENT_REFUND_KEY_PREFIX,
   // A door that released the seat or cancelled the booking.
   ...SEAT_RELEASE_KEY_PREFIXES,
-  "cancel:",
-  // The plan's end, and a request declined after it was paid.
-  "plan-end:",
-  "rejection:",
+  ...BOOKING_END_KEY_PREFIXES,
   "goodwill-owed:",
+  // A refund that failed for good, owed again.
+  FAILED_REFUND_KEY_PREFIX,
   // A support remedy: separate money by rule.
   SUPPORT_REMEDY_KEY_PREFIX,
-  // The capture, expiry and no-show doors, each priced by its own rule.
+  // The capture and no-show doors, each priced by its own rule.
   "capture-unseated:",
   "late-capture:",
   "orphan-auto:",
-  "pending-consultation:",
-  "pending-mentorship:",
-  "approved-unallocated:",
-  "parked-consultation:",
-  "trial-cancel:",
   "expert-absent:",
   "expert-no-show:",
   // An operator's return of session credits.
@@ -90,6 +100,13 @@ export function namesSeatRelease(dedupeKey: string): boolean {
   const key = owedKeyBase(dedupeKey);
   return SEAT_RELEASE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
+
+/** Whether a refund under this key ended the seat or the booking, so it was counted from everything that had gone back by then. */
+export const closesBooking = (dedupeKey: string): boolean =>
+  namesSeatRelease(dedupeKey) ||
+  BOOKING_END_KEY_PREFIXES.some((prefix) =>
+    owedKeyBase(dedupeKey).startsWith(prefix),
+  );
 
 /**
  * Whether an owed stamp carries a seat-release door's obligation for a refund

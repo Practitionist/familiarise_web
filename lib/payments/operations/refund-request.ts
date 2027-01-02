@@ -1,4 +1,4 @@
-import type { RefundParams } from "@/lib/payments/core/types";
+import type { RefundParams, RefundSpeed } from "@/lib/payments/core/types";
 
 /**
  * What one reserved refund sends the gateway, built from its stored row alone: a request sent again under a seen
@@ -9,13 +9,15 @@ export const reservedRefundRequest = (reserved: {
   amountPaise: number;
   reason: string | null;
   gatewayReceipt?: string;
+  speedRequested?: RefundSpeed;
 }): Pick<
   RefundParams,
-  "amount" | "reason" | "idempotencyKey" | "receipt" | "metadata"
+  "amount" | "reason" | "idempotencyKey" | "receipt" | "speed" | "metadata"
 > => ({
   amount: reserved.amountPaise,
   reason: reserved.reason ?? undefined,
   idempotencyKey: reserved.id,
   ...(reserved.gatewayReceipt ? { receipt: reserved.gatewayReceipt } : {}),
+  ...(reserved.speedRequested ? { speed: reserved.speedRequested } : {}),
   metadata: { reservationId: reserved.id },
 });

@@ -1,10 +1,6 @@
 import Link from "next/link";
 
-/**
- * #1675 — the line under a "Refund failed" badge. FAILED is terminal (no
- * money moved, the reconcile sweep never re-drives it); staff re-issue it by
- * hand from the refunds queue, so the only next step here is to reach them.
- */
+/** The line under a "Refund failed" badge: no money moved, and a person has it. */
 export function FailedRefundNote({
   status,
   amountText,
@@ -17,9 +13,10 @@ export function FailedRefundNote({
   if (status !== "FAILED") return null;
   return (
     <span className="block mt-1 max-w-[260px] whitespace-normal text-xs text-muted-foreground">
-      We couldn&apos;t return {amountText} to your original payment method.
-      Nothing was charged again. Our team re-issues failed refunds by hand
-      within 3 working days —{" "}
+      We couldn&apos;t return {amountText} to the card or UPI you paid with. Our
+      team has it now. If it can&apos;t go back there, we will ask you for a
+      bank account or UPI ID in your own name and pay it within 5 working days
+      of your answer.{" "}
       <Link
         href={supportHref}
         className="font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground"

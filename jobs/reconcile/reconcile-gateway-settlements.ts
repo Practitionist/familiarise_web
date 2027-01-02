@@ -909,7 +909,9 @@ async function storePage(
   for (const row of rows) {
     if (seen.has(`${row.entity_id}|${row.type}`)) continue;
     let booked = lookups.bookedFees.get(row.entity_id);
-    if (row.type === "payment" && booked === undefined && (row.fee ?? 0) > 0) {
+    // A capture carries a fee, and so does an instant refund.
+    const bearsFee = row.type === "payment" || row.type === "refund";
+    if (bearsFee && booked === undefined && (row.fee ?? 0) > 0) {
       if (isPastDeadline()) {
         complete = false;
         break;

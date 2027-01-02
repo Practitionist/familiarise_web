@@ -92,6 +92,7 @@ const mockDb = vi.hoisted(() =>
     organizationPayout: mockEmpty("organizationPayout"),
     organizationInvoice: mockEmpty("organizationInvoice"),
     dispute: mockEmpty("dispute"),
+    refund: mockEmpty("refund"),
     webhookEvent: mockEmpty("webhookEvent"),
     emailOutbox: mockEmpty("emailOutbox"),
     notificationOutbox: mockEmpty("notificationOutbox"),

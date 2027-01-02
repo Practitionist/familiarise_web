@@ -481,6 +481,7 @@ describe("an order no row names", () => {
       50_000,
       undefined,
       CAPTURE_TIME,
+      "INR",
     );
   });
 

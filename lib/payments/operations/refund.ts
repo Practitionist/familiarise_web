@@ -98,8 +98,10 @@ import type { createRefund as createGatewayRefund } from "@/lib/payments";
 import {
   GATEWAY_NOT_FOUND,
   isDefinitiveRefundRefusal,
+  REFUND_TOO_OLD,
   RefundError,
 } from "@/lib/payments/core/types";
+import { isBankRefund, isPastRefundWindow } from "@/lib/payments/refund-window";
 import { walletCredit } from "@/lib/api/organizations/wallet";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import {
@@ -121,6 +123,7 @@ import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { settleCreditedInvoices } from "@/lib/payments/billing/org-invoice-settlement";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { withGatewayFacts } from "@/lib/payments/refund-status";
 import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -131,7 +134,7 @@ import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
 } from "./refund-placeholder";
-import { GOODWILL_OWED_FIRST, rupees } from "./owed-refund-failure";
+import { debtKeysOf, GOODWILL_OWED_FIRST, rupees } from "./owed-refund-failure";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -201,7 +204,6 @@ import { sessionMissOf } from "./platform-miss";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import {
-  refundMetadataObject,
   type HandSettledOwed,
   type PaidSessionPart,
   type PaidTopUp,
@@ -543,6 +545,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentGateway: true,
       paymentIntent: true,
       gatewayPaymentId: true,
+      capturedAt: true,
+      createdAt: true,
       organizationId: true,
       refunds: { select: { amountPaise: true, status: true } },
     },
@@ -671,9 +675,15 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   let paysTopUps = null as PaidTopUp[] | null;
   let paysSession = null as PaidSessionPart | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
+  const speedRequested = isPastRefundWindow(
+    payment.capturedAt ?? payment.createdAt,
+  )
+    ? ("optimum" as const)
+    : undefined;
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
     source: "app",
+    ...(speedRequested ? { speedRequested } : {}),
     ...(input.gatewayReceipt ? { gatewayReceipt: input.gatewayReceipt } : {}),
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
@@ -898,6 +908,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         amountPaise: requested,
         reason: input.reason,
         gatewayReceipt: input.gatewayReceipt,
+        speedRequested,
       }),
       ...(input.failureReportedByCaller
         ? { failureReportedByCaller: true }
@@ -918,6 +929,9 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     const metadata = {
       ...appMetadata(),
       gateway_error: gatewayError,
+      ...(err instanceof RefundError && err.code === REFUND_TOO_OLD
+        ? { refusedForGood: true }
+        : {}),
     } as Prisma.InputJsonValue;
     // A definitive refusal created no gateway refund, so the reservation is
     // FAILED now and frees the balance and the key for a retry. Anything
@@ -1021,14 +1035,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           refundId: gateway.refundId,
           // Merge, not replace: Phase 1's audit keys (initiatedByUserId,
           // source) must survive gateway-id binding when gateway notes arrive.
-          ...(gateway.metadata
-            ? {
-                metadata: {
-                  ...refundMetadataObject(reserved.metadata),
-                  ...refundMetadataObject(gateway.metadata),
-                } as Prisma.InputJsonValue,
-              }
-            : {}),
+          metadata: withGatewayFacts(reserved.metadata, gateway),
         },
       });
     } catch (err) {
@@ -1080,19 +1087,12 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       }
     }
   } else {
-    if (gateway.metadata) {
-      await prisma.refund
-        .updateMany({
-          where: { id: reserved.id, status: RefundStatus.PENDING },
-          data: {
-            metadata: {
-              ...refundMetadataObject(reserved.metadata),
-              ...refundMetadataObject(gateway.metadata),
-            } as Prisma.InputJsonValue,
-          },
-        })
-        .catch(() => undefined);
-    }
+    await prisma.refund
+      .updateMany({
+        where: { id: reserved.id, status: RefundStatus.PENDING },
+        data: { metadata: withGatewayFacts(reserved.metadata, gateway) },
+      })
+      .catch(() => undefined);
   }
 
   // Still PENDING at the gateway: the webhook or reconcile settle decides the seat.
@@ -1204,39 +1204,32 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           });
 
           if (receiptArgs) {
-            if (typeof tx.notificationOutbox?.upsert === "function") {
-              const bell = await notifyRefundProcessed(
-                receiptArgs.userId,
-                {
-                  ...notificationScope(payment.organizationId),
-                  refundRowId: boundRefundRowId,
-                  amount: requested,
-                  currency: SETTLEMENT_CURRENCY,
-                  note: refundNote(cause, requested, seat.bookingOver),
-                  ...(input.customerReason
-                    ? { reason: input.customerReason }
-                    : {}),
-                  dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
-                },
-                {
-                  tx,
-                  entityRef: `payment:${payment.id}`,
-                  required: refundNoticeOverride(cause, receiptArgs.userId),
-                },
-              );
-              stagedBell = bell?.staged ?? null;
-            }
-            if (
-              typeof tx.user?.findMany === "function" &&
-              typeof tx.emailOutbox?.create === "function"
-            ) {
-              stagedEmails = await stageRefundProcessedEmail(
+            const bell = await notifyRefundProcessed(
+              receiptArgs.userId,
+              {
+                ...notificationScope(payment.organizationId),
+                refundRowId: boundRefundRowId,
+                amount: requested,
+                currency: SETTLEMENT_CURRENCY,
+                note: refundNote(cause, requested, seat.bookingOver),
+                ...(input.customerReason
+                  ? { reason: input.customerReason }
+                  : {}),
+                dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
+              },
+              {
                 tx,
-                { ...receiptArgs, bookingOver: seat.bookingOver },
-                // The receipt rendered ahead does not know the refund ended the booking.
-                seat.bookingOver ? null : receipt,
-              );
-            }
+                entityRef: `payment:${payment.id}`,
+                required: refundNoticeOverride(cause, receiptArgs.userId),
+              },
+            );
+            stagedBell = bell?.staged ?? null;
+            stagedEmails = await stageRefundProcessedEmail(
+              tx,
+              { ...receiptArgs, bookingOver: seat.bookingOver },
+              // The receipt rendered ahead does not know the refund ended the booking.
+              seat.bookingOver ? null : receipt,
+            );
           }
 
           return {
@@ -1368,7 +1361,7 @@ export async function applyRefundCascade(
     await clearOwedMarkerSettledBy(
       tx,
       payment.id,
-      refundRow?.dedupeKey ?? null,
+      refundRow ? debtKeysOf(refundRow) : [],
     );
   }
   const reversed = await reverseSettledRefund(tx, rawInput, payment, refundRow);
@@ -1563,6 +1556,7 @@ async function reverseSettledRefund(
       paymentId: payment.id,
       refundId: input.refundId,
       amountPaise: input.amountPaise,
+      byBank: isBankRefund(refundRow?.refundId),
     });
     if (payment.bookingUtilization) {
       await reverseWholeUtilization(tx, payment.id, input);
@@ -2068,7 +2062,10 @@ async function reverseSettledRefund(
       let organizationId: string | null = null;
       switch (leg.source) {
         case "CARD":
-          kind = gatewayCashAccount().kind;
+          // A refund staff made by bank transfer left our own account, not the gateway's balance.
+          kind = isBankRefund(refundRow?.refundId)
+            ? "CASH"
+            : gatewayCashAccount().kind;
           break;
         case "WALLET":
           kind = "WALLET";

@@ -146,7 +146,6 @@ export interface PreplannedEarningsContext {
   resolvedPayment: ResolvedEarningsPayment;
   lastOccurrenceEndsAt: Date | null;
   orgSplit: OrgEarningsSplit | null;
-  parkForTrust: boolean;
   splits: RevenueSplit[];
   partySettlements: PartySettlement[];
   collabSettlements: Map<
@@ -154,7 +153,6 @@ export interface PreplannedEarningsContext {
     { sharePaise: number; orgSplit: OrgEarningsSplit }
   >;
   tranches: MentorshipTranches | null;
-  legs: Array<{ source: string; amountPaise: number }>;
   walletLegOrgId: string | null;
   orgOverageSurchargePaise: number;
 }
@@ -760,8 +758,8 @@ export async function resolvePaymentForEarnings(
 
 /**
  * Pre-transaction planner that reads rate card, expert profile,
- * collaborator splits, trust-park status, mentorship tranches, and payment
- * legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
+ * collaborator splits, mentorship tranches, and the wallet and overage parts
+ * of the legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
  * write ExpertEarnings + OrganizationEarnings + the `booking:<paymentId>`
  * journal atomically alongside appointment confirmation without ballooning
  * Serializable lock hold times.
@@ -809,14 +807,7 @@ async function checkSponsorTrustPark(
   },
 ): Promise<boolean> {
   const sponsorOrgId = payment.organizationId;
-  if (
-    !sponsorOrgId ||
-    !payment.billingAccountId ||
-    typeof db.billingAccount?.findUnique !== "function" ||
-    typeof db.organization?.findUnique !== "function"
-  ) {
-    return false;
-  }
+  if (!sponsorOrgId || !payment.billingAccountId) return false;
   const billingAccount = await db.billingAccount.findUnique({
     where: { id: payment.billingAccountId },
     select: { fundingSource: true },
@@ -832,23 +823,6 @@ async function checkSponsorTrustPark(
     return false;
   }
   return !(await hasPaidAnInvoice(db, sponsorOrgId));
-}
-
-async function resolveInTxTrustPark(
-  tx: Tx,
-  payment: {
-    organizationId?: string | null;
-    billingAccountId?: string | null;
-  },
-  preplanned?: PreplannedEarningsContext | null,
-): Promise<boolean> {
-  if (
-    typeof tx.billingAccount?.findUnique === "function" &&
-    typeof tx.organization?.findUnique === "function"
-  ) {
-    return checkSponsorTrustPark(tx, payment);
-  }
-  return preplanned?.parkForTrust ?? false;
 }
 
 async function settleOwnerlessOrgParty(
@@ -1115,7 +1089,7 @@ async function resolvePlannedWalletAndOverage(
     organizationId?: string | null;
     billingAccountId?: string | null;
   },
-  legs: PreplannedEarningsContext["legs"],
+  legs: ReadonlyArray<{ source: string; amountPaise: number }>,
 ): Promise<{
   walletLegOrgId: string | null;
   orgOverageSurchargePaise: number;
@@ -1142,10 +1116,7 @@ async function resolvePlannedWalletAndOverage(
   let orgOverageSurchargePaise = 0;
   const nominalTotal =
     (payment.originalAmountPaise ?? 0) + (payment.taxAmountPaise ?? 0);
-  if (
-    typeof db.overageEvent?.findMany === "function" &&
-    (overageAccrualPaise > 0 || wallet > nominalTotal)
-  ) {
+  if (overageAccrualPaise > 0 || wallet > nominalTotal) {
     orgOverageSurchargePaise = await orgOverageSurchargeOnPayment(
       db,
       payment.id,
@@ -1240,8 +1211,6 @@ export async function planEarningsForPayment(
     ? await lastLiveOccurrenceEnd(db, payment.appointmentId)
     : null;
 
-  const parkForTrust = await checkSponsorTrustPark(db, payment);
-
   const { splits } = await resolveEffectiveSplits(db, {
     payment,
     planType,
@@ -1302,12 +1271,10 @@ export async function planEarningsForPayment(
     resolvedPayment,
     lastOccurrenceEndsAt,
     orgSplit,
-    parkForTrust,
     splits,
     partySettlements,
     collabSettlements,
     tranches,
-    legs,
     walletLegOrgId,
     orgOverageSurchargePaise,
   };
@@ -1636,14 +1603,10 @@ async function resolveBookingJournalDebits(
   overageAccrualPaise: number;
   hasWalletSurcharge: boolean;
 }> {
-  const liveLegs =
-    typeof tx.paymentLeg?.findMany === "function"
-      ? await tx.paymentLeg.findMany({
-          where: { paymentId: payment.id },
-          select: { source: true, amountPaise: true },
-        })
-      : undefined;
-  const legs = Array.isArray(liveLegs) ? liveLegs : (preplanned?.legs ?? []);
+  const legs = await tx.paymentLeg.findMany({
+    where: { paymentId: payment.id },
+    select: { source: true, amountPaise: true },
+  });
   const orgId = payment.organizationId ?? null;
   let overageAccrualPaise = 0;
   let hasWalletSurcharge = false;
@@ -1707,10 +1670,7 @@ async function resolveOverageSurchargeForCredits(
   preplanned?: PreplannedEarningsContext | null,
 ): Promise<number> {
   if (overageAccrualPaise <= 0 && !hasWalletSurcharge) return 0;
-  if (
-    typeof tx.overageEvent?.findMany === "function" &&
-    (!preplanned || preplanned.orgOverageSurchargePaise === 0)
-  ) {
+  if (!preplanned || preplanned.orgOverageSurchargePaise === 0) {
     return orgOverageSurchargeOnPayment(tx, paymentId);
   }
   return preplanned?.orgOverageSurchargePaise ?? 0;
@@ -2119,7 +2079,7 @@ async function executeEarningsCreationInTx(
     return existing.id;
   }
 
-  const parkForTrust = await resolveInTxTrustPark(tx, payment, preplanned);
+  const parkForTrust = await checkSponsorTrustPark(tx, payment);
   const initialEarningStatus: EarningStatus = parkForTrust
     ? EarningStatus.PENDING_TRUST
     : EarningStatus.PENDING;
