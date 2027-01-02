@@ -683,6 +683,19 @@ export async function handlePaymentSuccess(
             }
             // Not keyed yet: the delivery that names the gateway payment parks it.
             if (notInr) return null;
+            // An order event with no payment, once its capture's delivery parked one on this order, is that answer.
+            const parked = await tx.parkedCapture.findFirst({
+              where: { gatewayOrderId: paymentIntentId },
+              select: { currency: true },
+            });
+            if (parked) {
+              return {
+                outcome:
+                  parked.currency === BOOKING_CAPTURE_CURRENCY
+                    ? "parked_unapplied"
+                    : "parked_not_inr",
+              };
+            }
           }
           if (!payment) {
             // Thrown unreported: the door pages it, once per event and failure kind.
