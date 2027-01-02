@@ -10,10 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
 import { RECORDING_PLANS_INCLUDE } from "@/lib/stream/recording-plans";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { isPaymentEntitled } from "@/lib/payments/utils/refund-balance";
 import {
   isAppointmentOwner,
@@ -107,7 +104,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         where: {
           appointmentId: held.id,
           ...liveParticipant(session.user.id),
-          ...NOT_COLLABORATOR_ROW,
         },
         select: { id: true },
       });

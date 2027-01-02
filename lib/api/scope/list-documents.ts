@@ -6,10 +6,7 @@
 
 import { orgOwnedAppointmentWhere } from "./list-appointments";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import type { DocumentReviewStatus, Prisma } from "@prisma/client";
 import type { Scope } from "./parse";
 import { assertNeverScope, ORG_SCOPE_READABLE_STATUSES } from "./parse";
@@ -121,7 +118,7 @@ export function buildUserAppointmentAccessOr(
     { trial: { expertProfile: { userId } } },
     {
       participants: {
-        some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+        some: liveParticipant(userId),
       },
     },
     {

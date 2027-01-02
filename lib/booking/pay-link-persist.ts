@@ -3,7 +3,7 @@ import { AppointmentStatus, PaymentStatus, TrialStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { reportSentryMessage } from "@/lib/observability/report";
 
-export type PayLinkKind = "trial" | "consultation" | "mentorship";
+export type PayLinkKind = "trial" | "consultation";
 
 /**
  * What a caller may hand the learner after its pay-link persist CAS matched
@@ -29,16 +29,10 @@ async function readPayable(
       url: row?.pendingPaymentUrl ?? null,
     };
   }
-  const row =
-    kind === "consultation"
-      ? await prisma.consultation.findUnique({
-          where: { id },
-          select: { status: true, pendingPaymentUrl: true },
-        })
-      : await prisma.mentorship.findUnique({
-          where: { id },
-          select: { status: true, pendingPaymentUrl: true },
-        });
+  const row = await prisma.consultation.findUnique({
+    where: { id },
+    select: { status: true, pendingPaymentUrl: true },
+  });
   return {
     payable: row?.status === AppointmentStatus.APPROVED_PENDING_PAYMENT,
     url: row?.pendingPaymentUrl ?? null,

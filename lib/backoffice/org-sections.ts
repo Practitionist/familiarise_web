@@ -13,6 +13,7 @@ import {
 } from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 
 /**
  * The organisation page's list tabs. Each is read when its tab is opened: the
@@ -106,7 +107,7 @@ async function readInvoices(orgId: string): Promise<SectionBody<"invoices">> {
   return {
     rows: rows.map((row) => ({
       id: row.id,
-      invoiceNumber: row.invoiceNumber,
+      invoiceNumber: invoiceNumberText(row.invoiceNumber),
       status: row.status,
       totalPaise: Number(row.totalPaise),
       outstandingPaise: owed.get(row.id) ?? 0,

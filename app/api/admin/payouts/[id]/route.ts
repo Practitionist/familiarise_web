@@ -17,6 +17,7 @@ import {
 } from "@/lib/backoffice/typed-confirm-door";
 import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   approvePayout,
@@ -51,6 +52,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (!payout) {
       return NextResponse.json({ error: "Payout not found" }, { status: 404 });
     }
+    logPaymentView({
+      ...paymentViewOf(req.headers),
+      actorUserId: auth.session.user.id,
+      screen: "payout",
+      customerUserIds: [payout.expert.userId],
+    });
     return NextResponse.json(withAmountCurrency(payout), {
       headers: { "Cache-Control": "no-store" },
     });

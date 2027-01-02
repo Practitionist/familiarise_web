@@ -70,13 +70,15 @@ const ADDRESS_FIELDS = [
 export function taxChanges(
   form: TaxForm,
   was: TaxForm,
+  /** The server then takes the GST state only with the whole address. */
+  suspended = false,
 ): { fields: Record<string, unknown> } | { problem: string } {
   const fields: Record<string, unknown> = {};
   const moved = (k: keyof TaxForm) => form[k] !== was[k];
   const gstin = form.gstin.trim().toUpperCase();
   const pan = form.pan.trim().toUpperCase();
 
-  if (ADDRESS_FIELDS.some(moved)) {
+  if (ADDRESS_FIELDS.some(moved) || (suspended && moved("gstStateCode"))) {
     const issue = registeredAddressIssue(form);
     if (issue) return { problem: humanizeOrgError(issue) };
     Object.assign(fields, registeredAddressBody(form));
@@ -119,6 +121,8 @@ function TaxFormView({
   const { toast } = useToast();
   const owner = can("settings.ownerFields");
   const inIndia = data.profile.dataResidencyRegion === "IN";
+  // The server then takes the address alone, so that what is owed can be invoiced.
+  const suspended = data.profile.status === "SUSPENDED";
   const saved = taxFormOf(data);
   const { version, taxInfo } = data.profile;
   const { form, set, reset } = useKeptForm(saved, version);
@@ -147,7 +151,7 @@ function TaxFormView({
       className="space-y-6"
       onSubmit={(e) => {
         e.preventDefault();
-        const next = taxChanges(form, saved);
+        const next = taxChanges(form, saved, suspended);
         if ("problem" in next) {
           setProblem(next.problem);
           return;
@@ -207,7 +211,7 @@ function TaxFormView({
           )}
         </div>
       </Panel>
-      {owner && (
+      {owner && !suspended && (
         <Panel title="GST and PAN" padded>
           <div className="space-y-4">
             <SelectField

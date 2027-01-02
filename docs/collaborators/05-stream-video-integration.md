@@ -13,7 +13,7 @@ A collaborator enters a session's live room because they are on the plan's team,
 
 Two steps decide a join, and both read the `Collaborator` row at the time of the request.
 
-1. **`resolveMeetingAccess`** (`lib/meetings/access.ts`) decides whether the caller may enter and in what capacity. The plan's host gets the `host` meeting role, on an organisation's plan only while its active expert (`mayHostSession`). Otherwise it looks for the caller's `ACCEPTED` row on the session's plan (with a profile that is not deleted, and not suspended by the plan's organisation): a presenter gets the `host` meeting role marked `coPresenter`, any other collaborator gets the `participant` role marked `speakingCrew` when their role is one of `SPEAKING_CREW_ROLES`. Both carry `collaboratorOf`, the plan the access rests on. A learner is admitted on their seat; the seat lookup spreads `NOT_COLLABORATOR_ROW`, so a booking participant row with the `COLLABORATOR` role admits nobody.
+1. **`resolveMeetingAccess`** (`lib/meetings/access.ts`) decides whether the caller may enter and in what capacity. The plan's host gets the `host` meeting role, on an organisation's plan only while its active expert (`mayHostSession`). Otherwise it looks for the caller's `ACCEPTED` row on the session's plan (with a profile that is not deleted, and not suspended by the plan's organisation): a presenter gets the `host` meeting role marked `coPresenter`, any other collaborator gets the `participant` role marked `speakingCrew` when their role is one of `SPEAKING_CREW_ROLES`. Both carry `collaboratorOf`, the plan the access rests on. A learner is admitted on their seat. A collaborator holds no booking participant row, so the seat lookup never meets one.
 2. **The join route** (`app/api/meetings/[meetingId]/join/route.ts`) writes the call membership and the permissions to Stream, and then runs the fence.
 
 | Who                                                                     | Meeting role  | Stream call role | Permissions written at join on a webinar or class  |
@@ -58,7 +58,7 @@ When a collaboration ends, the revocation described in [04 — Stream chat](04-s
 5. **No write starts after the deadline.** The deadline is checked before each of a room's writes. A room with a write that was not started is reported back as "N of M calls not finished within the time budget"; a write already sent that failed keeps its room under "not updated".
 6. **The place is read again after the writes.** Someone reinstated or accepted again by then is given their team role and publishing back in the same drive. If the place cannot be read or given back, the intent stays owed and the same job gives it back.
 
-From the moment the ending commits, a rejoin is refused by `resolveMeetingAccess`, whatever Stream still holds: the accepted row is gone, and a booking participant row with the `COLLABORATOR` role admits nobody.
+From the moment the ending commits, a rejoin is refused by `resolveMeetingAccess`, whatever Stream still holds: the accepted row is gone, and a collaborator holds no booking participant row.
 
 ### Worked example
 
@@ -82,6 +82,6 @@ The room removal is pinned by `__tests__/collaborators/seat-count-and-live-revoc
 ## Deprecated & Superseded Approaches
 
 - **Setting the presenter's call role when the invitation is accepted** (`syncOpenCallPresenterRole`). The join route derives it from the row.
-- **Admitting a collaborator on a staff participant row.** The gate reads the `Collaborator` row; a participant row with the `COLLABORATOR` role admits nobody.
+- **Admitting a collaborator on a booking participant row.** The gate reads the `Collaborator` row; `recordParticipants` accepts no collaborator role, so no such row exists.
 - **All crew joining with full publishing rights.** Speaking crew publish audio and video; support crew join as attendees.
 - **Every non-presenter as `call_member`, muted by a revoke at join.** Support crew and learners hold `viewer`, which cannot publish.

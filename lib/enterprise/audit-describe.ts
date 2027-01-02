@@ -23,6 +23,7 @@ import {
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 
 /** The columns of an `OrgAuditLog` row a description is built from. */
 export interface AuditDescribable {
@@ -296,7 +297,10 @@ export async function loadAuditNameBook(
     invoices: new Map(
       invoices.map((i) => [
         i.id,
-        { number: i.invoiceNumber, totalPaise: Number(i.totalPaise) },
+        {
+          number: invoiceNumberText(i.invoiceNumber),
+          totalPaise: Number(i.totalPaise),
+        },
       ]),
     ),
   };

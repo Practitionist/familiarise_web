@@ -1,4 +1,4 @@
-import { TAppointment } from "@/types/appointment";
+import type { TAppointment } from "@/types/appointment";
 
 /**
  * The roster page for a webinar or class appointment, or null for any other

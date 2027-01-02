@@ -117,7 +117,7 @@ The old contract closes in the same transaction, so **a successor may not start 
 
 A renewal, by hand or by itself, runs as long as the term it renews (`renewedEnd()` in `lib/enterprise/contract-term.ts`):
 
-- **Whole India calendar months** renew for the same number of months, so a year stays a year across a leap year and a monthly term keeps its day. Month ends work as they do for [periods](08-cycle-engine-and-rollover.md#months-are-counted-in-india): 31 January to 28 February, then to 31 March.
+- **Whole India calendar months** renew for the same number of months, so a year stays a year across a leap year and a monthly term keeps its day. Month ends work as they do for [periods](08-cycle-engine-and-rollover.md#months-are-counted-in-india): 31 January to 28 February, then to 31 March. A contract with a licence also keeps the day its licence started, so a year that began on 29 February ends on the 28th, and on the 29th again in a leap year: its days and its licence periods never part.
 - **Anything else** renews for the same length in days.
 
 A contract renewed early spans more than one term, so the next renewal measures from the replaced contract's end.
@@ -184,9 +184,10 @@ Each invoices inside its own transaction, so a run that fails leaves neither an 
 **When it cannot be invoiced** (no GST registration, or the organisation is suspended) the days stay open:
 
 - A term that ran out keeps "The last licence period isn't invoiced yet" blocking a new way of paying, and the licence job bills it once it can.
+- A contract ended by hand with days left open is billed by the same job, once it can be invoiced.
 - A renewal carries the billing clock on instead of restarting it, and the running period is billed later under the successor, at the same fee.
 
-A per-person fee charges a whole period for each person on the licence when the invoice is raised, and the days used for each [place that ended](09-ended-places-and-closing.md#a-place-that-ends-partway). A period with neither [passes without an invoice](09-ended-places-and-closing.md#a-period-nobody-held-a-place-in).
+A per-person fee charges the whole rate for each person who held a place for the whole period, and [by the day](09-ended-places-and-closing.md#one-rule-for-joining-and-leaving) for each one who joined or left in it. A period with neither [passes without an invoice](09-ended-places-and-closing.md#a-period-nobody-held-a-place-in).
 
 **Example.** A yearly fee of ₹12,00,000.00 on a term from 1 January 2027 to 1 January 2028. On 1 January 2028 the licence job invoices ₹12,00,000.00 plus 18% GST for 1 January to 31 December, and moves the clock to 1 January 2028. The expiry job then ends the contract and finds nothing to bill.
 
@@ -194,7 +195,7 @@ A per-person fee charges a whole period for each person on the licence when the 
 
 A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing. A suspended organisation can be invoiced [only this way](09-ended-places-and-closing.md#before-the-organisation-closes).
 
-A draft of licence days can be cancelled only while the licence clock has not passed its first day; after that, or once a new licence has taken the row, the answer is 409 and the draft stays. Voiding an issued licence invoice, automatic or by hand, writes off the days the clock has passed; days it has not passed are billed again. To correct one, void it and raise a new invoice naming the same days.
+Cancelling a draft of licence days gives them back to billing, and the licence job bills them again. This holds after the contract has ended too, so days used are never lost with a draft. Once a later period has started, or a new contract or licence has taken over, the days would never come back, so the answer is 409 and the draft stays. **One licence period has one live automatic invoice**, which the database enforces (`organization_invoice_one_per_licence_period`). Voiding an issued licence invoice, automatic or by hand, writes off the days the clock has passed; days it has not passed are billed again. To correct one, void it and raise a new invoice naming the same days.
 
 Before this billing is first released, [check for hand invoices without days](../50-operations/02-runbooks.md#before-licence-term-billing-is-first-released).
 
@@ -205,7 +206,7 @@ Before this billing is first released, [check for hand invoices without days](..
 **The amount** for each period, before tax, is `fee × days used ÷ days in the period`, rounded once, half up, to a paisa.
 
 - Days are whole India days. The day of the change belongs to the new terms, and the day a contract is ended is not charged. A term that ran out is used up to its end.
-- The fee is the flat fee, or the rate times the people counted now, as the licence job counts them, plus the days of [places that ended](09-ended-places-and-closing.md#a-place-that-ends-partway).
+- The fee is the flat fee, or the rate for the days each place was held ([one rule](09-ended-places-and-closing.md#one-rule-for-joining-and-leaving)).
 - A period that ended before the licence job reached it is billed whole, as its own line.
 - Days already on an invoice for the account's contracts, [one raised by hand](#an-invoice-raised-by-hand) included, are not billed again. The new terms' first period starts after the invoiced days that run on from the change without a gap; an invoice for later days leaves the days before it billable, and its own days are left out when their period is billed.
 

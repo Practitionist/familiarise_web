@@ -44,6 +44,7 @@ import {
 } from "@/lib/payments/billing/invoice-balance";
 import { untaxedLinesPaise } from "@/lib/compliance/gst";
 import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 
 const PDF_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h — matches signed-URL TTL
 
@@ -139,7 +140,7 @@ export async function GET(
       invoiceId,
     );
     const data: OrgInvoicePdfData = {
-      invoiceNumber: invoice.invoiceNumber,
+      invoiceNumber: invoiceNumberText(invoice.invoiceNumber),
       status: invoice.status,
       subtotalPaise: invoice.subtotalPaise,
       igstPaise: invoice.igstPaise,

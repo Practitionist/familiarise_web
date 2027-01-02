@@ -5,17 +5,14 @@
  */
 
 import { withLapsedRequestRestored } from "@/lib/appointments/lapsed-move";
-import type { TAppointment } from "@/types/appointment";
 import type {
   TLearnerEventsResponse,
   TLearnerWebinar,
   TLearnerClass,
+  TLearnerConsultation,
+  TLearnerMentorship,
+  TLearnerTrial,
 } from "@/types/learner-events";
-import type {
-  TConsultationWithPlan,
-  TMentorshipWithPlan,
-  TTrialWithPlan,
-} from "@/hooks/useEvents";
 import { deriveBucket } from "./bucket";
 import { normalizeOccurrences } from "./normalize";
 import {
@@ -99,7 +96,7 @@ function actionableSlots(slots: OccurrenceLike[], now: Date): OccurrenceLike[] {
 }
 
 function mapConsultation(
-  c: TConsultationWithPlan,
+  c: TLearnerConsultation,
   now: Date,
   viewerId?: string | null,
 ): AppointmentVM {
@@ -141,7 +138,7 @@ function mapConsultation(
     collaborators: [],
     collaboratorRole: null,
     raw: {
-      appointment: (c.appointment ?? undefined) as TAppointment | undefined,
+      appointment: c.appointment ?? undefined,
       rawOccurrences: actionableSlots(c.appointment?.occurrences ?? [], now),
       source: c,
     },
@@ -149,7 +146,7 @@ function mapConsultation(
 }
 
 function mapMentorship(
-  s: TMentorshipWithPlan,
+  s: TLearnerMentorship,
   now: Date,
   viewerId?: string | null,
 ): AppointmentVM {
@@ -210,9 +207,9 @@ function mapMentorship(
     collaborators: [],
     collaboratorRole: null,
     raw: {
-      appointment: target as TAppointment | undefined,
+      appointment: target,
       rawOccurrences: actionableSlots(target?.occurrences ?? [], now),
-      groupAppointments: target ? [target as TAppointment] : [],
+      groupAppointments: target ? [target] : [],
       source: s,
     },
   };
@@ -307,7 +304,7 @@ function mapWebinar(
     collaborators: collaborators(w.webinarPlan.collaborators),
     collaboratorRole: null,
     raw: {
-      appointment: (w.appointment ?? undefined) as TAppointment | undefined,
+      appointment: w.appointment ?? undefined,
       rawOccurrences: actionableSlots(w.appointment?.occurrences ?? [], now),
       source: w,
     },
@@ -356,16 +353,16 @@ function mapClass(c: TLearnerClass, now: Date, zone?: string): AppointmentVM {
     collaborators: collaborators(c.classPlan.collaborators),
     collaboratorRole: null,
     raw: {
-      appointment: target as unknown as TAppointment | undefined,
+      appointment: target,
       rawOccurrences: actionableSlots(target?.occurrences ?? [], now),
-      groupAppointments: target ? [target as unknown as TAppointment] : [],
+      groupAppointments: target ? [target] : [],
       source: c,
     },
   };
   return withReleasedSeat(vm, c.status, target, zone);
 }
 
-function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
+function mapTrial(t: TLearnerTrial, now: Date): AppointmentVM {
   const occurrences = occurrencesOfAppointment(t.appointment);
   const status = normalizeStatus(t.status);
   const hold = trialHoldFacts(t);
@@ -410,7 +407,7 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
     collaborators: [],
     collaboratorRole: null,
     raw: {
-      appointment: (t.appointment ?? undefined) as TAppointment | undefined,
+      appointment: t.appointment ?? undefined,
       rawOccurrences: actionableSlots(t.appointment?.occurrences ?? [], now),
       source: t,
     },

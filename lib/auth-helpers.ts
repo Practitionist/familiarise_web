@@ -20,6 +20,7 @@ import type {
   FundingSource,
   Organization,
   OrgMembership,
+  OrgStatus,
   PlatformRole,
 } from "@prisma/client";
 import {
@@ -445,6 +446,18 @@ async function fetchOrganizationWithBilling(organizationId: string) {
   }
 }
 
+/** The answer to a write that only an active organisation may make. */
+export const orgNotActiveResponse = (status: OrgStatus): NextResponse =>
+  NextResponse.json(
+    {
+      error: "ORG_NOT_VERIFIED",
+      message:
+        "This action is paused until a platform admin verifies your organization.",
+      status,
+    },
+    { status: 409 },
+  );
+
 function checkOrgCapabilityGates(
   org: Organization & {
     billingAccount: { id: string; fundingSource: FundingSource } | null;
@@ -458,15 +471,7 @@ function checkOrgCapabilityGates(
     );
   }
   if (opts.requireActive && org.status !== "ACTIVE") {
-    return NextResponse.json(
-      {
-        error: "ORG_NOT_VERIFIED",
-        message:
-          "This action is paused until a platform admin verifies your organization.",
-        status: org.status,
-      },
-      { status: 409 },
-    );
+    return orgNotActiveResponse(org.status);
   }
   if (opts.canSponsor === true && !org.canSponsor) {
     return NextResponse.json(

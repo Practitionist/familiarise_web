@@ -55,8 +55,10 @@ function usedBy(po: PurchaseOrder): string {
 type Dialog = { kind: "form" | "cancel" | "delete"; po: PurchaseOrder | null };
 
 export function PurchaseOrdersPanel({ orgId }: Readonly<{ orgId: string }>) {
-  const { can } = useOrgRole(orgId);
-  const manages = can("purchaseOrders.manage");
+  const { can, orgActive, requiresPO } = useOrgRole(orgId);
+  const manages = can("purchaseOrders.manage") && orgActive;
+  // A suspended organisation that needs an order on every invoice can still add one.
+  const adds = can("purchaseOrders.manage") && (orgActive || requiresPO);
   const queryClient = useQueryClient();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("any");
@@ -93,7 +95,7 @@ export function PurchaseOrdersPanel({ orgId }: Readonly<{ orgId: string }>) {
       po.poNumber.toLowerCase().includes(q.trim().toLowerCase()) &&
       (status === "any" || poState(po, today) === status),
   );
-  const add = manages && (
+  const add = adds && (
     <Button
       variant="ghost"
       className="min-h-10"
@@ -109,7 +111,7 @@ export function PurchaseOrdersPanel({ orgId }: Readonly<{ orgId: string }>) {
       <p className="text-sm text-muted-foreground">
         A purchase order is your finance team’s approval to spend up to an
         amount. Its number is printed on our invoices.
-        {!manages && " Only an owner or finance can add or change one."}
+        {!adds && " Only an owner or finance can add or change one."}
       </p>
       <Panel title="Purchase orders" count={rows.length} action={add}>
         {all.length === 0 ? (

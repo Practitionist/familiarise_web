@@ -5,12 +5,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureMessage } from "@sentry/nextjs";
-import type { Prisma } from "@prisma/client";
+import type { BillingCycle, Prisma } from "@prisma/client";
 
 import { runGenerateSubscriptionInvoices } from "../../../jobs/billing/generate-subscription-invoices";
 import { runAutoRenewContracts } from "../../../jobs/contracts/auto-renew-contracts";
 import { runExpireContracts } from "../../../jobs/contracts/expire-contracts";
-import { istDayStartOfKey } from "../../../lib/compliance/ist-period";
+import {
+  istDayOfMonth,
+  istDayStartOfKey,
+} from "../../../lib/compliance/ist-period";
+import { nextPeriodEnd } from "../../../lib/enterprise/cycle-engine";
 import { leavingBlockers } from "../../../lib/enterprise/funding-switch";
 import { dispatchInvoiceIssued } from "../../../lib/payments/billing/invoice-issued-event";
 import { createOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
@@ -152,7 +156,7 @@ async function licence(
 const invoices = () =>
   prisma.organizationInvoice.findMany({
     where: { organizationId: org.orgId },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ createdAt: "asc" }, { billingCycleStart: "asc" }],
     include: { lineItems: { orderBy: { position: "asc" } } },
   });
 const subtotals = async () => (await invoices()).map((i) => i.subtotalPaise);
@@ -264,6 +268,7 @@ describe("a term that runs out", () => {
     await seedSeat(program.id, learner.membershipId, {
       periodStart: day("2027-01-01"),
       periodEnd: day("2028-01-01"),
+      createdAt: day("2027-01-01"),
     });
     at("2028-01-02");
 
@@ -449,26 +454,80 @@ describe("a draft raised by hand", () => {
     expect(await invoices()).toMatchObject([{ status: "DRAFT" }]);
   });
 
-  it("is kept once its contract has ended with days left open", async () => {
-    await licence({
-      ...MONTHLY,
-      model: "PER_SEAT",
-      flatFeePaise: null,
-      ratePerSeatPaise: 100_000,
-      activeSeatCount: 0,
-    });
+  it("gives its days back once its contract has ended, and the job bills them", async () => {
+    await licence(MONTHLY);
     const { invoice } = await billByHand("2027-01-01", "2027-01-11", 1, {
       draft: true,
     });
-    await prisma.contract.updateMany({
-      where: { organizationId: org.orgId },
-      data: { status: "TERMINATED", effectiveTo: day("2027-01-13") },
+    // Ended by hand while no GST invoice could be issued, so its days stayed open.
+    await prisma.contract.update({
+      where: { id: contractId },
+      data: { status: "TERMINATED" },
     });
-    expect((await clock()).currentCycleStart).toEqual(day("2027-01-01"));
-
-    expect((await cancel(invoice.id)).status).toBe(409);
-    expect(await invoices()).toMatchObject([{ status: "DRAFT" }]);
+    await prisma.billingSubscription.update({
+      where: { billingAccountId: org.billingAccountId },
+      data: { endsAt: day("2027-01-13") },
+    });
+    at("2027-01-14");
+    expect((await cancel(invoice.id)).status).toBe(200);
+    await everyJob();
+    // 1 to 12 January, of 31 days.
+    expect((await subtotals()).slice(1)).toEqual([(12 * MONTH_FEE) / 31]);
   });
+});
+
+describe("the draft of a licence's last days", () => {
+  runAsRegisteredPlatform();
+
+  it.each([
+    ["from the period's first day", null],
+    ["after days invoiced by hand", "2027-01-06"],
+  ])(
+    "can be cancelled after the contract ended partway, and its days %s are billed once more at the same price",
+    async (_, handUntil) => {
+      await licence(MONTHLY);
+      const needsOrder = (requiresPO: boolean) =>
+        prisma.organization.update({
+          where: { id: org.orgId },
+          data: { requiresPO },
+        });
+      if (handUntil) {
+        const { invoice } = await billByHand("2027-01-01", handUntil, 1);
+        await prisma.organizationInvoice.update({
+          where: { id: invoice.id },
+          data: { status: "PAID", paidAt: new Date() },
+        });
+      }
+      // No order covers it, so the last invoice waits as a draft.
+      await needsOrder(true);
+      at("2027-01-13");
+      const shown = (
+        await (await readContract(jsonRequest("GET"), params())).json()
+      ).licenceBill;
+      const ended = await changeContract(
+        jsonRequest("PATCH", {
+          status: "TERMINATED",
+          licenceBillPaise: shown.totalPaise,
+        }),
+        params(),
+      );
+      expect(ended.status).toBe(200);
+      const draft = (await invoices()).at(-1)!;
+      expect(draft).toMatchObject({
+        status: "DRAFT",
+        subtotalPaise: shown.subtotalPaise,
+      });
+
+      expect((await cancel(draft.id)).status).toBe(200);
+      await needsOrder(false);
+      at("2027-01-14");
+      await everyJob();
+      const again = (await invoices()).slice(handUntil ? 2 : 1);
+      expect(again).toMatchObject([
+        { status: "ISSUED", subtotalPaise: shown.subtotalPaise },
+      ]);
+    },
+  );
 });
 
 describe("what a job passes over", () => {
@@ -582,6 +641,194 @@ describe("a term the renewal job carries on", () => {
       startsAt: day("2028-01-01"),
     });
     expect(await blockers()).toEqual(["LICENCE_IN_FORCE", "INVOICE_UNPAID"]);
+  });
+});
+
+/** A licence that bills on from days invoiced ahead: its cycle, start, the day it is paid up to, and its end. */
+type ResumedLicence = [
+  label: string,
+  cycle: BillingCycle,
+  startsAt: string,
+  paidUntil: string,
+  ends: string,
+  more?: {
+    /** The running period, when earlier ones have been billed since. */
+    runsFrom?: string;
+    perPerson?: true;
+  },
+];
+
+describe("the draft of a licence that had been paid ahead", () => {
+  runAsRegisteredPlatform();
+
+  const needsOrder = (requiresPO: boolean) =>
+    prisma.organization.update({
+      where: { id: org.orgId },
+      data: { requiresPO },
+    });
+  type Invoice = Awaited<ReturnType<typeof invoices>>[number];
+  const linesOf = ({ lineItems }: Invoice) =>
+    lineItems.map(({ description, quantity, unitPricePaise }) => ({
+      description,
+      quantity,
+      unitPricePaise,
+    }));
+  /** Cancels the draft the jobs leave at the end, and returns it and the invoice that takes its place. */
+  async function cancelledAndBilledAgain() {
+    await needsOrder(true);
+    await everyJob();
+    const [draft, ...others] = (await invoices()).filter(
+      (invoice) => invoice.status === "DRAFT",
+    );
+    expect(others).toEqual([]);
+    const before = (await invoices()).map((invoice) => invoice.id);
+    expect((await cancel(draft.id)).status).toBe(200);
+    await needsOrder(false);
+    await everyJob();
+    // By id: the frozen clock can date both alike.
+    const [again, ...more] = (await invoices()).filter(
+      (invoice) => !before.includes(invoice.id),
+    );
+    expect(more).toEqual([]);
+    expect(again.status).toBe("ISSUED");
+    return { draft, again };
+  }
+
+  it("asks the same once more when a renewal went on from the days paid ahead", async () => {
+    await licence(
+      {
+        ...MONTHLY,
+        startsAt: day("2027-01-15"),
+        currentCycleStart: day("2027-01-15"),
+        currentCycleEnd: day("2027-02-15"),
+        nextInvoiceAt: day("2027-02-15"),
+      },
+      { effectiveTo: "2027-02-15" },
+    );
+    await billByHand("2027-02-15", "2027-03-10", 1);
+    at("2027-02-15");
+    const renewed = await supersede(
+      jsonRequest("POST", { reason: "RENEWAL", licenceBillPaise: 36_580_000 }),
+      params(),
+    );
+    expect(renewed.status).toBe(201);
+    expect(await clock()).toMatchObject({
+      startsAt: day("2027-02-15"),
+      currentCycleStart: day("2027-03-10"),
+      currentCycleEnd: day("2027-04-10"),
+    });
+    await prisma.contract.updateMany({
+      where: { organizationId: org.orgId, status: "ACTIVE" },
+      data: { effectiveTo: day("2027-03-12") },
+    });
+    at("2027-03-13");
+
+    const { draft, again } = await cancelledAndBilledAgain();
+
+    // 10 and 11 March, of the 31 days to 10 April.
+    expect(draft.subtotalPaise).toBe((2 * MONTH_FEE) / 31);
+    expect(again.subtotalPaise).toBe(draft.subtotalPaise);
+    expect(linesOf(again)).toEqual(linesOf(draft));
+  });
+
+  it.each<ResumedLicence>([
+    ["of the 31st", "MONTHLY", "2027-01-31", "2027-03-10", "2027-03-12"],
+    ["of the 28th", "MONTHLY", "2027-01-28", "2027-03-10", "2027-03-12"],
+    ["of 29 February", "MONTHLY", "2028-02-29", "2028-03-10", "2028-03-12"],
+    ["by the quarter", "QUARTERLY", "2027-01-15", "2027-03-10", "2027-04-01"],
+    [
+      "by the year, from 29 February",
+      "ANNUAL",
+      "2028-02-29",
+      "2029-03-10",
+      "2029-04-01",
+    ],
+    [
+      "by the year, into a leap year",
+      "ANNUAL",
+      "2027-01-15",
+      "2027-03-10",
+      "2027-04-01",
+    ],
+    [
+      "a period after the days paid ahead",
+      "MONTHLY",
+      "2027-02-15",
+      "2027-03-10",
+      "2027-04-12",
+      { runsFrom: "2027-04-10" },
+    ],
+    [
+      "with one whole period and a part unbilled",
+      "MONTHLY",
+      "2027-02-15",
+      "2027-03-10",
+      "2027-04-12",
+    ],
+    [
+      "a person, one of them for part of the days",
+      "MONTHLY",
+      "2027-02-15",
+      "2027-03-10",
+      "2027-03-14",
+      { perPerson: true },
+    ],
+  ])("asks the same once more for a licence %s", async (...dates) => {
+    const [, cycle, startsAt, paidUntil, ends, more = {}] = dates;
+    const start = day(more.runsFrom ?? paidUntil);
+    const end = nextPeriodEnd(start, cycle, istDayOfMonth(day(startsAt)));
+    await licence(
+      {
+        cycle,
+        flatFeePaise: MONTH_FEE,
+        ...(more.perPerson && {
+          model: "PER_SEAT",
+          flatFeePaise: null,
+          ratePerSeatPaise: 310_000,
+          activeSeatCount: 2,
+        }),
+        startsAt: day(startsAt),
+        currentCycleStart: start,
+        currentCycleEnd: end,
+        nextInvoiceAt: end,
+      },
+      { effectiveTo: ends },
+    );
+    if (more.perPerson) {
+      const program = await prisma.program.create({
+        data: {
+          contractId,
+          type: "LICENSED_SEAT",
+          name: "Places",
+          coveredPlanTypes: ["CONSULTATION"],
+          licensedSeatConfig: {
+            create: {
+              cycle,
+              ratePerSeatPaise: 310_000,
+              coveredEngagementsPerCycle: 4,
+            },
+          },
+        },
+      });
+      for (const from of [startsAt, "2027-03-12"]) {
+        const member = await addMember(org.orgId, "MEMBER");
+        await seedSeat(program.id, member.membershipId, {
+          periodStart: day(from),
+          periodEnd: day("2027-04-15"),
+          createdAt: day(from),
+        });
+      }
+    }
+    await billByHand(startsAt, paidUntil, 1);
+    if (more.runsFrom) await billByHand(paidUntil, more.runsFrom, 1);
+    at(ends);
+    vi.setSystemTime(new Date(Date.now() + 86_400_000));
+
+    const { draft, again } = await cancelledAndBilledAgain();
+
+    expect(draft.billingCycleStart).toEqual(start);
+    expect(again.subtotalPaise).toBe(draft.subtotalPaise);
+    expect(linesOf(again)).toEqual(linesOf(draft));
   });
 });
 

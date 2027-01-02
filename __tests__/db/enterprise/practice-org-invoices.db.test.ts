@@ -208,7 +208,7 @@ it("a draft from before the moment: one for a fee takes its real number at issue
   await booking(org);
   const bookings = await rollup(org, false);
   const fee = (await manualDraft(org)).invoice;
-  expect(fee.invoiceNumber).toMatch(TEST_NUMBER);
+  expect(fee.invoiceNumber).toMatch(/^DRAFT_/);
   // Drafted while drafts still took a number of the series.
   await booking(org);
   const numbered = await rollup(org, false);
@@ -283,13 +283,16 @@ it("a fee draft numbered in another financial year takes this year's number once
   expect(audit.description).toContain(invoiceNumber);
 });
 
-it("a draft of real bookings keeps its real number and can be issued", async () => {
+it("a draft issued on a test day takes a test number, and one of real bookings a real one", async () => {
   const org = await seedOrg();
+  const practice = (await manualDraft(org)).invoice;
+  expect((await issueDraft(org, practice.id)).invoiceNumber).toMatch(
+    TEST_NUMBER,
+  );
   await goLiveNow();
   await booking(org);
-  const { invoiceId, invoiceNumber } = await rollup(org, false);
-  expect(invoiceNumber).toMatch(/-0001$/);
-  expect((await issueDraft(org, invoiceId!)).invoiceNumber).toBe(invoiceNumber);
+  const { invoiceId } = await rollup(org, false);
+  expect((await issueDraft(org, invoiceId!)).invoiceNumber).toMatch(/-0001$/);
 });
 
 it.each([

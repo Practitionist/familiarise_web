@@ -223,9 +223,13 @@ async function autoRenewContracts(opts: {
                 supersessionReason: true,
               },
             });
+            const oldSubscription = await tx.billingSubscription.findUnique({
+              where: { contractId: c.id },
+            });
             const newTo = renewedEnd(
               { effectiveFrom: oldFrom, effectiveTo: oldTo },
               replaced?.supersessionReason === "RENEWAL" ? replaced : null,
+              oldSubscription?.startsAt,
             );
 
             const successor = await tx.contract.create({
@@ -260,9 +264,6 @@ async function autoRenewContracts(opts: {
             // The licence moves to the successor. The old term's days are
             // invoiced first, on the old contract and before its places move;
             // while they can't be, the clock carries on and they are billed later.
-            const oldSubscription = await tx.billingSubscription.findUnique({
-              where: { contractId: c.id },
-            });
             let licence: SettledLicence | null = null;
             if (oldSubscription) {
               licence = await settleEndedTerm(tx, {

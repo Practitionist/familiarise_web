@@ -4,17 +4,28 @@
  */
 import { expect, it, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
-import { reads, refresh, renderConsole, row, serve } from "./console-page";
+import {
+  reads,
+  readsEachOpen,
+  refresh,
+  renderConsole,
+  row,
+  serve,
+  expectLinksToKeepCase,
+} from "./console-page";
 
 import { PaymentViewsTab } from "@/components/dashboard/backoffice/money/PaymentViewsTab";
+import { TraceTimeline } from "@/components/dashboard/backoffice/trace/TraceTimeline";
 import { EntityTraceView } from "@/components/dashboard/backoffice/EntityTraceView";
 import { RefundDoorDialog } from "@/components/dashboard/backoffice/money/RefundDoorDialog";
 import { PaymentsList } from "@/components/dashboard/backoffice/payments/PaymentsList";
+import { EarningsTab } from "@/components/dashboard/backoffice/payouts/EarningsTab";
+import { PayoutsList } from "@/components/dashboard/backoffice/payouts/PayoutsList";
 import { useCaseData } from "@/components/dashboard/backoffice/support/CaseConversation";
+import { ExpertTab } from "@/components/dashboard/backoffice/users/ExpertTab";
 import { PaymentsPanel } from "@/components/dashboard/backoffice/users/PersonRecords";
 import { PaymentDetailPage } from "@/components/dashboard/shared/PaymentDetailPage";
 import { paymentViewOf } from "@/lib/backoffice/payment-views";
-import { makeQueryClient } from "@/providers/ReactQueryProvider";
 
 const USER = "0199a1b2-0000-7000-8000-0000000000aa";
 const CASE = "0199a1b2-0000-7000-8000-0000000000cc";
@@ -73,6 +84,18 @@ const DETAIL = {
   refundReturnedTo: "BANK",
   digitalProductPurchase: null,
 };
+const OFFSET = { total: 0, limit: 20, offset: 0, hasMore: false };
+const EXPERT = {
+  expertProfileId: "e-1",
+  earnings: { pendingPaise: 80_000, paidPaise: 0 },
+  payouts: [],
+  verifications: [],
+  pan: null,
+  panFailed: false,
+  payoutsFrozen: false,
+  strikes: null,
+  collaborations: [],
+};
 /** The read behind the case page and the case pane. */
 function CaseProbe() {
   useCaseData(`c_${CASE}`);
@@ -114,6 +137,24 @@ it.each([
     />,
   ],
   [
+    "an expert's earnings and payouts",
+    `/api/admin/users/${USER}/sections/expert`,
+    EXPERT,
+    <ExpertTab key="e" userId={USER} name="Dev" verification="VERIFIED" />,
+  ],
+  [
+    "the earnings list",
+    "/api/admin/earnings",
+    { earnings: [], pagination: OFFSET, expert: null },
+    <EarningsTab key="g" />,
+  ],
+  [
+    "the payouts list",
+    "/api/admin/payouts",
+    { payouts: [], pagination: OFFSET },
+    <PayoutsList key="o" />,
+  ],
+  [
     "a closed support case",
     `/api/staff/support-inbox/c_${CASE}`,
     { data: { status: "CLOSED" } },
@@ -121,21 +162,7 @@ it.each([
   ],
 ])(
   "%s reaches the server each time it is opened, with the app's own cache between the visits",
-  async (_, path, answer, screenOf) => {
-    serve({ [path]: answer });
-    const client = makeQueryClient();
-    for (const visit of [1, 2, 3]) {
-      const open = renderConsole(screenOf, {
-        client,
-        path: "/payments?q=r%40x.test",
-      });
-      await waitFor(() => expect(reads(path)).toHaveLength(visit));
-      await waitFor(() => expect(client.isFetching()).toBe(0));
-      open.unmount();
-    }
-    expect(new Set(opens().map((o) => o.viewId)).size).toBe(3);
-    client.clear();
-  },
+  (_, path, answer, screenOf) => readsEachOpen(screenOf, path, answer),
 );
 
 it("a trace shown again from the router's own copy is read again, and its links keep the case", () => {
@@ -162,9 +189,73 @@ it("a trace shown again from the router's own copy is read again, and its links 
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
+it("one payment passes on the case it was opened for, to its people, earnings, payout, dispute and trace", async () => {
+  serve({
+    [`/api/admin/payments/${PAYMENT.id}`]: {
+      ...DETAIL,
+      disputes: [
+        {
+          id: "d-1",
+          disputeId: "disp_1",
+          amountPaise: 118_000,
+          currency: "INR",
+          status: "LOST",
+          reason: "fraudulent",
+          createdAt: PAYMENT.createdAt,
+        },
+      ],
+      earnings: [
+        {
+          id: "e-1",
+          expertProfileId: "cp-1",
+          expertSharePaise: 90_000,
+          platformFeePaise: 10_000,
+          status: "PAID_OUT",
+          expert: { id: "u-2", name: "Dev", email: "d@x.test" },
+          payout: { id: "po-1", status: "COMPLETED" },
+        },
+      ],
+    },
+  });
+  renderConsole(<PaymentDetailPage paymentId={PAYMENT.id} />, {
+    path: `?case=${CASE}`,
+  });
+  await screen.findByRole("heading", { level: 1, name: /Riya/ });
+  expectLinksToKeepCase(CASE, 5);
+});
+
+it("one payment's trace passes on the case it was opened for", () => {
+  renderConsole(
+    <TraceTimeline
+      trace={{
+        kind: "payment",
+        id: PAYMENT.id,
+        paymentIds: [PAYMENT.id, "0199a1b2-0000-7000-8000-0000000000ee"],
+        appointmentId: null,
+        customer: { id: USER, name: "Riya", email: "r@x.test" },
+        buyerIds: [USER],
+        userId: USER,
+        rows: [],
+        sources: [],
+        sentryHref: null,
+      }}
+    />,
+    { path: `/trace?kind=payment&id=${PAYMENT.id}&case=${CASE}` },
+  );
+  expectLinksToKeepCase(CASE, 3);
+});
+
 const VIEWS = {
-  total: 1,
+  total: 2,
   views: [
+    {
+      id: "v-2",
+      viewedAt: "2027-01-03T10:45:00.000Z",
+      screen: "earnings",
+      staff: { id: "s-1", name: "Asha", email: "asha@x.test" },
+      customer: { id: "e-1", name: "Dev", email: "d@x.test" },
+      supportCase: null,
+    },
     {
       id: "v-1",
       viewedAt: "2027-01-03T10:40:00.000Z",
@@ -182,6 +273,10 @@ it("the list says who opened whose payments and for which case, and sends both f
     path: "/money/audit?view=opened&q=r%40x.test&actorUserId=s-1",
   });
   await row("Asha opened the payments of Riya");
+  await row("Asha opened the earnings of Dev");
+  expect(
+    screen.getByRole("link", { name: "Who opened money records" }),
+  ).toBeVisible();
   expect(screen.getByRole("link", { name: "Case 1042" })).toHaveAttribute(
     "href",
     expect.stringContaining(`/support/c_${CASE}`),

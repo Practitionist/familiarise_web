@@ -32,6 +32,7 @@ import {
   withOpsAction,
 } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { gatewayLabel, payoutMethodLabel } from "@/lib/labels/money-labels";
 import { payoutStatusBadge } from "@/lib/labels/session-labels";
@@ -134,6 +135,15 @@ export async function GET(req: NextRequest) {
       offset: query.offset,
     });
 
+    const experts = new Set(result.payouts.map((p) => p.expertUserId));
+    if (filters.search?.trim() && experts.size === 1) {
+      logPaymentView({
+        ...paymentViewOf(req.headers),
+        actorUserId: auth.session.user.id,
+        screen: "payouts",
+        customerUserIds: [...experts],
+      });
+    }
     return NextResponse.json(result, {
       headers: { "Cache-Control": "no-store" },
     });

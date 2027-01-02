@@ -116,7 +116,9 @@ function Held({
           <strong className="font-semibold">
             This organisation is suspended.
           </strong>{" "}
-          Paying invoices and adding money are off until that’s settled.
+          You can still pay invoices, and add the address or purchase order an
+          invoice needs. Paying doesn’t lift the suspension, so ask us about
+          that. Adding money is off until then.
         </Note>
       )}
       {summary.unusedCreditPaise > 0 && (

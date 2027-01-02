@@ -41,7 +41,6 @@ import { withLapsedRequestRestored } from "@/lib/appointments/lapsed-move";
 import { historyActorSide } from "@/lib/data/appointment-detail";
 import { expertPublicScalars } from "@/lib/data/expert-public";
 import { planCollaboratorScalars } from "@/lib/api/plans/expert-projection";
-import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 /**
  * the live proposal, so the learner SEES an expert-initiated
@@ -201,10 +200,7 @@ function withSeatEnd(releases: ReadonlyMap<string, SeatRelease>) {
   };
 }
 
-export async function readLearnerEvents(
-  learnerId: string,
-  scope: Scope,
-): Promise<TLearnerEventsResponse> {
+export async function readLearnerEvents(learnerId: string, scope: Scope) {
   // Get the userId from the learner profile to match slot membership
   const learnerProfile = await prisma.learnerProfile.findUnique({
     where: { id: learnerId },
@@ -599,5 +595,5 @@ export async function readLearnerEvents(
       .map(seatEnds)
       .map(stamp),
     trials: trials.map(stamp),
-  }) as unknown as TLearnerEventsResponse;
+  });
 }

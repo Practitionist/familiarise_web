@@ -7,10 +7,7 @@ import {
   PARTY_USER_SELECT,
   PROFILE_WITH_USER_SELECT,
 } from "@/lib/booking/list-selects";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { getSession } from "@/lib/auth-server";
 import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
@@ -460,7 +457,6 @@ export async function GET(request: NextRequest) {
                       participants: {
                         some: {
                           ...liveParticipant(userId),
-                          ...NOT_COLLABORATOR_ROW,
                         },
                       },
                     },
@@ -510,7 +506,6 @@ export async function GET(request: NextRequest) {
                       participants: {
                         some: {
                           ...liveParticipant(userId),
-                          ...NOT_COLLABORATOR_ROW,
                         },
                       },
                     },

@@ -1,5 +1,5 @@
 /**
- * Who of our staff opened a customer's payments, on real Postgres: one row for each open of a screen, none for a
+ * Who of our staff opened one person's payments or earnings, on real Postgres: one row for each open of a screen, none for a
  * refetch, no money in it, administrators only to read it, and gone after a year.
  */
 import { randomUUID } from "node:crypto";
@@ -34,9 +34,13 @@ vi.mock("../../../lib/observability/report", async () => ({
   reportSentryError: report,
 }));
 
+import { GET as disputeRoute } from "../../../app/api/admin/disputes/[disputeId]/route";
+import { GET as earningsRoute } from "../../../app/api/admin/earnings/route";
 import { GET as viewsRoute } from "../../../app/api/admin/payment-views/route";
 import { GET as paymentRoute } from "../../../app/api/admin/payments/[paymentId]/route";
 import { GET as listRoute } from "../../../app/api/admin/payments/route";
+import { GET as payoutRoute } from "../../../app/api/admin/payouts/[id]/route";
+import { GET as payoutsRoute } from "../../../app/api/admin/payouts/route";
 import { GET as sectionRoute } from "../../../app/api/admin/users/[userId]/sections/[section]/route";
 import { GET as caseRoute } from "../../../app/api/staff/support-inbox/[caseKey]/route";
 import TracePage from "../../../app/dashboard/(backoffice)/[tree]/trace/page";
@@ -47,6 +51,7 @@ import {
 import { scrubUser } from "../../../lib/compliance/erasure/scrub-user";
 import prisma from "../../../lib/prisma";
 import { pruneAuditLogs } from "../../../scripts/cleanup/prune-audit-logs";
+import { seedHost } from "../booking/harness";
 import { seedCase, seedUser } from "../seed";
 
 beforeEach(async () => {
@@ -81,9 +86,13 @@ const request = (path: string, headers: Record<string, string> = {}) =>
   new NextRequest(`http://localhost${path}`, { headers });
 const view = (viewId = randomUUID()) => ({ [VIEW_ID_HEADER]: viewId });
 
-const openPerson = (userId: string, headers?: Record<string, string>) =>
+const openPerson = (
+  userId: string,
+  headers?: Record<string, string>,
+  section = "payments",
+) =>
   sectionRoute(request("/x", headers), {
-    params: Promise.resolve({ userId, section: "payments" }),
+    params: Promise.resolve({ userId, section }),
   });
 const openPayment = (paymentId: string, headers?: Record<string, string>) =>
   paymentRoute(request("/x", headers), {
@@ -160,6 +169,89 @@ it("a case's payment panel names the case, and so does a page opened from it", a
     ["payment", caseId],
     ["trace", caseId],
   ]);
+});
+
+it("the page of one payment dispute names whose payment it is, and the case it was opened from", async () => {
+  const { userId, paymentId } = await customer();
+  const { id: caseId } = await seedCase(userId);
+  const { id: disputeId } = await prisma.dispute.create({
+    data: {
+      disputeId: `disp_${randomUUID().slice(0, 14)}`,
+      paymentId,
+      amountPaise: 118_000,
+      reason: "fraudulent",
+      paymentGateway: "RAZORPAY",
+      status: "NEEDS_RESPONSE",
+    },
+    select: { id: true },
+  });
+  const answer = await disputeRoute(
+    request("/x", { ...view(), [VIEW_CASE_HEADER]: caseId }),
+    { params: Promise.resolve({ disputeId }) },
+  );
+  expect(answer.status).toBe(200);
+  await settled();
+  expect((await rowsOf(userId)).map((r) => [r.screen, r.caseId])).toEqual([
+    ["dispute", caseId],
+  ]);
+});
+
+it("each screen that shows one expert's earnings or payouts names the expert, and a list of several nobody", async () => {
+  const buyer = await customer();
+  const expert = async () => {
+    const { userId, expertProfileId } = await seedHost();
+    const { email } = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    const payout = await prisma.expertPayout.create({
+      data: {
+        expertProfileId,
+        amountPaise: 80_000,
+        provider: "RAZORPAY",
+        method: "BANK_TRANSFER",
+        idempotencyKey: randomUUID(),
+      },
+      select: { id: true },
+    });
+    await prisma.expertEarnings.create({
+      data: {
+        expertProfileId,
+        paymentId: (await pay(buyer.userId)).id,
+        grossAmountPaise: 100_000,
+        platformFeePaise: 20_000,
+        expertSharePaise: 80_000,
+        status: "HELD",
+      },
+    });
+    return { userId, email, payoutId: payout.id };
+  };
+  const a = await expert();
+  const b = await expert();
+  const bare = await seedHost();
+  for (const read of [
+    () => openPerson(a.userId, view(), "expert"),
+    () => earningsRoute(request(`/x?expertUserId=${a.userId}`, view())),
+    () =>
+      payoutsRoute(request(`/x?search=${encodeURIComponent(a.email)}`, view())),
+    () =>
+      payoutRoute(request("/x", view()), {
+        params: Promise.resolve({ id: a.payoutId }),
+      }),
+    () => earningsRoute(request("/x?limit=2", view())),
+    () => payoutsRoute(request("/x?limit=2", view())),
+    () => openPerson(bare.userId, view(), "expert"),
+  ]) {
+    expect((await read()).status).toBe(200);
+    await settled();
+  }
+  expect((await rowsOf(a.userId)).map((r) => r.screen)).toEqual([
+    "expert",
+    "earnings",
+    "payouts",
+    "payout",
+  ]);
+  for (const id of [b.userId, bare.userId])
+    expect(await rowsOf(id)).toEqual([]);
 });
 
 it("a refetch by the same open screen writes nothing; a second open does, and so does a read that names none", async () => {

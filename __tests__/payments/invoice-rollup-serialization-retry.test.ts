@@ -60,6 +60,9 @@ vi.mock("../../lib/observability/report", () => ({
 }));
 
 vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
+  numberForNewInvoice: vi.fn(async function () {
+    return { invoiceNumber: "ACME/26-27/1", fiscalYear: "26-27" };
+  }),
   generateOrgInvoiceNumber: vi
     .fn()
     .mockResolvedValue({ invoiceNumber: "ACME/26-27/1", fiscalYear: "26-27" }),

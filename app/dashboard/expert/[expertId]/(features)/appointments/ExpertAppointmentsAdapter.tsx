@@ -54,6 +54,10 @@ import { RetimeDialog } from "@/components/appointments/RetimeDialog";
 
 type DialogKind = "cancel" | "retime";
 
+type TrialSlot = NonNullable<
+  ExpertTrialLike["appointment"]
+>["occurrences"][number];
+
 const TYPE_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
   MENTORSHIP: "Mentorship",
@@ -237,7 +241,7 @@ export function useExpertAppointmentsAdapter(
   };
   const closeDialog = () => setDialog(null);
 
-  const trialSlotsOf = (vm: AppointmentVM) => {
+  const trialSlotsOf = (vm: AppointmentVM): TrialSlot[] => {
     const trial = vm.raw.source as ExpertTrialLike | undefined;
     return (
       trial?.appointment?.occurrences ?? vm.raw.appointment?.occurrences ?? []
@@ -249,7 +253,7 @@ export function useExpertAppointmentsAdapter(
     vm.kind === "TRIAL" ? (vm.trialId ?? null) : null;
 
   const joinableSlotOf = (vm: AppointmentVM) =>
-    getJoinableOccurrence(
+    getJoinableOccurrence<TrialSlot>(
       vm.kind === "TRIAL"
         ? trialSlotsOf(vm)
         : (vm.raw.appointment?.occurrences ?? []),

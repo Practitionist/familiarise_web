@@ -14,6 +14,8 @@ import { ErrorState } from "@/components/dashboard/ErrorState";
 import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { usePaymentView } from "@/hooks/usePaymentView";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { formatPerson } from "@/lib/backoffice/person";
 import type { User360Expert } from "@/lib/backoffice/user-360-schemas";
 import { expertVerificationStatus } from "@/lib/labels/backoffice-labels";
@@ -121,7 +123,8 @@ export function ExpertTab({
   verification: ExpertVerificationStatus;
 }>) {
   const { basePath, can } = useBackofficeCapability();
-  const expert = useUser360Section(userId, "expert");
+  const view = usePaymentView();
+  const expert = useUser360Section(userId, "expert", { view });
   const retry = () => void expert.refetch();
 
   if (expert.isPending) {
@@ -163,7 +166,10 @@ export function ExpertTab({
         action={
           canPay ? (
             <PanelLink
-              href={expertEarningsHref(basePath, data.expertProfileId)}
+              href={forCase(
+                expertEarningsHref(basePath, data.expertProfileId),
+                view.caseId,
+              )}
             >
               Open earnings
             </PanelLink>
@@ -224,7 +230,9 @@ export function ExpertTab({
                 <ListRow
                   key={payout.id}
                   href={
-                    canOpenPayouts ? payoutHref(basePath, payout.id) : undefined
+                    canOpenPayouts
+                      ? forCase(payoutHref(basePath, payout.id), view.caseId)
+                      : undefined
                   }
                   title={formatCurrencyAmount(
                     payout.amountPaise,

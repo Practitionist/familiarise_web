@@ -247,7 +247,7 @@ describe("expireRecordings", () => {
     const scanWhere = mockRecording.findMany.mock.calls[1][0].where;
     expect(scanWhere.status).toEqual({ in: ["READY", "AVAILABLE"] });
     const orgArm = scanWhere.OR.find(
-      (arm: { organization?: unknown }) => arm.organization !== undefined,
+      (arm: { recordedAt?: unknown; OR?: unknown }) => arm.recordedAt && arm.OR,
     );
     expect(orgArm.recordedAt.lte.getTime()).toBeLessThanOrEqual(
       Date.now() - 7 * 24 * 60 * 60 * 1000,
@@ -380,11 +380,12 @@ describe("expireRecordings", () => {
       "streamRecordingRetentionDays",
     ]);
     const capArm = arms[2] as {
-      organization: unknown;
+      OR: unknown[];
       recordedAt: { lte: Date };
     };
-    expect(capArm.organization).toEqual({
-      is: { streamRecordingRetentionDays: 30 },
+    // The booking's own organisation; the plan's is proven on real rows.
+    expect(capArm.OR[0]).toEqual({
+      organization: { is: { streamRecordingRetentionDays: 30 } },
     });
     const ageDays =
       (Date.now() - capArm.recordedAt.lte.getTime()) / (24 * 60 * 60 * 1000);

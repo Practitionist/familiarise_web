@@ -25,15 +25,15 @@ import type {
  * pre-MVP reset starts from clean data, so the table is never backfilled.
  *
  * All writes are idempotent by construction (createMany skipDuplicates on the
- * (appointmentId, userId) unique, a takeover of a staff row, which is never a
- * seat, then a revive of terminal rows; guarded
+ * (appointmentId, userId) unique, then a revive of terminal rows; guarded
  * updateMany for status through `transitionParticipant`), so a checkout retry
  * or a webhook redelivery cannot 409 here.
  */
 
 export interface ParticipantEntry {
   userId: string;
-  role: ParticipantRole;
+  /** A collaborator's place is their `Collaborator` row, never a participant row. */
+  role: Exclude<ParticipantRole, "COLLABORATOR">;
   status?: ParticipantStatus;
   paymentId?: string | null;
 }
@@ -68,7 +68,7 @@ export async function recordParticipants(
   // Dedupe on userId: an expert booking their own slot as learner is
   // rejected upstream, but the join accepts one user once and so must we.
   const seen = new Set<string>();
-  // The hold this write starts: a new seat, a staff row taken over, or a released seat bought again.
+  // The hold this write starts: a new seat, or a released seat bought again.
   const holdStartedAt = opts.holdStartedAt ?? new Date();
   const data = entries
     .filter((e) => (seen.has(e.userId) ? false : (seen.add(e.userId), true)))
@@ -108,37 +108,6 @@ export async function recordParticipants(
   } else {
     await tx.appointmentParticipant.createMany({ data, skipDuplicates: true });
   }
-  // A staff row is not a seat. A seat or host entry written for its user takes
-  // the row over in any status and starts it again as a new row would be.
-  for (const row of data) {
-    if (row.role === "COLLABORATOR" || inserted?.has(row.userId)) continue;
-    const takenOver = await transitionParticipant(
-      tx,
-      { appointmentId, userId: row.userId, role: "COLLABORATOR" },
-      row.status,
-      {
-        fromIn: [
-          ...LIVE_PARTICIPANT_STATUSES,
-          ...RELEASED_PARTICIPANT_STATUSES,
-        ],
-        data: {
-          role: row.role,
-          paymentId: row.paymentId,
-          organizationId: row.organizationId,
-          refundWindowHours: null,
-          sessionsPurchased: null,
-          sessionsSold: [],
-          createdAt: holdStartedAt,
-          holdStartedAt,
-        },
-      },
-    );
-    // A learner seat that took over a staff row starts its history as a new seat would.
-    if (takenOver > 0 && registration && row.role === "LEARNER") {
-      inserted?.add(row.userId);
-      await recordTakeoverRegistration(tx, appointmentId, row, registration);
-    }
-  }
   // A seat released earlier (CANCELLED/REFUNDED) and bought again is the same
   // (appointmentId, userId) row, so skipDuplicates alone would leave it dead.
   // The revive is the one edge out of a released status, so it widens the
@@ -171,33 +140,6 @@ export async function recordParticipants(
       },
     );
   }
-}
-
-/** The `registered` SEAT row of a learner seat that took over a staff row on a free registration. */
-async function recordTakeoverRegistration(
-  tx: SeatTx,
-  appointmentId: string,
-  row: { userId: string; status: ParticipantStatus },
-  registration: SeatRegistration,
-): Promise<void> {
-  if (row.status === "HELD") return;
-  const seat = await tx.appointmentParticipant.findFirst({
-    where: { appointmentId, userId: row.userId },
-    select: { id: true },
-  });
-  if (!seat) return;
-  await appendSeatHistory(
-    tx,
-    [
-      {
-        participantId: seat.id,
-        appointmentId,
-        fromStatus: HISTORY_FROM_CREATED,
-        toStatus: row.status,
-      },
-    ],
-    { reason: "registered", actorUserId: registration.actorUserId },
-  );
 }
 
 /** Statuses under which a participant row still holds its seat. The seat is per
@@ -267,7 +209,7 @@ export function liveParticipant(
   };
 }
 
-/** A live learner seat. The host's row and a staff row are never one. */
+/** A live learner seat. The host's row is never one. */
 export function liveLearnerSeat(): Prisma.AppointmentParticipantWhereInput {
   return { ...liveParticipant(), role: "LEARNER" };
 }
@@ -285,14 +227,6 @@ export function learnerSeatForVerdict(): Prisma.AppointmentParticipantWhereInput
     ],
   };
 }
-
-/**
- * A collaborator's own participant row is history: it opens no room or chat
- * and counts as nobody. Gates and counts spread this into their seat filter.
- */
-export const NOT_COLLABORATOR_ROW = {
-  role: { not: "COLLABORATOR" },
-} satisfies Prisma.AppointmentParticipantWhereInput;
 
 /** An account that may sign in: not erased, not banned, and past the end of any suspension. */
 export const accountInStanding = () =>

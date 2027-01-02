@@ -57,9 +57,6 @@ describe("listRecordingsScoped: plan-wide webinar recordings", () => {
     expect(shared).toBeDefined();
     const seat =
       shared?.webinar.webinarPlan.webinars.some.appointment.participants.some;
-    expect(seat).toEqual({
-      ...paidParticipant("u-1"),
-      role: { not: "COLLABORATOR" },
-    });
+    expect(seat).toEqual(paidParticipant("u-1"));
   });
 });
