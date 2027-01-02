@@ -227,6 +227,7 @@ async function loadUploadGates(
   where: { id: string } | { appointmentId: string },
 ) {
   const stored = await db.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where,
     select: uploadGateSelect,
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
