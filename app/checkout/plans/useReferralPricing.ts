@@ -36,8 +36,9 @@ export function useReferralPricing(
     },
   });
   let status: LoadStatus = "loading";
-  if (data || !expertProfileId) status = "loaded";
-  else if (isError) status = "failed";
+  // A failed refresh keeps the older offers, which may no longer be true.
+  if (isError) status = "failed";
+  else if (data || !expertProfileId) status = "loaded";
   return { data: data ?? null, status, retry: refetch };
 }
 

@@ -121,6 +121,11 @@ describe("a product whose price was raised after the page loaded", () => {
     expect((await sold.json()).data.amount).toBe(94_400);
   });
 
+  it("is refused when it is one paisa more than shown", async () => {
+    const { press, quote } = await onThePage(50_000);
+    expect((await press(quote.totalPaise - 1)).status).toBe(409);
+  });
+
   it("sells at the lower price when it fell", async () => {
     const { id, press, quote } = await onThePage(50_000);
     await prisma.digitalProduct.update({

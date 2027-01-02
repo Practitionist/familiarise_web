@@ -16,7 +16,6 @@ import {
 } from "@/lib/payments/core/razorpay";
 import { orderTimeoutAnswer } from "@/lib/payments/core/order-timeout-answer";
 import { savedCardCustomerId } from "@/lib/payments/core/saved-card-customer";
-import { exceedsShownTotal } from "@/lib/payments/checkout/shown-total";
 import { deriveDigitalProductCharge } from "@/lib/payments/pricing/digital-product-price";
 import type { digitalProductChargeNotesSchema } from "@/lib/payments/webhooks/digital-product-purchase";
 import { ownProductNotice } from "@/lib/digital-products/constants";
@@ -101,7 +100,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         : null,
     ]);
 
-    if (exceedsShownTotal(derived.amount, acknowledged.data.shownTotalPaise)) {
+    // The page showed our own whole-paise quote, so even one paisa more is a new price.
+    const { shownTotalPaise } = acknowledged.data;
+    if (shownTotalPaise !== undefined && derived.amount > shownTotalPaise) {
       return NextResponse.json(
         {
           error: `The price is now ${formatCurrencyAmount(derived.amount, "INR")}. You have not been charged.`,
