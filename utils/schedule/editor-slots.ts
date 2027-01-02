@@ -126,7 +126,10 @@ export const customWindowsToSlots = (
       }
       const startDate = new Date(window.startsAt);
       const endDate = new Date(window.endsAt);
-      if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      if (
+        Number.isNaN(startDate.getTime()) ||
+        Number.isNaN(endDate.getTime())
+      ) {
         console.warn(
           "Invalid date in custom slot:",
           window.startsAt,
