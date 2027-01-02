@@ -71,7 +71,7 @@ const cls = {
     id: "c-1",
     status: "SCHEDULED",
     schedulingTimezone: "Asia/Kolkata",
-    classPlan: { sessionsPerWeek: 2 },
+    classPlan: { sessionsPerWeek: 2, totalSessions: 2 },
   },
   participants: [{ role: "LEARNER" }],
   occurrences: [session(1, LATER), session(2, "2099-03-12T06:00:00.000Z")],
@@ -168,7 +168,7 @@ describe("the organisation's Move", () => {
                 retimeDeadlineAt: LATER,
                 startsAt: LATER,
               }
-            : { sessions: [], movesLeft: 2 },
+            : { sessions: [], added: [], movesLeft: 2 },
         ),
       );
   });
@@ -231,5 +231,29 @@ describe("the organisation's Move", () => {
     expect(JSON.parse(posted()[0][1].body)).toEqual({
       moves: [{ occurrenceId: "s2", startsAt: "2099-03-20T06:00:00.000Z" }],
     });
+  });
+
+  it("offers new dates for a class that still owes some, even with no session ahead to move", () => {
+    const owing = {
+      ...cls,
+      class: {
+        ...cls.class,
+        classPlan: { sessionsPerWeek: 2, totalSessions: 4 },
+      },
+      occurrences: [
+        {
+          ...session(1, "2099-02-10T06:00:00.000Z"),
+          completionStatus: "COMPLETED",
+        },
+        {
+          ...session(2, "2099-02-12T06:00:00.000Z"),
+          completionStatus: "COMPLETED",
+        },
+      ],
+    };
+    show(orgEventMove(owing, NOW));
+    expect(screen.getByRole("button", { name: "Add dates" })).toBeEnabled();
+    expect(screen.getByText(/Add dates instead/)).toBeVisible();
+    expect(orgEventMove({ ...owing, class: cls.class }, NOW)).toBeNull();
   });
 });

@@ -142,7 +142,7 @@ export function dueClassOf(row: ClassRow, now: Date): DueClass | null {
     totalSessions: classPlan.totalSessions,
     undated,
     lastDate: lastAhead ? new Date(lastAhead) : null,
-    url: `${getAppUrl()}/dashboard/expert/${encodeURIComponent(host.id)}/appointments/${encodeURIComponent(appointment.id)}/timings`,
+    url: `${getAppUrl()}/dashboard/expert/${encodeURIComponent(host.id)}/appointments/${encodeURIComponent(appointment.id)}`,
     claimKey: `${row.id}:${stage}:${last}`,
     claimExpiresAt: new Date(
       (row.schedulingPeriodEndsAt ?? now).getTime() + CLAIM_KEPT_MS,

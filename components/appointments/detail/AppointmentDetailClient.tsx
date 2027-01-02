@@ -48,7 +48,10 @@ import type {
   AppointmentChatTarget,
   OverflowItem,
 } from "@/lib/appointments/adapter";
-import { hostClassCountLine } from "@/lib/appointments/class-progress";
+import {
+  hostClassCountLine,
+  undatedSessions,
+} from "@/lib/appointments/class-progress";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
   presentationNames,
@@ -106,6 +109,7 @@ import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
 import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
+import { AddClassDatesButton } from "./AddClassDatesButton";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
 import { ClassEndedEarly, EndClassEarly } from "./EndClassEarly";
@@ -971,6 +975,25 @@ export function AppointmentDetailClient({
         onMoved={refreshDetail}
       />
     ) : null;
+  // A sold class with sessions that have no date yet gets them here; an unsold one in Set times.
+  const addDates =
+    role === "expert" &&
+    classControls &&
+    classRow?.status === "SCHEDULED" &&
+    (vm.raw.liveSeats ?? 0) > 0 &&
+    vm.expertProfileId &&
+    undatedSessions(
+      detail.appointment.occurrences,
+      classRow.classPlan?.totalSessions ?? 0,
+    ) > 0 ? (
+      <AddClassDatesButton
+        appointmentId={appointmentId}
+        classId={classRow.id}
+        expertProfileId={vm.expertProfileId}
+        sessionsPerWeek={classRow.classPlan?.sessionsPerWeek ?? 1}
+        onAdded={refreshDetail}
+      />
+    ) : null;
   const sessionsCard = !soleSession && (
     <Panel
       padded
@@ -980,9 +1003,10 @@ export function AppointmentDetailClient({
           : "Sessions"
       }
     >
-      {(scheduleActions || seriesMove) && (
+      {(scheduleActions || seriesMove || addDates) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {scheduleActions}
+          {addDates}
           {seriesMove}
         </div>
       )}

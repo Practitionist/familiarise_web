@@ -50,40 +50,62 @@ import {
 } from "./SessionConfirmDialog";
 import type { SessionRowAction } from "./SessionSchedule";
 
-const MovedSessionsSchema = z.object({
+const ShareSchema = z
+  .object({
+    amountPaise: z.number(),
+    cancelledPaise: z.number().optional(),
+    credit: z.boolean(),
+    toOrganisation: z.literal(true).optional(),
+    taken: z.enum(["refunded", "pending", "owed"]).nullable(),
+  })
+  .nullable();
+const ChangedSessionsSchema = z.object({
   sessions: z.array(
     z.object({
       occurrenceId: z.string(),
       movedFrom: z.string(),
-      share: z
-        .object({
-          amountPaise: z.number(),
-          cancelledPaise: z.number().optional(),
-          credit: z.boolean(),
-          taken: z.enum(["refunded", "pending", "owed"]).nullable(),
-        })
-        .nullable(),
+      share: ShareSchema,
+    }),
+  ),
+  /** The dates the host added after the sale. */
+  added: z.array(
+    z.object({
+      occurrenceId: z.string(),
+      outsideUsualDays: z.boolean(),
+      giveBackUntil: z.string().nullable(),
+      share: ShareSchema,
     }),
   ),
 });
 const MoveAnswerSchema = z.object({ attendeesWithClash: z.number() });
 
+const ORGANISATION_TAKEN_WORDS = {
+  refunded: "returned to your organisation",
+  pending: "on its way back to your organisation",
+  owed: "due back to your organisation, not sent yet",
+} as const;
 const TAKEN_WORDS = {
   refunded: "returned to you",
   pending: "refund on its way",
   owed: "refund due, not sent yet",
 } as const;
 
-type Share = { amountPaise: number; cancelledPaise?: number; credit: boolean };
+type Share = {
+  amountPaise: number;
+  cancelledPaise?: number;
+  credit: boolean;
+  /** An organisation paid for the seat, so its money goes back there. */
+  toOrganisation?: true;
+};
 /** What a learner gets back for one session, in words. */
 const shareWords = (share: Share) =>
   share.credit
     ? "this session's credit"
     : formatCurrencyAmount(share.amountPaise, SETTLEMENT_CURRENCY);
 
-/** The offer and its dialog: the credit, the money, or for a charge not paid yet how much less it is. */
-function shareOffer(share: Share, on: string) {
-  const rest = `for the session on ${on}. You keep your seat for the other sessions. You can do this until the session starts, and it can't be undone.`;
+/** The offer and its dialog: the credit, the money and who gets it, or for a charge not paid yet how much less it is. */
+function shareOffer(share: Share, on: string, until: string) {
+  const rest = `for the session on ${on}. You keep your seat for the other sessions. You can do this until ${until}, and it can't be undone.`;
   if (share.cancelledPaise) {
     const less = formatCurrencyAmount(
       share.cancelledPaise,
@@ -98,6 +120,15 @@ function shareOffer(share: Share, on: string) {
     };
   }
   const words = shareWords(share);
+  if (share.toOrganisation) {
+    return {
+      label: "Can't make it? Give this session back",
+      title: "Give this session back?",
+      body: `${words} goes back to the organisation that paid for your seat ${rest}`,
+      confirmLabel: "Give it back",
+      done: "This session's money is on its way back to your organisation",
+    };
+  }
   return share.credit
     ? {
         label: `Can't make it? Get ${words} back`,
@@ -121,13 +152,15 @@ function takenNote(share: Share & { taken: keyof typeof TAKEN_WORDS }): string {
   if (share.cancelledPaise) {
     return `${formatCurrencyAmount(share.cancelledPaise, SETTLEMENT_CURRENCY)} taken off your extra charge`;
   }
-  return `${shareWords(share)} ${TAKEN_WORDS[share.taken]}`;
+  const words = share.toOrganisation ? ORGANISATION_TAKEN_WORDS : TAKEN_WORDS;
+  return `${shareWords(share)} ${words[share.taken]}`;
 }
 
 /**
  * "Move this session" on a sold class. The host picks its new time, may add
  * other sessions to the same move, and reads what changes before saving; a learner who bought before the move sees the
- * old time and may take that session's share back until it starts.
+ * old time and may take that session's share back until it starts. A date the host added says so, and a learner who may
+ * give it back does it here until the deadline of its notice.
  */
 export function useClassSessionMoves({
   appointmentId,
@@ -154,7 +187,7 @@ export function useClassSessionMoves({
   onChanged: () => void;
 }>): {
   rowActions: (occurrenceId: string) => SessionRowAction[];
-  /** "Moved from …" on a session the host moved. */
+  /** "Moved from …" on a session the host moved, "New date" on one they added. */
   rowNote: (occurrenceId: string) => string | null;
   /** Shown while the moved sessions can't be read, with a retry. */
   problem: ReactNode;
@@ -178,10 +211,20 @@ export function useClassSessionMoves({
     queryFn: async () => {
       const response = await fetchWithIdentity(url);
       if (!response.ok) throw new Error("Couldn't load the moved sessions.");
-      return MovedSessionsSchema.parse(await response.json()).sessions;
+      const changed = ChangedSessionsSchema.parse(await response.json());
+      return [...changed.sessions, ...changed.added];
     },
   });
-  const movedById = new Map(moved.data?.map((m) => [m.occurrenceId, m]));
+  const movedById = new Map(
+    moved.data?.flatMap((m) =>
+      "movedFrom" in m ? [[m.occurrenceId, m] as const] : [],
+    ),
+  );
+  const addedById = new Map(
+    moved.data?.flatMap((a) =>
+      "outsideUsualDays" in a ? [[a.occurrenceId, a] as const] : [],
+    ),
+  );
   const numbers = useMemo(() => storedSessionNumbers(sessions), [sessions]);
   const when = (d: Date | string) =>
     formatForViewer(toDate(d), viewer, "EEE d MMM, h:mm a");
@@ -283,9 +326,16 @@ export function useClassSessionMoves({
     ];
   };
   const learnerActions = (s: ClassSessionRow): SessionRowAction[] => {
-    const share = movedById.get(s.id)?.share;
+    const added = addedById.get(s.id);
+    const share = movedById.get(s.id)?.share ?? added?.share;
     if (!share || share.taken) return [];
-    const { label, done, ...dialog } = shareOffer(share, when(s.startsAt));
+    const { label, done, ...dialog } = shareOffer(
+      share,
+      when(s.startsAt),
+      added?.giveBackUntil && !movedById.has(s.id)
+        ? when(added.giveBackUntil)
+        : "the session starts",
+    );
     return [
       {
         key: "give-up-session",
@@ -304,9 +354,22 @@ export function useClassSessionMoves({
     if (!session) return [];
     return role === "expert" ? hostActions(session) : learnerActions(session);
   };
+  const addedNote = (occurrenceId: string): string | null => {
+    const row = addedById.get(occurrenceId);
+    if (!row) return null;
+    const taken = row.share?.taken;
+    return [
+      "New date",
+      ...(row.outsideUsualDays ? ["not one of the class's usual days"] : []),
+      ...(row.share && taken ? [takenNote({ ...row.share, taken })] : []),
+      ...(row.share && !taken && row.giveBackUntil
+        ? [`you can give it back until ${when(row.giveBackUntil)}`]
+        : []),
+    ].join(" · ");
+  };
   const rowNote = (occurrenceId: string): string | null => {
     const row = movedById.get(occurrenceId);
-    if (!row) return null;
+    if (!row) return addedNote(occurrenceId);
     const from = `Moved from ${when(row.movedFrom)}`;
     const taken = row.share?.taken;
     return row.share && taken

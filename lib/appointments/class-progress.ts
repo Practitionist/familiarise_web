@@ -31,6 +31,30 @@ export function classProgress(
   return { total, scheduled, toPlace: total - scheduled };
 }
 
+/** How many of a class's planned sessions have no date: a session and its make-up share a number, and a cancelled one keeps its own. */
+export function undatedSessions(
+  rows: readonly {
+    ordinal: number;
+    isTentative?: boolean | null;
+    completionStatus?: string | null;
+    hostCancelledAt?: Date | string | null;
+    deletedAt?: Date | string | null;
+  }[],
+  planSessions: number,
+): number {
+  const dated = new Set(
+    rows
+      .filter(
+        (row) =>
+          !row.isTentative &&
+          !row.deletedAt &&
+          (!isDeadOccurrence(row) || row.hostCancelledAt),
+      )
+      .map((row) => row.ordinal),
+  );
+  return Math.max(0, planSessions - dated.size);
+}
+
 /** The days of a class's first and last session, each with its year when they differ; null while it has none. */
 export function classRunDays(
   starts: readonly (Date | string | number)[],

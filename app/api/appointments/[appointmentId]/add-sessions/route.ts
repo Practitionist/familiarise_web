@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
 
 import { withIdempotency } from "@/lib/api/idempotency";
 import {
@@ -12,11 +11,7 @@ import {
 } from "@/lib/booking/class-session-add";
 import { MOVES_SHOWN } from "@/lib/booking/session-moves";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
-
-// A notice lists at most this many dates, and it must name every one.
-const BodySchema = z.object({
-  starts: z.array(z.string().datetime()).min(1).max(MOVES_SHOWN),
-});
+import { AddClassDatesSchema } from "@/schemas/class-dates";
 
 /** GET: what the host's "Add dates" opens with, for the same people who may add them. */
 export async function GET(
@@ -56,7 +51,7 @@ export async function POST(
           failed: "Couldn't add the dates. Try again in a moment.",
         },
         async () => {
-          const body = BodySchema.safeParse(rawBody);
+          const body = AddClassDatesSchema.safeParse(rawBody);
           if (!body.success) {
             return NextResponse.json(
               {

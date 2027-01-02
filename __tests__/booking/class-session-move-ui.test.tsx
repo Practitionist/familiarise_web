@@ -20,6 +20,12 @@ let mockMoved: {
   movedFrom: string;
   share: Share | null;
 }[] = vi.hoisted(() => []);
+let mockAdded: {
+  occurrenceId: string;
+  outsideUsualDays: boolean;
+  giveBackUntil: string | null;
+  share: (Share & { toOrganisation?: true }) | null;
+}[] = vi.hoisted(() => []);
 const mockFetch = vi.hoisted(() =>
   vi.fn(async function (_url: string, init?: RequestInit) {
     return {
@@ -27,7 +33,7 @@ const mockFetch = vi.hoisted(() =>
       json: async () =>
         init?.method === "POST"
           ? { attendeesWithClash: 0 }
-          : { sessions: mockMoved },
+          : { sessions: mockMoved, added: mockAdded },
     };
   }),
 );
@@ -150,6 +156,7 @@ const posted = () =>
 beforeEach(() => {
   mockFetch.mockClear();
   mockMoved = [];
+  mockAdded = [];
   mockReadFails = false;
   mockPick = "2099-03-11T06:00:00.000Z";
 });
@@ -451,6 +458,70 @@ describe("the learner", () => {
     offer({ amountPaise: 100_000, credit: false, taken });
     await waitFor(() =>
       expect(screen.getByTestId("s2").textContent).toMatch(words),
+    );
+    expect(action("s2")).toBeNull();
+  });
+});
+
+describe("a date the host added", () => {
+  const added = (edit: Partial<(typeof mockAdded)[number]> = {}) => {
+    mockAdded = [
+      {
+        occurrenceId: "s2",
+        outsideUsualDays: true,
+        giveBackUntil: "2099-03-03T12:30:00.000Z",
+        share: { amountPaise: 100_000, credit: false, taken: null },
+        ...edit,
+      },
+    ];
+    show({ role: "learner" });
+  };
+
+  it("says it is not a usual day, and goes back for the shown refund until the notice's deadline", async () => {
+    added();
+    const button = await screen.findByRole("button", {
+      name: /^Can't make it\? Get ₹1,000(\.00)? back$/,
+    });
+    const note = screen.getByTestId("s2").textContent ?? "";
+    expect(note).toContain("New date · not one of the class's usual days");
+    expect(note).toMatch(/give it back until Tue 3 Mar/);
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/You can do this until Tue 3 Mar/);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Get ₹1,000(\.00)? back$/ }),
+    );
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(
+      GiveUpSessionSchema.parse(JSON.parse(String(posted()[0][1]?.body))),
+    ).toMatchObject({ amountPaise: 100_000, credit: false });
+  });
+
+  it("names the organisation that gets the money back for a seat it paid for", async () => {
+    added({
+      share: {
+        amountPaise: 118_000,
+        credit: false,
+        toOrganisation: true,
+        taken: null,
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Can't make it? Give this session back",
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(
+      /₹1,180(\.00)? goes back to the organisation that paid for your seat/,
+    );
+    expect(dialog.textContent).not.toContain("back to you");
+  });
+
+  it("offers nothing when it suits the learner or the time is over", async () => {
+    added({ outsideUsualDays: false, giveBackUntil: null, share: null });
+    await waitFor(() =>
+      expect(screen.getByTestId("s2").textContent).toBe("New date"),
     );
     expect(action("s2")).toBeNull();
   });
