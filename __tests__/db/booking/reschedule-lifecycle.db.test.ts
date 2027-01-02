@@ -1,14 +1,15 @@
 /**
  * The 1:1 reschedule machine through its real doors: "any time works" opens a
- * preference-only request that holds the one-open reservation and records the
- * parent's origin, so a second release waits, expiry and withdrawal restore
- * exactly what moved, and a restored request costs no reschedule.
+ * preference-only request that holds the one-open reservation, so a second one
+ * waits, and a request that moved nothing costs no reschedule. A move an older
+ * build opened, which released its session first, is still put back or parked.
  */
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
+import { asReleasedFirst } from "./harness-moves";
 
 const sessionUser = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
@@ -40,14 +41,6 @@ vi.mock("../../../lib/novu/service", async () =>
     )
   ).noopModule(),
 );
-
-const releasedNotice = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/booking/reschedule-outcome-notice", async () => ({
-  ...(await vi.importActual<
-    typeof import("../../../lib/booking/reschedule-outcome-notice")
-  >("../../../lib/booking/reschedule-outcome-notice")),
-  notifyLapsedProposalReleased: (...a: unknown[]) => releasedNotice(...a),
-}));
 
 const poison = vi.hoisted(() => new Set<string>());
 vi.mock("../../../lib/booking/reschedule-restore", async () => {
@@ -150,7 +143,7 @@ async function bookingState(appointmentId: string, consultationId: string) {
 }
 
 describe("1:1 reschedule lifecycle on the database", () => {
-  it("'any time works' opens a preference-only request that the expiry sweep restores", async () => {
+  it("'any time works' opens a preference-only request that the expiry sweep closes, the session on all along", async () => {
     const { booking } = await paidConsultation();
     const res = await post(reschedule, "/reschedule", booking.appointmentId);
     expect(res.status).toBe(200);
@@ -160,15 +153,16 @@ describe("1:1 reschedule lifecycle on the database", () => {
       booking.appointmentId,
       booking.consultationId!,
     );
-    expect(released.status).toBe("PENDING");
+    expect(released.status).toBe("APPROVED");
     expect(released.occurrences).toEqual([
-      { completionStatus: "RESCHEDULED", isTentative: true },
+      { completionStatus: "SCHEDULED", isTentative: false },
     ]);
     expect(released.requests).toEqual([
       {
         status: "PENDING_REVIEW",
         openForAppointmentId: booking.appointmentId,
-        originStatus: "APPROVED",
+        // Nothing was moved, so there is no status to put back.
+        originStatus: null,
         _count: { proposedTimes: 0 },
       },
     ]);
@@ -199,11 +193,32 @@ describe("1:1 reschedule lifecycle on the database", () => {
     expect(expired.restoredAt).not.toBeNull();
   });
 
-  it("a lapse whose original time was taken keeps the session released, and both parties are told", async () => {
-    const { host, booking, startsAt } = await paidConsultation();
+  it("a session an older build released is put back when its move lapses", async () => {
+    const { booking } = await paidConsultation();
+    await post(reschedule, "/reschedule", booking.appointmentId);
+    await asReleasedFirst(booking.appointmentId);
+    await prisma.rescheduleRequest.updateMany({
+      where: { appointmentId: booking.appointmentId },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+
+    await expireRescheduleProposals({ maxPerRun: 25 });
+
+    await expect(
+      bookingState(booking.appointmentId, booking.consultationId!),
+    ).resolves.toMatchObject({
+      status: "APPROVED",
+      occurrences: [{ completionStatus: "SCHEDULED", isTentative: false }],
+      requests: [{ status: "EXPIRED", openForAppointmentId: null }],
+    });
+  });
+
+  it("a session an older build released, its time taken since, stays released when the move lapses, and both parties are told", async () => {
+    const { host, booking, buyer, startsAt } = await paidConsultation();
     expect(
       (await post(reschedule, "/reschedule", booking.appointmentId)).status,
     ).toBe(200);
+    await asReleasedFirst(booking.appointmentId);
     // Another buyer takes the expert's original time while the proposal is open.
     const other = await seedLearner();
     await seedOneToOne(
@@ -221,8 +236,6 @@ describe("1:1 reschedule lifecycle on the database", () => {
       where: { appointmentId: booking.appointmentId },
       data: { expiresAt: new Date(Date.now() - 60_000) },
     });
-    releasedNotice.mockClear();
-
     const run = await expireRescheduleProposals({ maxPerRun: 25 });
 
     expect(run.proposalsExpiredUnrestored).toBe(1);
@@ -238,10 +251,19 @@ describe("1:1 reschedule lifecycle on the database", () => {
       select: { id: true, status: true },
     });
     expect(request.status).toBe("EXPIRED");
-    expect(releasedNotice).toHaveBeenCalledWith(request.id, expect.any(Number));
+    const mails = await prisma.emailOutbox.findMany({
+      where: {
+        entityRef: `appointment:${booking.appointmentId}`,
+        subject: "Your consultation time was released",
+      },
+      select: { deliveryUserId: true },
+    });
+    expect(mails.map((m) => m.deliveryUserId).sort()).toEqual(
+      [host.userId, buyer.userId].sort(),
+    );
   });
 
-  it("a staff release opens one request on nobody's limit, and the expiry puts the original time back", async () => {
+  it("a staff request opens once, on nobody's limit, and the expiry leaves the session where it was", async () => {
     const { booking } = await paidConsultation();
     const staff = await seedLearner();
     sessionUser.current = {
@@ -293,7 +315,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
     });
   });
 
-  it("a release that stopped after its commit is finished by the retry, never repeated", async () => {
+  it("a request that stopped after its commit is finished by the retry, never repeated", async () => {
     const { host, booking, buyer } = await paidConsultation();
     const key = `reschedule-${randomUUID()}`;
     const send = () =>
@@ -307,23 +329,20 @@ describe("1:1 reschedule lifecycle on the database", () => {
           lockedUntilAt: new Date(Date.now() - 1_000),
         },
       });
-    const releases = () =>
-      prisma.bookingStatusHistory.count({
-        where: {
-          appointmentId: booking.appointmentId,
-          toStatus: "RESCHEDULED",
-        },
+    const requests = () =>
+      prisma.rescheduleRequest.count({
+        where: { appointmentId: booking.appointmentId },
       });
     const first = await (await send()).json();
     expect(first.outcome).toBe("RELEASED");
-    const released = await releases();
+    expect(await requests()).toBe(1);
     await crash();
 
     const retried = await send();
     expect(retried.status).toBe(200);
     expect(retried.headers.get("Idempotent-Replay")).toBeNull();
     expect(await retried.json()).toEqual(first);
-    expect(await releases()).toBe(released);
+    expect(await requests()).toBe(1);
     // The expert's email was claimed once, by the run that staged it.
     expect(
       await prisma.idempotencyRecord.count({
@@ -331,22 +350,21 @@ describe("1:1 reschedule lifecycle on the database", () => {
       }),
     ).toBe(1);
 
-    // Withdrawn since: the retry says so instead of releasing the booking again.
+    // Withdrawn since: the retry says so instead of asking again.
     await post(withdraw, "/reschedule/withdraw", booking.appointmentId);
     await crash();
     const late = await send();
     expect(late.status).toBe(409);
     expect((await late.json()).code).toBe("PROPOSAL_NOT_OPEN");
-    expect(await releases()).toBe(released);
-    const { status, requests } = await bookingState(
+    const { status, requests: opened } = await bookingState(
       booking.appointmentId,
       booking.consultationId!,
     );
     expect(status).toBe("APPROVED");
-    expect(requests).toHaveLength(1);
+    expect(opened).toHaveLength(1);
   });
 
-  it("two releases at once: one opens the request, the other is refused and nothing moves twice", async () => {
+  it("two requests at once: one opens, the other is refused", async () => {
     const { booking } = await paidConsultation();
     const answers = await Promise.all([
       post(reschedule, "/reschedule", booking.appointmentId),
@@ -361,28 +379,20 @@ describe("1:1 reschedule lifecycle on the database", () => {
       booking.consultationId!,
     );
     expect(state.requests).toHaveLength(1);
-    const releases = await prisma.bookingStatusHistory.count({
-      where: {
-        appointmentId: booking.appointmentId,
-        entity: "OCCURRENCE",
-        toStatus: "RESCHEDULED",
-      },
-    });
-    expect(releases).toBe(1);
 
-    // A later second release is refused outright while the first is open.
+    // A later second request is refused outright while the first is open.
     const again = await post(reschedule, "/reschedule", booking.appointmentId);
     expect(again.status).toBe(409);
     expect((await again.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
   });
 
-  it("restores from the recorded origin when no history row is near the request", async () => {
+  it("puts an older build's move back from the recorded origin when no history row is near the request", async () => {
     const { booking } = await paidConsultation();
     expect(
       (await post(reschedule, "/reschedule", booking.appointmentId)).status,
     ).toBe(200);
-    // A slow release: the request row lands a minute after the parent's
-    // history row, so a ±5 s timestamp join finds no origin.
+    await asReleasedFirst(booking.appointmentId);
+    // No history row lies within 5 s of the request, so only its own record says the origin.
     await prisma.rescheduleRequest.updateMany({
       where: { appointmentId: booking.appointmentId },
       data: { createdAt: new Date(Date.now() + 60_000) },
@@ -456,7 +466,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
       }),
     ]);
     expect(waiting.occurrences).toEqual([
-      { completionStatus: "RESCHEDULED", isTentative: true },
+      { completionStatus: "SCHEDULED", isTentative: false },
     ]);
 
     // A session itself inside 24 hours: the proposal lapses 15 minutes before it.
@@ -535,6 +545,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
   it("a park the database refuses leaves the transaction able to commit the ending", async () => {
     const { booking } = await paidConsultation();
     await post(reschedule, "/reschedule", booking.appointmentId);
+    await asReleasedFirst(booking.appointmentId);
     const request = await prisma.rescheduleRequest.findFirstOrThrow({
       where: { appointmentId: booking.appointmentId },
       include: {
@@ -610,8 +621,8 @@ describe("1:1 reschedule lifecycle on the database", () => {
   });
 });
 
-describe("a release spanning two plan weeks", () => {
-  it("is refused before any confirmed time moves; one week at a time works", async () => {
+describe("a move spanning two plan weeks", () => {
+  it("is refused; one week at a time works, and every session stays on", async () => {
     const host = await seedHost();
     const buyer = await seedLearner();
     const first = hoursAhead(24 * 3);
@@ -654,7 +665,7 @@ describe("a release spanning two plan weeks", () => {
       expertProfileId: null,
       name: "Buyer",
     };
-    const live = () =>
+    const booked = () =>
       prisma.appointmentOccurrence.count({
         where: {
           appointmentId: booking.appointmentId,
@@ -669,7 +680,6 @@ describe("a release spanning two plan weeks", () => {
       code: "RELEASE_ONE_WEEK",
       error: RELEASE_ONE_WEEK_MESSAGE,
     });
-    expect(await live()).toBe(2);
     expect(
       await prisma.rescheduleRequest.count({
         where: { appointmentId: booking.appointmentId },
@@ -680,6 +690,6 @@ describe("a release spanning two plan weeks", () => {
       slotIds: [booking.occurrenceId],
     });
     expect(one.status).toBe(200);
-    expect(await live()).toBe(1);
+    expect(await booked()).toBe(2);
   }, 60_000);
 });

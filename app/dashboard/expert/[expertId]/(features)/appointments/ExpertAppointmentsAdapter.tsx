@@ -131,6 +131,7 @@ function canPlaceRemaining(vm: AppointmentVM, expertId: string): boolean {
     isApprovedStatus(vm.status) &&
     vm.bucket !== "cancelled" &&
     vm.needsActionReason !== "NEEDS_RESCHEDULING" &&
+    !vm.reschedule &&
     vm.expertProfileId === expertId &&
     (vm.sessionsToPlace ?? 0) > 0
   );
@@ -151,6 +152,8 @@ function canOfferReschedule(
     !inactive &&
     rescheduleStatusOk(vm.kind, vm.status) &&
     !timingsOk &&
+    // One open move at a time: this one is answered or withdrawn first.
+    !vm.reschedule &&
     occurrencesAllowReschedule(rawOccurrences) &&
     rescheduleReleasable(rawOccurrences, new Date(), {
       agreedShortNotice: allowsAgreedShortNotice(vm.kind),

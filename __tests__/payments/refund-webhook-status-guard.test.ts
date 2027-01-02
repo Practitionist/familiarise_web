@@ -305,6 +305,8 @@ function txStub() {
             : null;
         },
       ),
+      // Nothing here was paid by bank.
+      findMany: vi.fn(async () => []),
       // The reservation a refund's notes name, while it still holds its placeholder id.
       findFirst: vi.fn(
         async ({ where }: { where: { id: string; amountPaise: number } }) =>

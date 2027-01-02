@@ -67,9 +67,7 @@ export async function resolvePriorPlanEnd(
   learnerProfileId: string,
   planId: string,
 ): Promise<Date | null> {
-  if (!renewsMentorshipId || typeof tx.mentorship?.findUnique !== "function") {
-    return null;
-  }
+  if (!renewsMentorshipId) return null;
   const priorSub = await tx.mentorship.findUnique({
     where: { id: renewsMentorshipId },
     select: {

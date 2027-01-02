@@ -156,13 +156,13 @@ Each side may move a trial **once** (`MAX_TRIAL_RESCHEDULES_PER_SIDE`), through 
 
 - **Who and when.** Only the learner or the expert (403 `TRIAL_PARTY_ONLY`, even for an organisation operator, who may cancel but not move). The trial must be `SCHEDULED`, and the old and new times both at least 24 hours away. A booking with a live pay link cannot be moved (409 `PAY_LINK_LIVE`).
 - **Always a named time.** A trial has no allocator, so the request must carry the new window (400 `PROPOSAL_REQUIRED`), and no surface offers "Set times" on a trial.
-- **Confirming.** `confirmTrialProposal` (`lib/booking/trial-reschedule.ts`) moves the released session in one transaction after checking length, lead, open hours and both calendars. A learner's proposal confirms at once if it passes, and otherwise is withdrawn with 409 `TIMES_TAKEN` or `TIME_NOT_BOOKABLE`. An expert's proposal waits for the learner to accept or decline.
-- **While a move is open** the session is released (`RESCHEDULED`, tentative) and the trial stays `SCHEDULED`.
-- **Restoring.** Decline, withdraw and expiry put the session back and stamp `restoredAt`, so the request costs no move. A cancel declines an open request in its own commit.
-- **Left without a time.** If the old time was taken meanwhile, the session cannot be put back. Unless someone places it, the trial ends `CANCELLED` 7 days after that (`endParkedTrials`, `lib/trials/parked-trial.ts`, run by `expire-unpaid-trials`). Whatever was paid is owed back in full in the same commit, both people are told, and the learner may book that expert again. The expert gets a strike only if they started the move.
+- **Confirming.** `confirmTrialProposal` (`lib/booking/trial-reschedule.ts`) moves the session in one transaction after checking length, lead, open hours and both calendars. A learner's proposal confirms at once if it passes, and otherwise is withdrawn with 409 `TIMES_TAKEN` or `TIME_NOT_BOOKABLE`. An expert's proposal waits for the learner to accept or decline.
+- **While a move is open** the session keeps its time, confirmed and joinable, and the trial stays `SCHEDULED`.
+- **Any other ending.** Decline, withdraw and expiry change nothing and stamp `restoredAt`, so the request costs no move. A cancel declines an open request in its own commit.
+- **Left without a time.** Only a move opened [before sessions kept their time](./07-rescheduling-flow.md#moves-opened-by-an-older-build) can lose the old one. Unless someone places it, the trial ends `CANCELLED` 7 days after that (`endParkedTrials`, `lib/trials/parked-trial.ts`, run by `expire-unpaid-trials`). Whatever was paid is owed back in full in the same commit, both people are told, and the learner may book that expert again. The expert gets a strike only if they started the move.
 - **Caps.** A second move by the learner answers 422 `MAX_RESCHEDULES_EXCEEDED`, by the expert 409 `EXPERT_RESCHEDULE_CAP`.
 
-**Example.** Priya's free trial is Friday 10:00 IST. On Monday she moves it to Saturday 11:00, which is free, so it confirms at once. On Wednesday Hannah proposes Saturday 15:00 and Priya declines, so the trial returns to 11:00 and Hannah has not used her move.
+**Example.** Priya's free trial is Friday 10:00 IST. On Monday she moves it to Saturday 11:00, which is free, so it confirms at once. On Wednesday Hannah proposes Saturday 15:00 and Priya declines, so the trial stays at 11:00 and Hannah has not used her move.
 
 ## 7. Completion and conversion
 

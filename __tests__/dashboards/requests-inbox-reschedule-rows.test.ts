@@ -1,5 +1,5 @@
 /**
- * A booking a reschedule put back to PENDING is never a request to decline:
+ * A booking someone asked to move is never a request to decline:
  * the client's proposal is accepted (or placed) or turned down to keep the
  * original time, the expert's own proposal waits on the client and can
  * only be withdrawn, and the row's clock is the proposal's own expiry.
@@ -47,10 +47,15 @@ import {
 type MockPrisma = Parameters<typeof serveInboxFixture>[0];
 const viewer = { zone: "Asia/Kolkata", own: true };
 
-async function rowFor(...args: Parameters<typeof movingConsultation>) {
+let releasedFirst = false;
+
+async function rowFor(
+  by: Parameters<typeof movingConsultation>[0],
+  withTimes: boolean,
+) {
   const m = prisma as unknown as MockPrisma;
   serveInboxFixture(m);
-  const c = serve([movingConsultation(...args)]);
+  const c = serve([movingConsultation(by, withTimes, releasedFirst)]);
   m.consultation.findMany.mockImplementation(c.findMany);
   m.consultation.count.mockImplementation(c.count);
   const { rows } = await readRequestsInbox({
@@ -88,7 +93,14 @@ const factsOf = (row: InboxRowInput, zone: ViewerZone) =>
 const whenOf = (row: InboxRowInput, zone: ViewerZone) =>
   factsOf(row, zone)[0]?.value;
 
-describe("Requests inbox rows for a booking being moved", () => {
+describe.each([
+  ["this build, the session still booked", false],
+  ["an older build, the session released", true],
+])("Requests inbox rows for a move opened by %s", (_build, released) => {
+  beforeEach(() => {
+    releasedFirst = released;
+  });
+
   it("the client's proposal with times: Accept, or keep the original — never Decline", async () => {
     const row = await rowFor("LEARNER", true);
     expect(actionsOf(row)).toEqual({

@@ -45,6 +45,8 @@ it("restores the hold tentative and the confirmed session firm", async () => {
       updateMany: vi.fn(),
     },
     payment: { count: vi.fn(async () => 0) },
+    // Rows an older build released for the move.
+    appointmentOccurrence: { findMany: vi.fn(async () => [{ id: "r-1" }]) },
   };
 
   const restored = await restoreRescheduledBooking(
@@ -60,7 +62,7 @@ it("restores the hold tentative and the confirmed session firm", async () => {
     { actorUserId: "u-1", reason: "reschedule withdrawn", op: "test" },
   );
 
-  expect(restored).toBe(2);
+  expect(restored).toEqual({ restored: 2, gone: 0 });
   expect(
     transitionOccurrenceCompletion.mock.calls.map(([, args]) => args),
   ).toEqual([
@@ -93,6 +95,8 @@ it("a hold paid for since the release comes back confirmed", async () => {
       updateMany: vi.fn(),
     },
     payment: { count: vi.fn(async () => 1) },
+    // Rows an older build released for the move.
+    appointmentOccurrence: { findMany: vi.fn(async () => [{ id: "r-1" }]) },
   };
   await restoreRescheduledBooking(
     tx as unknown as Tx,
@@ -128,6 +132,8 @@ it("on a booking under a payment dispute, puts nothing back: the released sessio
       updateMany,
     },
     payment: { count: vi.fn(async () => 0) },
+    // Rows an older build released for the move.
+    appointmentOccurrence: { findMany: vi.fn(async () => [{ id: "r-1" }]) },
   };
 
   const restored = await restoreRescheduledBooking(
@@ -143,7 +149,7 @@ it("on a booking under a payment dispute, puts nothing back: the released sessio
     { actorUserId: null, reason: "Proposal lapsed", op: "test" },
   );
 
-  expect(restored).toBe(0);
+  expect(restored).toEqual({ restored: 0, gone: 0 });
   expect(
     transitionOccurrenceCompletion.mock.calls.map(([, args]) => args),
   ).toEqual([

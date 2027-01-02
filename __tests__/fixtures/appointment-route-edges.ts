@@ -1,7 +1,7 @@
 /**
  * Imported for its effect, ahead of the appointment reschedule and cancel
  * routes: request headers, the rate limits, the booking locks (each lock runs
- * its body at once) and the session read are doubles.
+ * its body at once), a lapsed move's ending and the session read are doubles.
  */
 import { vi } from "vitest";
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -41,6 +41,10 @@ vi.mock("../../utils/appointmentlock", async () => {
     }),
   };
 });
+// No earlier move is past its deadline.
+vi.mock("../../lib/booking/reschedule-lapse", () => ({
+  settleLapsedProposal: vi.fn(async () => false),
+}));
 vi.mock("../../lib/auth-server", () => ({
   getSession: vi.fn(),
 }));
