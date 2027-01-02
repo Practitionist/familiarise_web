@@ -78,9 +78,9 @@ function isExpert(viewer: PreferenceViewer): boolean {
   return personasOf(viewer).includes("EXPERT");
 }
 
-/** Quiet hours are read by the planning reminder (`lib/booking/week-nudge.ts`), the daily seats-sold bell (`lib/booking/seats-sold-summary.ts`) and the class-dates reminder (`lib/booking/class-dates-low.ts`). */
+/** Quiet hours are read by the planning reminder (`lib/booking/week-nudge.ts`), the daily seats-sold bell (`lib/booking/seats-sold-summary.ts`), the class-dates reminder (`lib/booking/class-dates-low.ts`) and a learner's follow-ups (`lib/booking/learner-follow-ups.ts`). */
 export function showsQuietHours(viewer: PreferenceViewer): boolean {
-  return isExpert(viewer);
+  return isExpert(viewer) || personasOf(viewer).includes("LEARNER");
 }
 
 function reaches(audience: NoticeAudience, viewer: PreferenceViewer): boolean {

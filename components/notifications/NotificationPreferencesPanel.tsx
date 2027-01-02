@@ -498,8 +498,8 @@ export function NotificationPreferencesPanel() {
           <PanelRows>
             <SwitchRow
               id="notification-quietHoursEnabled"
-              label="Hold planning reminders"
-              description="The reminder to schedule plan sessions, by email and in the bell, waits until these hours end. Nothing else is delayed."
+              label="Hold reminders"
+              description="Reminders about your plans and classes, and a request for a review, wait until these hours end. Nothing else is delayed."
               checked={prefs.quietHoursEnabled}
               disabled={childDisabled("quietHoursEnabled")}
               onCheckedChange={(checked) =>

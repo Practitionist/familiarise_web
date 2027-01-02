@@ -368,7 +368,7 @@ Updates any subset of the preferences. The settings panel sends one key per chan
 - `quietHoursTimezone` must be a zone the runtime's `Intl` knows (`isValidTimeZone` in `lib/time/viewer-zone.ts`); `"Mars/Olympus_Mons"` is refused.
 - The quiet window may not start and end at the same minute. When both sides are sent the schema checks them; when only one is sent the route compares it with the stored other side, or that side's default. So with nothing stored, `{"quietHoursStart": "08:00"}` is refused, because the default end is 08:00.
 
-**Quiet hours**: the `quietHours*` fields hold only the expert's planning reminder (`lib/booking/week-nudge.ts`) the seats-sold bell and the class-dates reminder; no other notification waits for them.
+**Quiet hours**: the `quietHours*` fields hold only the expert's planning reminder (`lib/booking/week-nudge.ts`), the seats-sold bell, the class-dates reminder and a learner's plan and review notices; no other notification waits for them.
 
 **Side effect**: None. The row is the only copy of the preferences; the bell and email gates read it at stage and send time, so the change applies to the next notification. Nothing is written to Novu.
 
