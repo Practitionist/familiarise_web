@@ -30,6 +30,7 @@ import { POST as share } from "@/app/api/admin/refunds/unrecorded-share/route";
 import { POST as closeShare } from "@/app/api/admin/refunds/unrecorded-share/close/route";
 import { POST as liftHold } from "@/app/api/admin/earnings/top-up-hold/route";
 import { POST as feeSent } from "@/app/api/admin/dispute-fee-credits/route";
+import { POST as refundByBank } from "@/app/api/admin/refunds/by-bank/route";
 import { POST as creditSent } from "@/app/api/admin/invoice-credits/route";
 import { POST as settleReceivable } from "@/app/api/admin/gateway-receivables/route";
 import { POST as deduction } from "@/app/api/admin/disputes/[disputeId]/deduction/route";
@@ -532,6 +533,55 @@ describe("the refunds left for a person", () => {
       bankReference: "HDFC0001234567",
       sentOn: "2026-12-02",
     });
+  });
+
+  it("records a refund paid to the payer's own account, once they are said to have asked for it", async () => {
+    openNeeds(
+      [
+        need("stuck-owed-refund", {
+          byBank: {
+            paymentId: PAY,
+            name: "Priya Anderson",
+            amountPaise: 100_000,
+          },
+        }),
+      ],
+      { "POST /api/admin/refunds/by-bank": {} },
+    );
+    await waitFor(() =>
+      expect(screen.getByText("I sent it")).toBeInTheDocument(),
+    );
+    press("I sent it");
+    type("Bank reference (UTR)", "HDFC0001234567");
+    type("Date you sent it", "2026-12-02");
+    type("Reason", "paid to the UPI ID they gave us");
+    const box = await dialog();
+    expect(
+      box.getByRole("button", { name: "I sent ₹1,000.00" }),
+    ).toBeDisabled();
+    fireEvent.click(box.getByRole("checkbox"));
+    await confirm("I sent ₹1,000.00");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(refundByBank).parse(sent()[0].body)).toMatchObject({
+      paymentId: PAY,
+      amountPaise: 100_000,
+      bankReference: "HDFC0001234567",
+      sentOn: "2026-12-02",
+      payerAsked: true,
+    });
+  });
+
+  it("offers no way to pay a refund that is still on its way at Razorpay", async () => {
+    openNeeds([
+      need("slow-refund", { details: "Payment pay_1, refund rfnd_1" }),
+    ]);
+    await waitFor(() =>
+      expect(
+        screen.getByText("Payment pay_1, refund rfnd_1"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("I sent it")).toBeNull();
+    expect(screen.queryByText("Refund it")).toBeNull();
   });
 
   it("lifts a paid top-up's hold, and closes a credit nobody is owed", async () => {

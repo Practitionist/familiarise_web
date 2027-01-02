@@ -204,6 +204,37 @@ const mockNotifyFailed = notifyRefundFailed as Mock;
 
 const HOUR = 60 * 60 * 1000;
 
+/** The last attempt of a refund the payment owes, with no try left. */
+const failedRow = (id: string) => {
+  const attempt = {
+    id,
+    dedupeKey: null,
+    amountPaise: 1000,
+    status: "FAILED",
+    purpose: null,
+    createdAt: new Date(),
+    metadata: {},
+  };
+  return {
+    ...attempt,
+    paymentId: "pay_1",
+    reason: null,
+    failureReason: null,
+    failedAt: null,
+    payment: {
+      userId: "user_1",
+      organizationId: null,
+      amountPaise: 1000,
+      description: null,
+      refundOwedKey: "cancel:appt:pay_1",
+      refundOwedAt: new Date(0),
+      refundOwedAttempts: 3,
+      disputes: [],
+      refunds: [attempt],
+    },
+  };
+};
+
 /** A stale placeholder row as the reconcile core's selector sees it. */
 interface PlaceholderRow {
   id: string;
@@ -898,26 +929,18 @@ describe("reconcilePendingRefunds — no live client past 24h", () => {
 // door that reconciles also pages the payer of a FAILED refund exactly once.
 describe("reconcilePendingRefunds — failed-refund notice", () => {
   test("pages the payer of an un-notified FAILED refund after reconciling", async () => {
+    const row = failedRow("row_failed");
+    refundTable.findUnique.mockResolvedValue(row);
     refundTable.findMany
       .mockResolvedValueOnce([]) // placeholder pass
       .mockResolvedValueOnce([]) // real-id pass
-      .mockResolvedValueOnce([
-        {
-          id: "row_failed",
-          paymentId: "pay_1",
-          amountPaise: 10_000,
-          currency: "INR",
-          metadata: {},
-          failureReason: null,
-          failedAt: null,
-          payment: { userId: "user_1", organizationId: null },
-        },
-      ]);
+      .mockResolvedValueOnce([]) // slow refunds
+      .mockResolvedValueOnce([row]);
 
     await reconcilePendingRefunds();
 
-    expect(refundTable.findMany).toHaveBeenCalledTimes(3);
-    expect(refundTable.findMany.mock.calls[2][0]).toMatchObject({
+    expect(refundTable.findMany).toHaveBeenCalledTimes(4);
+    expect(refundTable.findMany.mock.calls[3][0]).toMatchObject({
       where: { status: "FAILED", failedNotifiedAt: null },
     });
     expect(refundTable.updateMany).toHaveBeenCalledWith(
@@ -927,7 +950,7 @@ describe("reconcilePendingRefunds — failed-refund notice", () => {
     );
     expect(mockNotifyFailed).toHaveBeenCalledWith(
       "user_1",
-      expect.objectContaining({ amount: 10_000 }),
+      expect.objectContaining({ amount: 1_000 }),
       expect.objectContaining({
         tx: expect.anything(),
         entityRef: "refund:row_failed",
@@ -1043,16 +1066,8 @@ describe("bounded refund polling and durable failure notices", () => {
   });
 
   test("overlapping full and notification runs stage one failure notice even without a job lease", async () => {
-    const row = {
-      id: "failed_overlap",
-      paymentId: "pay_1",
-      amountPaise: 1000,
-      currency: "INR",
-      metadata: {},
-      failureReason: null,
-      failedAt: null,
-      payment: { userId: "user_1", organizationId: null },
-    };
+    const row = failedRow("failed_overlap");
+    refundTable.findUnique.mockResolvedValue(row);
     refundTable.findMany.mockImplementation(
       async (q: { where: { status: string } }) =>
         q.where.status === "FAILED" ? [row] : [],
@@ -1074,16 +1089,8 @@ describe("bounded refund polling and durable failure notices", () => {
     refundTable.updateMany.mockResolvedValue({ count: 1 });
   });
   test("a staging crash rolls back the claim and a new invocation can deliver the notice", async () => {
-    const row = {
-      id: "failed_crash",
-      paymentId: "pay_1",
-      amountPaise: 1000,
-      currency: "INR",
-      metadata: {},
-      failureReason: null,
-      failedAt: null,
-      payment: { userId: "user_1", organizationId: null },
-    };
+    const row = failedRow("failed_crash");
+    refundTable.findUnique.mockResolvedValue(row);
     let claimed = false;
     refundTable.findMany.mockImplementation(async () => (claimed ? [] : [row]));
     refundTable.updateMany.mockImplementation(async () => {
@@ -1206,6 +1213,8 @@ describe("reconcilePendingRefunds — placeholder superseded by a webhook row", 
 });
 
 test("notice staging failure preserves completed polling counters and returns an unsuccessful summary", async () => {
+  const row = failedRow("failed-notice");
+  refundTable.findUnique.mockResolvedValue(row);
   refundTable.findMany
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([
@@ -1218,18 +1227,8 @@ test("notice staging failure preserves completed polling counters and returns an
         payment: { paymentGateway: "RAZORPAY" },
       },
     ])
-    .mockResolvedValueOnce([
-      {
-        id: "failed-notice",
-        paymentId: "pay_1",
-        amountPaise: 1000,
-        currency: "INR",
-        metadata: {},
-        failureReason: null,
-        failedAt: null,
-        payment: { userId: "user_1", organizationId: null },
-      },
-    ]);
+    .mockResolvedValueOnce([]) // slow refunds
+    .mockResolvedValueOnce([row]);
   mockGet.mockResolvedValueOnce({ status: "PENDING" });
   vi.mocked(stageRefundFailedEmail, { deep: true }).mockRejectedValueOnce(
     new Error("notice staging unavailable"),

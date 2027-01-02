@@ -43,6 +43,8 @@ export interface PaymentIntent {
 // Refund Types
 // ============================================================================
 
+export type RefundSpeed = "normal" | "optimum";
+
 export interface RefundParams {
   paymentIntentId: string; // Original payment ID
   /** The `pay_…` capture that confirmed the payment; without it, the order must hold exactly one capture. */
@@ -63,6 +65,8 @@ export interface RefundParams {
   idempotencyKey: string;
   /** Razorpay refund `receipt`: unique per gateway payment, so a second refund carrying it is refused. */
   receipt?: string;
+  /** `optimum` asks for an instant refund, falling back to normal; normal when absent. */
+  speed?: RefundSpeed;
   /** The currency the capture was taken in, which the gateway's answer must name; INR when absent. */
   expectedCurrency?: string;
   /** The caller reports a failed refund once per run, network faults included, so the client does not. */
@@ -74,6 +78,10 @@ export interface RefundResult {
   amount: number;
   currency: string;
   status: RefundStatus;
+  /** The gateway's own word, when it is a status nobody has mapped. */
+  unknownStatus?: string;
+  /** The bank's own reference (ARN, RRN or UTR), once it has one. */
+  bankReference?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -176,12 +184,16 @@ export class RefundError extends Error {
 /** Razorpay answered 404: these keys hold no such payment or order, so no retry can refund it. */
 export const GATEWAY_NOT_FOUND = "GATEWAY_NOT_FOUND";
 
+/** The gateway will never refund this payment: it is over six months old, and its method takes no instant refund. */
+export const REFUND_TOO_OLD = "REFUND_TOO_OLD";
+
 /**
  * Refusals that prove no gateway refund was created: our own pre-call checks
  * and the gateway's 4xx validation class. Anything else (timeout, 5xx, an
  * in-flight or reused idempotency key) may have moved money.
  */
 const DEFINITIVE_REFUND_REFUSAL_CODES = new Set([
+  REFUND_TOO_OLD,
   "NO_PAYMENT_FOUND",
   "NOT_CAPTURED",
   "CAPTURE_AMBIGUOUS",

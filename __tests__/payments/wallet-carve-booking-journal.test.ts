@@ -142,6 +142,9 @@ function makeWorld(legPaise: number) {
       findUnique: vi.fn().mockResolvedValue(null),
     },
     orgMembership: { findFirst: vi.fn().mockResolvedValue(null) },
+    billingAccount: {
+      findUnique: vi.fn().mockResolvedValue({ fundingSource: "WALLET" }),
+    },
     organization: {
       findUnique: vi
         .fn()

@@ -217,7 +217,11 @@ async function refundTx(
       } satisfies Prisma.InputJsonObject,
     },
   });
-  await clearOwedMarkerSettledBy(tx, paymentId, input.dedupeKey ?? null);
+  await clearOwedMarkerSettledBy(
+    tx,
+    paymentId,
+    input.dedupeKey ? [input.dedupeKey] : [],
+  );
   const seat = await settleRefundSeatTx(tx, row.id, {
     actorUserId: input.initiatedByUserId,
   });

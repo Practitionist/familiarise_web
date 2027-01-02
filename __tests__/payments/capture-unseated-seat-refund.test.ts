@@ -162,6 +162,7 @@ const txStub = await vi.hoisted(async () => ({
     updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   },
   systemEvent: { findFirst: systemEventFindFirst },
+  parkedCapture: { findFirst: vi.fn().mockResolvedValue(null) },
   webinar: { findUnique: webinarFindUnique, updateMany: webinarUpdateMany },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   chatChannelDirtyMark: { createMany: vi.fn() },
