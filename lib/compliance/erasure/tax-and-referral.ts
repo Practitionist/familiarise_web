@@ -20,7 +20,7 @@ async function hasTaxHistory(tx: Tx, userId: string): Promise<boolean> {
         refunds: { none: {} },
         appointment: {
           participants: {
-            some: { userId, role: { in: ["EXPERT", "COLLABORATOR"] } },
+            some: { userId, role: "EXPERT" },
           },
         },
       },

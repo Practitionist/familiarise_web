@@ -7,10 +7,7 @@
 import type { Prisma, ModerationReportType } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { resolveCanonicalMeetingChannel } from "@/lib/meetings/mirror-room-chat";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
 import { formatReportReference } from "@/lib/moderation/report-reference";
@@ -59,7 +56,7 @@ export function bookingPartyWhere(
     OR: [
       {
         participants: {
-          some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+          some: liveParticipant(userId),
         },
       },
       {

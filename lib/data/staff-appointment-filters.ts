@@ -104,7 +104,6 @@ export function buildStatusWhere(
     return {
       OR: [
         { consultation: { status: "APPROVED_PENDING_PAYMENT" } },
-        { mentorship: { status: "APPROVED_PENDING_PAYMENT" } },
         { trial: { status: "AWAITING_PAYMENT" } },
       ],
     };

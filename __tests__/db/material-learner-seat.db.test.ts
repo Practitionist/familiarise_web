@@ -1,7 +1,7 @@
 /**
  * The learner seat rule on real Postgres: a webinar plan's material opens for
  * a paid learner, the current owner and an accepted co-host, and not for a
- * previous owner's host row or a former co-host's collaborator row; erasure's
+ * previous owner's host row; erasure's
  * "a learner can still read" predicate agrees on each of those rows.
  */
 import { describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ async function learnerEntitled(planId: string): Promise<boolean> {
 }
 
 describe("the learner seat rule", () => {
-  it("admits a paid learner, the owner and an accepted co-host, and no stale host or collaborator row", async () => {
+  it("admits a paid learner, the owner and an accepted co-host, and no stale host row", async () => {
     const webinar = await seedWebinar({ capacity: 10 });
     const previousOwner = webinar.host;
     const owner = await seedHost();
@@ -36,15 +36,6 @@ describe("the learner seat rule", () => {
     await prisma.webinarPlan.update({
       where: { id: webinar.planId },
       data: { expertProfileId: owner.expertProfileId },
-    });
-    const formerCohost = await seedHost();
-    await prisma.appointmentParticipant.create({
-      data: {
-        appointmentId: webinar.appointmentId,
-        userId: formerCohost.userId,
-        role: "COLLABORATOR",
-        status: "ATTENDED",
-      },
     });
     const cohost = await seedHost();
     const invite = await prisma.collaborator.create({
@@ -72,9 +63,8 @@ describe("the learner seat rule", () => {
       },
     });
 
-    // No learner yet: only stale host and collaborator rows on the run.
+    // No learner yet: only a stale host row on the run.
     expect(await reads(previousOwner.userId, material.id)).toBe(false);
-    expect(await reads(formerCohost.userId, material.id)).toBe(false);
     expect(await learnerEntitled(webinar.planId)).toBe(false);
     expect(await reads(owner.userId, material.id)).toBe(true);
     expect(await reads(cohost.userId, material.id)).toBe(true);

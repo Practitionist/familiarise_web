@@ -4,11 +4,7 @@ import { Prisma } from "@prisma/client";
 import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-  paidParticipant,
-} from "@/lib/booking/participants";
+import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
 import {
   readSessionsReturnedToSeats,
   SESSION_REFUNDED_ROOM_MESSAGE,
@@ -361,7 +357,6 @@ export async function resolveMeetingAccess(
     where: {
       appointmentId: seatBooking.id,
       ...(isGroupEvent ? paidParticipant(userId) : liveParticipant(userId)),
-      ...NOT_COLLABORATOR_ROW,
     },
     select: { id: true },
   });

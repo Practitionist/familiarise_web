@@ -14,10 +14,7 @@ import { getSession } from "@/lib/auth-server";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { streamLogger } from "@/lib/stream-logger";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export async function GET(req: NextRequest) {
@@ -136,7 +133,7 @@ export async function GET(req: NextRequest) {
             where: {
               appointment: {
                 participants: {
-                  some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+                  some: liveParticipant(userId),
                 },
               },
             },
@@ -151,7 +148,7 @@ export async function GET(req: NextRequest) {
             where: {
               appointment: {
                 participants: {
-                  some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+                  some: liveParticipant(userId),
                 },
               },
             },

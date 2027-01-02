@@ -1,5 +1,5 @@
 import { planTypeTitle } from "@/lib/labels/plan-labels";
-import { TAppointment } from "@/types/appointment";
+import type { TAppointment } from "@/types/appointment";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
   isDeadOccurrence,
@@ -26,16 +26,6 @@ function liveSlotsOf(appointment: TAppointment): TAppointment["occurrences"] {
  * Collaborator shape from Prisma when included with expertProfile.user.
  * Not all queries include collaborators, so access requires a runtime guard.
  */
-interface PlanCollaborator {
-  expertProfileId: string;
-  role: string;
-  status?: string;
-}
-
-interface PlanWithCollaborators {
-  collaborators?: PlanCollaborator[];
-}
-
 // =============================================================================
 // Collaborator Role Helpers
 // =============================================================================
@@ -43,43 +33,21 @@ interface PlanWithCollaborators {
 /**
  * Determine the collaborator role for the current expert on a webinar/class appointment.
  * Returns null for consultations/subscriptions (no collaborators) or solo events without collaborators.
- *
- * Uses PlanWithCollaborators cast + Array.isArray guard because not all Prisma
- * queries that produce TAppointment include the collaborators relation.
  */
 export function getCollaboratorRole(
   appointment: TAppointment,
   expertId: string,
 ): string | null {
-  if (appointment.appointmentType === "WEBINAR" && appointment.webinar) {
-    const plan = appointment.webinar.webinarPlan;
-    const collaborators = (plan as PlanWithCollaborators).collaborators;
-    if (plan?.expertProfileId === expertId) {
-      if (Array.isArray(collaborators) && collaborators.length > 0) {
-        return "HOST";
-      }
-      return null; // Solo event
-    }
-    if (Array.isArray(collaborators)) {
-      const collab = collaborators.find((c) => c.expertProfileId === expertId);
-      if (collab) return collab.role;
-    }
+  const plan =
+    appointment.webinar?.webinarPlan ?? appointment.class?.classPlan ?? null;
+  if (!plan) return null;
+  if (plan.expertProfileId === expertId) {
+    return plan.collaborators?.length ? "HOST" : null;
   }
-  if (appointment.appointmentType === "CLASS" && appointment.class) {
-    const plan = appointment.class.classPlan;
-    const collaborators = (plan as PlanWithCollaborators).collaborators;
-    if (plan?.expertProfileId === expertId) {
-      if (Array.isArray(collaborators) && collaborators.length > 0) {
-        return "HOST";
-      }
-      return null;
-    }
-    if (Array.isArray(collaborators)) {
-      const collab = collaborators.find((c) => c.expertProfileId === expertId);
-      if (collab) return collab.role;
-    }
-  }
-  return null;
+  return (
+    plan.collaborators?.find((c) => c.expertProfileId === expertId)?.role ??
+    null
+  );
 }
 
 /** Get the CSS class for a collaborator role badge */
@@ -371,9 +339,9 @@ export const getAppointmentStatus = (
 };
 
 // Sort appointments by start time
-export const sortAppointmentsByStartTime = (
-  appointments: TAppointment[],
-): TAppointment[] => {
+export const sortAppointmentsByStartTime = <Row extends TAppointment>(
+  appointments: Row[],
+): Row[] => {
   return [...appointments].sort((a, b) => {
     const aTime = getStartTime(a);
     const bTime = getStartTime(b);
@@ -385,10 +353,10 @@ export const sortAppointmentsByStartTime = (
 };
 
 // Filter upcoming appointments
-export const getUpcomingAppointments = (
-  appointments: TAppointment[],
+export const getUpcomingAppointments = <Row extends TAppointment>(
+  appointments: Row[],
   referenceDate: Date = new Date(),
-): TAppointment[] => {
+): Row[] => {
   // Drop dead/tentative rows up front (B7) so neither the expansion below nor
   // the per-appointment checks can resurrect a released or unconfirmed slot.
   // An appointment whose rows ALL died (every session cancelled or
@@ -436,10 +404,10 @@ export const getUpcomingAppointments = (
 };
 
 // Group recurring appointments
-export const groupRecurringAppointments = (
-  appointments: TAppointment[],
-): { [key: string]: TAppointment[] } => {
-  const groups: { [key: string]: TAppointment[] } = {};
+export const groupRecurringAppointments = <Row extends TAppointment>(
+  appointments: Row[],
+): { [key: string]: Row[] } => {
+  const groups: { [key: string]: Row[] } = {};
 
   // Group appointments by their type (subscription/class/single)
   appointments.forEach((appointment) => {

@@ -69,7 +69,7 @@ type RequestKind = "consultation" | "mentorship";
 
 /** Which writer ends the booking, chosen from its status in the transaction. */
 type Arm =
-  | { kind: "approved"; request: RequestKind; id: string }
+  | { kind: "approved"; id: string }
   | { kind: "hold"; request: RequestKind; id: string }
   | { kind: "trial"; id: string }
   | { kind: "seat" }
@@ -109,7 +109,7 @@ function requestArm(
   if (row.requestedBy.userId !== userId) return null;
   if (moving) return { kind: "none" };
   if (row.status === "APPROVED_PENDING_PAYMENT")
-    return { kind: "approved", request, id: row.id };
+    return { kind: "approved", id: row.id };
   if (row.status === "PENDING" && row.bookingSource === "DIRECT_CHECKOUT")
     return { kind: "hold", request, id: row.id };
   return { kind: "none" };
@@ -234,7 +234,7 @@ async function endBooking(
   switch (arm.kind) {
     case "approved": {
       const out = await lapseApprovedRequest(tx, {
-        kind: arm.request,
+        kind: "consultation",
         id: arm.id,
         reason: REQUESTED_AGAIN_REASON,
         actorUserId: userId,

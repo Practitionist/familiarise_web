@@ -52,6 +52,7 @@ import {
 } from "@/lib/stream/recording-consent";
 import { stageAndSendRecordingReadyNotifications } from "@/lib/stream/recording-handlers";
 import {
+  planRetentionOrgSelect,
   retentionOccurrenceSelect,
   sessionRetentionDeadline,
 } from "@/lib/stream/recording-retention";
@@ -102,7 +103,7 @@ const planSelect = {
   expertProfileId: true,
   recordingEnabled: true,
   title: true,
-  organizationId: true,
+  ...planRetentionOrgSelect,
   expertProfile: { select: { user: { select: { name: true } } } },
 } satisfies Prisma.ConsultationPlanSelect;
 
@@ -367,7 +368,6 @@ function retentionOf(
       startsAt: row.startsAt,
       meetingEndedAt: row.meeting?.endedAt ?? null,
       occurrence: row,
-      organizationId: row.appointment.organizationId,
       orgRetentionDays:
         row.appointment.organization?.streamRecordingRetentionDays ?? null,
     },

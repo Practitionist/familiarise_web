@@ -7,10 +7,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { Prisma } from "@prisma/client";
 import { transformNestedPlanTopics } from "@/lib/topics";
 import {
@@ -36,7 +33,7 @@ const webinarInclude = {
     include: {
       // Read for the seat count only: the ids are dropped before the answer.
       participants: {
-        where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+        where: liveParticipant(),
         select: { userId: true },
       },
       occurrences: {
@@ -227,7 +224,7 @@ async function getClassParticipantCounts(
         appointment: {
           select: {
             participants: {
-              where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+              where: liveParticipant(),
               select: { userId: true },
             },
           },

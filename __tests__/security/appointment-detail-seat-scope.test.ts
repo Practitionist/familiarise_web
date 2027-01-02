@@ -32,13 +32,11 @@ vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
 }));
 
-type SeatWhere = { userId?: string; role?: { not?: string } } | undefined;
+type SeatWhere = { userId?: string } | undefined;
 
 const SEATS = [
   { userId: "buyer-a", role: "LEARNER" },
   { userId: "buyer-b", role: "LEARNER" },
-  // Written while this expert was on the team; the collaboration has ended.
-  { userId: "former-user", role: "COLLABORATOR" },
 ];
 const PROFILES: Record<string, string> = {
   "host-user": "host-profile",
@@ -55,11 +53,7 @@ const TEAM: Record<
 };
 
 const seats = (where: SeatWhere) =>
-  SEATS.filter(
-    (s) =>
-      (!where?.userId || where.userId === s.userId) &&
-      (!where?.role?.not || where.role.not !== s.role),
-  );
+  SEATS.filter((s) => !where?.userId || where.userId === s.userId);
 
 function seedWebinar(organizationId: string | null = null) {
   mockSeatScopeDb.webinarPlan.findUnique.mockResolvedValue({
@@ -186,7 +180,7 @@ describe("appointment detail seat scope", () => {
     expect(data).not.toHaveProperty("payment");
   });
 
-  it("a former collaborator's old participant row opens nothing", async () => {
+  it("a former collaborator opens nothing", async () => {
     seedWebinar();
     const { status } = await readAs("former-user");
     expect(status).toBe(403);

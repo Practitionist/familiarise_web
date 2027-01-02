@@ -590,9 +590,5 @@ describe("planner GET projects expertProfile", () => {
     const body = await res.json();
     expect(body.data.participantCounts["w-1"]).toBe(2);
     expect(body.data.webinars[0].appointment.participants).toEqual([]);
-    const [webinarQuery] = db.webinar.findMany.mock.calls[0];
-    expect(
-      webinarQuery.include.appointment.include.participants.where,
-    ).toMatchObject({ role: { not: "COLLABORATOR" } });
   });
 });

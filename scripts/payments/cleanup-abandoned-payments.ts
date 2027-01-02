@@ -199,36 +199,18 @@ type LapsedLinkPlan = {
  *   (already moved, or in another status), with nothing written.
  */
 async function expireLapsedPayLink(
-  tx: Pick<
-    Tx,
-    | "appointmentOccurrence"
-    | "consultation"
-    | "mentorship"
-    | "bookingStatusHistory"
-  >,
-  kind: "consultation" | "mentorship",
+  tx: Pick<Tx, "consultation" | "bookingStatusHistory">,
   id: string,
 ): Promise<boolean> {
   const unpaid = {
     payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   } as const;
   try {
-    switch (kind) {
-      case "consultation":
-        await transitionConsultationRequest(tx, {
-          where: { id, appointment: unpaid },
-          to: AppointmentStatus.EXPIRED,
-          fromIn: [AppointmentStatus.APPROVED_PENDING_PAYMENT],
-        });
-        break;
-      case "mentorship":
-        await transitionMentorshipRequest(tx, {
-          where: { id, appointment: unpaid },
-          to: AppointmentStatus.EXPIRED,
-          fromIn: [AppointmentStatus.APPROVED_PENDING_PAYMENT],
-        });
-        break;
-    }
+    await transitionConsultationRequest(tx, {
+      where: { id, appointment: unpaid },
+      to: AppointmentStatus.EXPIRED,
+      fromIn: [AppointmentStatus.APPROVED_PENDING_PAYMENT],
+    });
     return true;
   } catch (error) {
     if (!(error instanceof IllegalTransitionError)) throw error;
@@ -238,7 +220,6 @@ async function expireLapsedPayLink(
 
 /** The learner's notice for a lapsed link; sent by the caller after commit. */
 function lapsedLinkNotice(
-  kind: "consultation" | "mentorship",
   request: LapsedLinkRequest,
   plan: LapsedLinkPlan,
   appointment: {
@@ -255,9 +236,8 @@ function lapsedLinkNotice(
     learnerUserId: learner.id,
     learnerName: learner.name ?? "Learner",
     expertName: plan?.expertProfile?.user?.name ?? "Expert",
-    planTitle:
-      plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
-    appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
+    planTitle: plan?.title ?? "Consultation",
+    appointmentType: "CONSULTATION",
     startsAt: appointment.occurrences[0]?.startsAt ?? null,
     reason: PAY_LINK_LAPSED_REASON,
   };
@@ -296,12 +276,7 @@ function abandonedInclude(paymentWhere: Prisma.PaymentWhereInput) {
         consultationPlan: LAPSED_LINK_PLAN_SELECT,
       },
     },
-    mentorship: {
-      include: {
-        ...LAPSED_LINK_PARTIES,
-        mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
-      },
-    },
+    mentorship: true,
     webinar: true,
     class: true,
     occurrences: true,
@@ -731,17 +706,10 @@ async function expireRequestAndReleaseSlots(
 
   // #1703 D2 — a lapsed pay-link is claimed by the narrow CAS first, so the
   // learner's notice is tied to that win whichever pass got here.
-  const request = appointment.consultation ?? appointment.mentorship;
+  const request = appointment.consultation;
   let notice: RequestExpiredNotice | null = null;
-  if (request && (await expireLapsedPayLink(tx, kind, request.id))) {
-    notice = lapsedLinkNotice(
-      kind,
-      request,
-      appointment.consultation?.consultationPlan ??
-        appointment.mentorship?.mentorshipPlan ??
-        null,
-      appointment,
-    );
+  if (request && (await expireLapsedPayLink(tx, request.id))) {
+    notice = lapsedLinkNotice(request, request.consultationPlan, appointment);
   } else if (appointment.consultation) {
     // The cohort's money predicate is repeated in the CAS WHERE, like the
     // approval and stale-pending arms. Status alone is not enough: the include
@@ -1143,83 +1111,50 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
   );
 
   try {
-    // Both request kinds stuck in APPROVED_PENDING_PAYMENT with a lapsed
-    // PENDING payment; a placeholder mentorship appointment has no
-    // tentative occurrence, so the abandoned-holds pass never sees it.
+    // 1:1 requests stuck in APPROVED_PENDING_PAYMENT with a lapsed PENDING payment.
     const lapsedAppointment = {
       include: {
         payments: { where: { paymentStatus: PaymentStatus.PENDING } },
         occurrences: true,
       },
     } as const;
-    // One bite size bounds each read, split across the two kinds; undefined
-    // reads both cohorts whole, once.
+    // `limit` bounds each bite; undefined reads the cohort whole, once.
     const liveSkips: string[] = [];
-    const perKind =
-      opts.limit === undefined ? undefined : Math.ceil(opts.limit / 2);
-    const seenConsultations: string[] = [];
-    const seenMentorships: string[] = [];
-    // A zero share of the bite reads nothing; an empty page could never end the loop.
-    while (perKind !== 0 && !pastDeadline()) {
-      const lapsedWhere = lapsedApprovalRequestWhere(new Date());
-      const [expiredConsultations, expiredMentorships] = await Promise.all([
-        prisma.consultation.findMany({
-          take: perKind,
-          // Oldest-first with an id tie-break: a bounded run drains the tail too.
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          where: { ...lapsedWhere, ...unseen(seenConsultations) },
-          include: {
-            appointment: lapsedAppointment,
-            // What the learner's expiry notice names.
-            ...LAPSED_LINK_PARTIES,
-            consultationPlan: LAPSED_LINK_PLAN_SELECT,
-          },
-        }),
-        prisma.mentorship.findMany({
-          take: perKind,
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          where: { ...lapsedWhere, ...unseen(seenMentorships) },
-          include: {
-            appointment: lapsedAppointment,
-            ...LAPSED_LINK_PARTIES,
-            mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
-          },
-        }),
-      ]);
+    const seen: string[] = [];
+    // A zero bite reads nothing; an empty page could never end the loop.
+    while (opts.limit !== 0 && !pastDeadline()) {
+      const expiredConsultations = await prisma.consultation.findMany({
+        take: opts.limit,
+        // Oldest-first with an id tie-break: a bounded run drains the tail too.
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        where: { ...lapsedApprovalRequestWhere(new Date()), ...unseen(seen) },
+        include: {
+          appointment: lapsedAppointment,
+          // What the learner's expiry notice names.
+          ...LAPSED_LINK_PARTIES,
+          consultationPlan: LAPSED_LINK_PLAN_SELECT,
+        },
+      });
 
       console.log(
-        `📊 Found ${expiredConsultations.length} consultations and ${expiredMentorships.length} mentorships with a lapsed pay-link`,
+        `📊 Found ${expiredConsultations.length} consultations with a lapsed pay-link`,
       );
 
       for (const consultation of expiredConsultations) {
         if (pastDeadline()) break;
         result.totalProcessed++;
         await expireOneLapsedRequest(
-          "consultation",
           consultation,
           consultation.consultationPlan,
           result,
           liveSkips,
         );
       }
-      for (const mentorship of expiredMentorships) {
-        if (pastDeadline()) break;
-        result.totalProcessed++;
-        await expireOneLapsedRequest(
-          "mentorship",
-          mentorship,
-          mentorship.mentorshipPlan,
-          result,
-          liveSkips,
-        );
-      }
 
-      seenConsultations.push(...expiredConsultations.map((row) => row.id));
-      seenMentorships.push(...expiredMentorships.map((row) => row.id));
+      seen.push(...expiredConsultations.map((row) => row.id));
       if (
-        perKind === undefined ||
-        (expiredConsultations.length < perKind &&
-          expiredMentorships.length < perKind)
+        opts.limit === undefined ||
+        expiredConsultations.length < opts.limit
       ) {
         break;
       }
@@ -1238,7 +1173,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
   return result;
 }
 
-/** An approval request whose PENDING pay-link has lapsed (consultation or mentorship). */
+/** An approval request whose PENDING pay-link has lapsed; a mentorship is paid at checkout, so it never is one. */
 function lapsedApprovalRequestWhere(now: Date) {
   return {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
@@ -1252,7 +1187,7 @@ function lapsedApprovalRequestWhere(now: Date) {
         },
       },
     },
-  } satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
+  } satisfies Prisma.ConsultationWhereInput;
 }
 
 /**
@@ -1264,7 +1199,6 @@ function lapsedApprovalRequestWhere(now: Date) {
  * raced this sweep from being clobbered.
  */
 async function expireOneLapsedRequest(
-  kind: "consultation" | "mentorship",
   request: LapsedLinkRequest & {
     appointment:
       | (PayingAppointment & {
@@ -1295,7 +1229,7 @@ async function expireOneLapsedRequest(
     }
     const outcome = await prisma.$transaction(async (tx) => {
       const { moved, holdNotices } = await lapseApprovedRequest(tx, {
-        kind,
+        kind: "consultation",
         id: request.id,
         reason: "PAYMENT_LAPSED",
         actorUserId: null,
@@ -1303,12 +1237,12 @@ async function expireOneLapsedRequest(
       });
       if (moved === 0) {
         console.log(
-          `⏭️ Skipped ${kind} ${request.id} — paid, moved or its pay link reissued since the sweep read`,
+          `⏭️ Skipped consultation ${request.id} — paid, moved or its pay link reissued since the sweep read`,
         );
         return { status: "skipped" as const, holdNotices: undefined };
       }
       console.log(
-        `✅ Reset ${kind} ${request.id} from APPROVED_PENDING_PAYMENT to EXPIRED`,
+        `✅ Reset consultation ${request.id} from APPROVED_PENDING_PAYMENT to EXPIRED`,
       );
       return { status: "cleaned" as const, holdNotices };
     });
@@ -1321,15 +1255,18 @@ async function expireOneLapsedRequest(
     await flushBackupInterestNotices(outcome.holdNotices);
     // after the commit: the learner learns the link lapsed.
     const notice = request.appointment
-      ? lapsedLinkNotice(kind, request, plan, request.appointment)
+      ? lapsedLinkNotice(request, plan, request.appointment)
       : null;
     if (notice) await notifyLearnerRequestExpired(notice);
   } catch (error) {
     result.errorCount++;
     const errorMessage = describeError(error);
-    console.error(`❌ Failed to clean up ${kind} ${request.id}:`, errorMessage);
+    console.error(
+      `❌ Failed to clean up consultation ${request.id}:`,
+      errorMessage,
+    );
     result.errors.push(
-      `${kind === "consultation" ? "Consultation" : "Mentorship"} cleanup failed for ${request.id}: ${errorMessage}`,
+      `Consultation cleanup failed for ${request.id}: ${errorMessage}`,
     );
   }
 }
@@ -1364,7 +1301,7 @@ function reminderPaymentWindowWhere(now: Date) {
   } as const;
 }
 
-/** A request whose pay-link sits in the reminder window; consultation has no tombstone. */
+/** A request whose pay-link sits in the reminder window. */
 function reminderRequestWhere(
   paymentWhere: ReturnType<typeof reminderPaymentWindowWhere>,
 ) {
@@ -1373,15 +1310,6 @@ function reminderRequestWhere(
     pendingPaymentUrl: { not: null },
     appointment: { deletedAt: null, payments: { some: paymentWhere } },
   } satisfies Prisma.ConsultationWhereInput;
-}
-
-function mentorshipReminderRequestWhere(
-  paymentWhere: ReturnType<typeof reminderPaymentWindowWhere>,
-) {
-  return {
-    ...reminderRequestWhere(paymentWhere),
-    deletedAt: null,
-  } satisfies Prisma.MentorshipWhereInput;
 }
 
 const REMINDER_PARTY_SELECT = {
@@ -1393,9 +1321,6 @@ const REMINDER_PARTY_SELECT = {
 type ReminderCandidate = {
   requestId: string;
   appointmentId: string;
-  kind: "consultation" | "mentorship";
-  /** The cohort order key, kept so the merged list keeps oldest-first. */
-  updatedAt: Date;
   pendingPaymentUrl: string;
   learner: { id: string; name: string | null; email: string | null };
   expertName: string;
@@ -1419,45 +1344,22 @@ async function findReminderCandidates(
     orderBy: { createdAt: "asc" },
     take: 1,
   } as const;
-  const [consultations, mentorships] = await Promise.all([
-    prisma.consultation.findMany({
-      take: limit,
-      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-      where: { ...reminderRequestWhere(paymentWhere), ...unseen(seen) },
-      select: {
-        id: true,
-        updatedAt: true,
-        pendingPaymentUrl: true,
-        ...REMINDER_PARTY_SELECT,
-        consultationPlan: {
-          select: {
-            expertProfile: { select: { user: { select: { name: true } } } },
-          },
+  const consultations = await prisma.consultation.findMany({
+    take: limit,
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    where: { ...reminderRequestWhere(paymentWhere), ...unseen(seen) },
+    select: {
+      id: true,
+      pendingPaymentUrl: true,
+      ...REMINDER_PARTY_SELECT,
+      consultationPlan: {
+        select: {
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
-        appointment: { select: { id: true, payments: paymentSelect } },
       },
-    }),
-    prisma.mentorship.findMany({
-      take: limit,
-      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-      where: {
-        ...mentorshipReminderRequestWhere(paymentWhere),
-        ...unseen(seen),
-      },
-      select: {
-        id: true,
-        updatedAt: true,
-        pendingPaymentUrl: true,
-        ...REMINDER_PARTY_SELECT,
-        mentorshipPlan: {
-          select: {
-            expertProfile: { select: { user: { select: { name: true } } } },
-          },
-        },
-        appointment: { select: { id: true, payments: paymentSelect } },
-      },
-    }),
-  ]);
+      appointment: { select: { id: true, payments: paymentSelect } },
+    },
+  });
 
   const candidates: ReminderCandidate[] = [];
   for (const row of consultations) {
@@ -1468,45 +1370,15 @@ async function findReminderCandidates(
     candidates.push({
       requestId: row.id,
       appointmentId: appointment.id,
-      kind: "consultation",
-      updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
       learner: row.requestedBy.user,
       expertName: row.consultationPlan.expertProfile.user.name ?? "Expert",
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }
-  for (const row of mentorships) {
-    const appointment = row.appointment;
-    if (!appointment) continue;
-    const payment = appointment.payments[0];
-    if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
-    candidates.push({
-      requestId: row.id,
-      appointmentId: appointment.id,
-      kind: "mentorship",
-      updatedAt: row.updatedAt,
-      pendingPaymentUrl: row.pendingPaymentUrl,
-      learner: row.requestedBy.user,
-      expertName: row.mentorshipPlan.expertProfile.user.name ?? "Expert",
-      payment: { ...payment, expiresAt: payment.expiresAt },
-    });
-  }
-  // Each read took `limit`; a bite is one `limit`, so the merged oldest-first
-  // list is cut once more and a later bite takes what the cut left.
-  candidates.sort((a, b) => {
-    const byTime = a.updatedAt.getTime() - b.updatedAt.getTime();
-    if (byTime !== 0) return byTime;
-    if (a.requestId === b.requestId) return 0;
-    return a.requestId < b.requestId ? -1 : 1;
-  });
-  if (limit === undefined) return { candidates, more: false };
   return {
-    candidates: candidates.slice(0, limit),
-    more:
-      consultations.length === limit ||
-      mentorships.length === limit ||
-      candidates.length > limit,
+    candidates,
+    more: limit !== undefined && consultations.length === limit,
   };
 }
 
@@ -1544,7 +1416,7 @@ async function remindApprovalPaymentsDueUnlocked(
   const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
 
   try {
-    // Request ids of both kinds: a reminded request stays in the cohort until
+    // A reminded request stays in the cohort until
     // its link is paid or lapses, so later bites must step past it.
     const seen: string[] = [];
     while (!pastDeadline()) {
@@ -1612,8 +1484,7 @@ async function remindOne(
       email: candidate.learner.email,
       name: candidate.learner.name ?? "User",
       expertName: candidate.expertName,
-      appointmentType:
-        candidate.kind === "consultation" ? "consultation" : "mentorship",
+      appointmentType: "consultation",
       amount: candidate.payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
       paymentUrl: candidate.pendingPaymentUrl,
@@ -1633,8 +1504,7 @@ async function remindOne(
           amount: candidate.payment.amountPaise,
           currency: SETTLEMENT_CURRENCY,
           expertName: candidate.expertName,
-          appointmentType:
-            candidate.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
+          appointmentType: "CONSULTATION",
           paymentUrl: candidate.pendingPaymentUrl,
           expiresAt: candidate.payment.expiresAt,
           reminder: true,
@@ -1650,7 +1520,7 @@ async function remindOne(
     } else {
       result.errorCount++;
       result.errors.push(
-        `Reminder for ${candidate.kind} ${candidate.requestId} ${
+        `Reminder for consultation ${candidate.requestId} ${
           sent.success ? "sent without its guard row" : "did not send"
         }`,
       );
@@ -1659,7 +1529,7 @@ async function remindOne(
     result.errorCount++;
     const errorMessage = describeError(error);
     result.errors.push(
-      `Reminder failed for ${candidate.kind} ${candidate.requestId}: ${errorMessage}`,
+      `Reminder failed for consultation ${candidate.requestId}: ${errorMessage}`,
     );
   }
 }
@@ -1690,16 +1560,5 @@ export async function hasAbandonedPaymentWork(
     },
     select: { id: true },
   });
-  if (consultation) return true;
-  if (outOfTime()) return true;
-  const mentorship = await db.mentorship.findFirst({
-    where: {
-      OR: [
-        lapsedApprovalRequestWhere(now),
-        mentorshipReminderRequestWhere(reminderWindow),
-      ],
-    },
-    select: { id: true },
-  });
-  return mentorship !== null;
+  return consultation !== null;
 }

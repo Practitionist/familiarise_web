@@ -1,10 +1,6 @@
 import prisma from "@/lib/prisma";
 import { withExtraSessions } from "@/lib/booking/extra-sessions";
-import {
-  accountInStanding,
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { accountInStanding, liveParticipant } from "@/lib/booking/participants";
 import {
   livePlanAppointmentsWhere,
   planWhere,
@@ -83,7 +79,6 @@ async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
   const seats = await prisma.appointmentParticipant.findMany({
     where: {
       ...liveParticipant(userId),
-      ...NOT_COLLABORATOR_ROW,
       user: accountInStanding(),
       appointmentId: { in: rooms.map((room) => room.seatedOn) },
     },

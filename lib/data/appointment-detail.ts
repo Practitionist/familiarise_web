@@ -18,10 +18,7 @@ import {
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
 import {
@@ -169,6 +166,7 @@ const collaboratorsInclude = {
   select: {
     role: true,
     tier: true,
+    expertProfileId: true,
     expertProfile: expertProfileSelect,
   },
 } as const;
@@ -341,7 +339,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       },
       // #1554 — the roster: every live seat holder, with display fields.
       participants: {
-        where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+        where: liveParticipant(),
         select: {
           userId: true,
           role: true,

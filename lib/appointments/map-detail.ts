@@ -10,7 +10,6 @@ import type {
   TAppointmentDetail,
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
-import type { TAppointment } from "@/types/appointment";
 import { bookingEntitlement, planStandingOf } from "./presentation-input";
 import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
@@ -317,9 +316,9 @@ export function mapAppointmentDetail(
     collaborators: facts.collaborators,
     collaboratorRole: null,
     raw: {
-      appointment: appointment as unknown as TAppointment,
+      appointment: appointment,
       rawOccurrences,
-      groupAppointments: all as unknown as TAppointment[],
+      groupAppointments: all,
       source: detail,
       // The read sends live seats only; the host's and co-hosts' rows are not buyers.
       liveSeats: group

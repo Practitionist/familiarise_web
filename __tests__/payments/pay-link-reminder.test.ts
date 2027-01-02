@@ -77,7 +77,6 @@ import { APPROVAL_PAYMENT_EXPIRATION_MS } from "../../lib/payments/constants";
 const db = prisma as unknown as {
   appointment: { findMany: Mock };
   consultation: { findMany: Mock };
-  mentorship: { findMany: Mock };
   emailOutbox: { findMany: Mock };
   __tx: {
     payment: { findUnique: Mock; updateMany: Mock };
@@ -89,7 +88,6 @@ const db = prisma as unknown as {
     };
     appointment: { updateMany: Mock };
     consultation: { findUnique: Mock; updateMany: Mock };
-    mentorship: { findUnique: Mock; updateMany: Mock };
     bookingStatusHistory: { create: Mock };
   };
 };
@@ -99,10 +97,9 @@ const inSixHours = new Date(Date.now() + 6 * 60 * 60 * 1000);
 const learner = { id: "u_learner", name: "Sam", email: "sam@x.test" };
 const expertUser = { user: { name: "Olivia" } };
 
-function reminderCandidate(id = "cons_1", ageMs = 0) {
+function reminderCandidate(id = "cons_1") {
   return {
     id,
-    updatedAt: new Date(Date.now() - ageMs),
     pendingPaymentUrl: "https://pay/1",
     requestedBy: { user: learner },
     consultationPlan: { expertProfile: expertUser },
@@ -124,7 +121,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
-  db.mentorship.findMany.mockResolvedValue([]);
   db.appointment.findMany.mockResolvedValue([]);
   db.emailOutbox.findMany.mockResolvedValue([]);
   tx.payment.findUnique.mockResolvedValue({
@@ -179,9 +175,6 @@ describe("remindApprovalPaymentsDue", () => {
     const { where } = db.consultation.findMany.mock.calls[0][0];
     expect(where).not.toHaveProperty("deletedAt");
     expect(where.appointment).toMatchObject({ deletedAt: null });
-    expect(db.mentorship.findMany.mock.calls[0][0].where).toMatchObject({
-      deletedAt: null,
-    });
   });
 
   it("a send with no guard row is an error, not a reminder", async () => {
@@ -196,31 +189,26 @@ describe("remindApprovalPaymentsDue", () => {
     expect(result.errors[0]).toMatch(/without its guard row/);
   });
 
-  it("bounds each bite by one limit across both kinds, oldest first, and a later bite takes the rest", async () => {
+  it("bounds each bite by the limit, and a later bite takes the rest", async () => {
     // Each read honours the run's seen-id exclusion, as the database does.
     const unseen =
       <T extends { id: string }>(rows: T[]) =>
-      async (args: { where: { id?: { notIn: string[] } } }) =>
-        rows.filter((row) => !(args.where.id?.notIn ?? []).includes(row.id));
+      async (args: { take?: number; where: { id?: { notIn: string[] } } }) =>
+        rows
+          .filter((row) => !(args.where.id?.notIn ?? []).includes(row.id))
+          .slice(0, args.take);
     db.consultation.findMany.mockImplementation(
       unseen([
-        reminderCandidate("cons_new", 1000),
-        reminderCandidate("cons_old", 3000),
-      ]),
-    );
-    db.mentorship.findMany.mockImplementation(
-      unseen([
-        {
-          ...reminderCandidate("sub_mid", 2000),
-          mentorshipPlan: { expertProfile: expertUser },
-        },
+        reminderCandidate("cons_1"),
+        reminderCandidate("cons_2"),
+        reminderCandidate("cons_3"),
       ]),
     );
     const result = await remindApprovalPaymentsDue({ limit: 2 });
     expect(result.totalProcessed).toBe(3);
     expect(
       mockSendPaymentLinkEmail.mock.calls.map((c) => c[0].paymentId),
-    ).toEqual(["pay_cons_old", "pay_sub_mid", "pay_cons_new"]);
+    ).toEqual(["pay_cons_1", "pay_cons_2", "pay_cons_3"]);
   });
 
   it("never reminds after payment or after expiry", async () => {
@@ -282,82 +270,6 @@ describe("the 24 h expiry tells the learner", () => {
         reason: "lapsed",
       }),
     );
-  });
-
-  // a mentorship's placeholder appointment has no tentative
-  // occurrence, so only this cohort can see its lapsed link; it now EXPIREs
-  // through the same CAS and notifies on the win.
-  it("expires a mentorship's lapsed link through the shared CAS and notifies", async () => {
-    db.consultation.findMany.mockResolvedValue([]);
-    db.mentorship.findMany.mockResolvedValue([
-      {
-        id: "sub_1",
-        requestedBy: { user: learner },
-        mentorshipPlan: { title: "Plan", expertProfile: expertUser },
-        appointment: {
-          id: "apt_s1",
-          organizationId: null,
-          payments: [lapsedOrder("pay_s1")],
-          occurrences: [],
-        },
-      },
-    ]);
-    tx.mentorship.findUnique.mockResolvedValue({
-      status: "APPROVED_PENDING_PAYMENT",
-      appointment: { id: "apt_s1", deletedAt: null },
-    });
-    tx.mentorship.updateMany.mockResolvedValue({ count: 1 });
-    tx.bookingStatusHistory.create.mockResolvedValue({});
-    tx.appointmentOccurrence.findMany.mockResolvedValue([]);
-    tx.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
-    tx.payment.updateMany.mockResolvedValue({ count: 1 });
-
-    const result = await cleanupExpiredApprovalPendingPayments();
-    expect(result.cleanedCount).toBe(1);
-    expect(tx.mentorship.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: "sub_1",
-          status: { in: ["APPROVED_PENDING_PAYMENT"] },
-        }),
-        data: expect.objectContaining({ status: "EXPIRED" }),
-      }),
-    );
-    expect(mockNotifyExpired).toHaveBeenCalledWith(
-      expect.objectContaining({
-        appointmentId: "apt_s1",
-        appointmentType: "MENTORSHIP",
-        reason: "lapsed",
-      }),
-    );
-  });
-
-  it("skips a mentorship whose CAS lost (paid or moved on) without a notice", async () => {
-    db.consultation.findMany.mockResolvedValue([]);
-    db.mentorship.findMany.mockResolvedValue([
-      {
-        id: "sub_2",
-        requestedBy: { user: learner },
-        mentorshipPlan: { title: "Plan", expertProfile: expertUser },
-        appointment: {
-          id: "apt_s2",
-          organizationId: null,
-          payments: [lapsedOrder("pay_s2")],
-          occurrences: [],
-        },
-      },
-    ]);
-    tx.mentorship.findUnique.mockResolvedValue({
-      status: "APPROVED",
-      appointment: { id: "apt_s2", deletedAt: null },
-    });
-    tx.mentorship.updateMany.mockResolvedValue({ count: 0 });
-
-    const result = await cleanupExpiredApprovalPendingPayments();
-    expect(result.cleanedCount).toBe(0);
-    expect(result.skippedCount).toBe(1);
-    expect(tx.payment.updateMany).not.toHaveBeenCalled();
-    expect(mockNotifyExpired).not.toHaveBeenCalled();
   });
 });
 

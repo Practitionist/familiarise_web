@@ -220,7 +220,7 @@ function Recordings({
           onChange={setDays}
           placeholder="Our usual time"
           disabled={!active}
-          hint={`We keep one-to-one calls for ${oneToOneDays} days, mentorships for ${mentorshipDays} days after they end, and webinars and classes for ${groupDays} days, unless you say sooner. A shorter time deletes older recordings the next day. Recordings on sale are never deleted this way.`}
+          hint={`We keep one-to-one calls for ${oneToOneDays} days, mentorships for ${mentorshipDays} days after they end, and webinars and classes for ${groupDays} days, unless you say sooner. A shorter time deletes older recordings the next day. It covers every session on your plans, also one a learner paid for privately, and every session you sponsor.`}
         />
         <div className="mt-3">
           <FormProblem text={problem} />

@@ -34,7 +34,6 @@ vi.mock("@/lib/booking/reschedule-decline", () => ({
 vi.mock("@/lib/booking/participants", () => ({
   PAID_PARTICIPANT_STATUSES: undefined,
   liveParticipant: () => ({}),
-  NOT_COLLABORATOR_ROW: {},
 }));
 vi.mock("@/lib/payments/operations/refund-owed", () => ({
   stampRefundsOwed: vi.fn(async () => 0),

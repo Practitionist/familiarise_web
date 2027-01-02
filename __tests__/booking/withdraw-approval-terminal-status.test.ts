@@ -62,17 +62,17 @@ describe("CANCELLABLE_FROM permits the withdrawal edge", () => {
 
 describe("lapseApprovedRequest — one body, two terminal words", () => {
   it("a lapsed window is EXPIRED", async () => {
-    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
+    db.consultation.updateMany.mockResolvedValue({ count: 1 });
 
     const out = await lapseApprovedRequest(prisma, {
-      kind: "mentorship",
-      id: "s-1",
+      kind: "consultation",
+      id: "c-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
     });
 
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
-    expect(db.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
+    expect(db.consultation.updateMany.mock.calls[0][0].data.status).toBe(
       "EXPIRED",
     );
   });
@@ -104,18 +104,15 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
       reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-expert",
     });
-    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     await lapseApprovedRequest(prisma, {
-      kind: "mentorship",
-      id: "s-1",
+      kind: "consultation",
+      id: "c-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
     });
 
-    for (const call of [
-      db.consultation.updateMany.mock.calls[0][0],
-      db.mentorship.updateMany.mock.calls[0][0],
-    ]) {
+    expect(db.consultation.updateMany).toHaveBeenCalledTimes(2);
+    for (const [call] of db.consultation.updateMany.mock.calls) {
       expect(call.where.status).toEqual({ in: ["APPROVED_PENDING_PAYMENT"] });
       expect(JSON.stringify(call.where)).toContain(
         '"paymentStatus":"SUCCEEDED"',

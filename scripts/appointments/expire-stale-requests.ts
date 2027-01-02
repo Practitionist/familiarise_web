@@ -338,22 +338,6 @@ function unpaidLapsedConsultationWhere(expirationDate: Date) {
   } satisfies Prisma.ConsultationWhereInput;
 }
 
-/** One wrapper per mentorship, or none yet: either way no paid payment hangs off it. */
-function unpaidLapsedMentorshipWhere(expirationDate: Date) {
-  return {
-    status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
-    updatedAt: { lt: expirationDate },
-    OR: [
-      { appointment: null },
-      {
-        appointment: {
-          payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
-        },
-      },
-    ],
-  } satisfies Prisma.MentorshipWhereInput;
-}
-
 /** Every arm, the partial-marker holds and the retained-obligation report included. */
 export async function hasStaleRequestWork(
   db: PrismaLike,
@@ -392,9 +376,6 @@ export async function hasStaleRequestWork(
         pendingUnallocatedWhere(unallocatedCohortWhere(at)),
         unscheduledPaidPlanWhere(
           new Date(at - MENTORSHIP_NUDGE_HOURS[0] * HOUR_MS),
-        ),
-        unpaidLapsedMentorshipWhere(
-          new Date(at - PAYMENT_PENDING_EXPIRATION_DAYS * DAY_MS),
         ),
       ],
     },
@@ -2286,7 +2267,7 @@ function warnIfCapped(
 }
 
 /**
- * Expire requests stuck in APPROVED_PENDING_PAYMENT.
+ * Expire 1:1 requests stuck in APPROVED_PENDING_PAYMENT; a mentorship is paid at checkout and never waits there.
  *
  * This was the counter-example to doctrine rule 1 rather than the pattern: a
  * bare bulk `updateMany` with neither the CAS from-set nor the money
@@ -2299,11 +2280,7 @@ function warnIfCapped(
 async function expirePaymentPendingRequests(
   limits: StaleRequestRunLimits,
   run: SweepRun,
-): Promise<{
-  consultationsExpired: number;
-  mentorshipsExpired: number;
-  errors: string[];
-}> {
+): Promise<{ expired: number; errors: string[] }> {
   const errors: string[] = [];
   const expirationDate = new Date(
     Date.now() - PAYMENT_PENDING_EXPIRATION_DAYS * 24 * 60 * 60 * 1000,
@@ -2372,79 +2349,18 @@ async function expirePaymentPendingRequests(
           : ""),
     );
 
-    const staleMentorships = await prisma.mentorship.findMany({
-      take: limits.maxRequests,
-      orderBy: { updatedAt: "asc" },
-      where: unpaidLapsedMentorshipWhere(expirationDate),
-      select: {
-        ...EXPIRY_NOTICE_SELECT,
-        mentorshipPlan: EXPIRY_NOTICE_PLAN_SELECT,
-      },
-    });
-    warnIfCapped("mentorship", staleMentorships.length, limits);
-
-    let mentorshipsExpired = 0;
-    let mentorshipsSkipped = 0;
-    for (const mentorship of staleMentorships) {
-      if (run.pastDeadline()) break;
-      try {
-        const { moved, holdNotices } = await prisma.$transaction(
-          (tx) =>
-            lapseApprovedRequest(tx, {
-              kind: "mentorship",
-              id: mentorship.id,
-              reason: "PAYMENT_LAPSED",
-              actorUserId: null,
-              // Repeat the cohort read's age predicate inside the CAS WHERE: an
-              // updatedAt touch between read and write must match zero rows.
-              olderThan: expirationDate,
-            }),
-          SLOT_TRANSITION_TX_OPTIONS,
-        );
-        if (moved === 0) {
-          mentorshipsSkipped += 1;
-          continue;
-        }
-        mentorshipsExpired += 1;
-        await flushBackupInterestNotices(holdNotices);
-        const notice = expiryNoticeFor(
-          "mentorship",
-          mentorship,
-          mentorship.mentorshipPlan,
-          PAY_LINK_LAPSED_REASON,
-        );
-        if (notice) await notifyLearnerRequestExpired(notice);
-      } catch (error) {
-        // One row's failure is its own: the rows after it still run.
-        run.failures.add("expire-payment-pending-mentorship", error, {
-          mentorshipId: mentorship.id,
-        });
-        failed++;
-      }
-    }
     if (failed > 0) {
       errors.push(
         `Payment-pending expiry hit an error on ${failed} request(s)`,
       );
     }
 
-    console.log(
-      `✅ Expired ${mentorshipsExpired} mentorships awaiting payment` +
-        (mentorshipsSkipped > 0
-          ? ` (${mentorshipsSkipped} skipped — paid or moved on since the read)`
-          : ""),
-    );
-
-    return {
-      consultationsExpired,
-      mentorshipsExpired,
-      errors,
-    };
+    return { expired: consultationsExpired, errors };
   } catch (error) {
     const msg = `Failed to expire payment pending requests: ${error}`;
     console.error(`❌ ${msg}`);
     errors.push(msg);
-    return { consultationsExpired: 0, mentorshipsExpired: 0, errors };
+    return { expired: 0, errors };
   }
 }
 
@@ -2600,7 +2516,7 @@ async function expireStaleRequestsUnlocked(
   // Expire APPROVED_PENDING_PAYMENT requests
   const paymentPendingResult = await startArm(
     () => expirePaymentPendingRequests(limits, runOf("paymentPending")),
-    { consultationsExpired: 0, mentorshipsExpired: 0, errors: [] },
+    { expired: 0, errors: [] },
   );
   allErrors.push(...paymentPendingResult.errors);
 
@@ -2628,10 +2544,6 @@ async function expireStaleRequestsUnlocked(
     `   Event waitlist expired/purged: ${eventWaitlist.expired}/${eventWaitlist.purged}`,
   );
 
-  const totalPaymentPending =
-    paymentPendingResult.consultationsExpired +
-    paymentPendingResult.mentorshipsExpired;
-
   // Summary
   console.log("\n📊 Stale Request Expiration Summary:");
   console.log(
@@ -2653,7 +2565,7 @@ async function expireStaleRequestsUnlocked(
   console.log(
     `   Refunds issued/failed: ${consultationResult.issued + parkedResult.issued + mentorshipResult.issued + approvedUnallocated.issued + paidUnallocated.issued}/${consultationResult.failures + parkedResult.failures + mentorshipResult.failures + approvedUnallocated.failures + paidUnallocated.failures}`,
   );
-  console.log(`   Payment pending expired: ${totalPaymentPending}`);
+  console.log(`   Payment pending expired: ${paymentPendingResult.expired}`);
 
   if (allErrors.length > 0) {
     console.log("\n⚠️ Errors encountered:");
@@ -2681,7 +2593,7 @@ async function expireStaleRequestsUnlocked(
       paidUnallocated.expired,
     mentorshipNudgesSent: nudges.nudged,
     requestExpiryAlertsSent: expiryAlerts.alerted,
-    paymentPendingExpired: totalPaymentPending,
+    paymentPendingExpired: paymentPendingResult.expired,
     backupInterestExpired: backupInterest.expired,
     eventWaitlistExpired: eventWaitlist.expired,
     consultationSlotsReleased: consultationResult.slotsReleased,

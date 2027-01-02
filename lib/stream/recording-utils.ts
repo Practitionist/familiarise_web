@@ -5,11 +5,7 @@
 
 import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-  paidParticipant,
-} from "@/lib/booking/participants";
+import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
 import { isPresenterRole } from "@/lib/collaborators/roles";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
@@ -265,7 +261,7 @@ export async function getEventAttendeeIds(
       : { appointmentId: appointment.extraOf?.id ?? appointment.id };
 
   const seats = await prisma.appointmentParticipant.findMany({
-    where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+    where: { ...scope, ...liveParticipant() },
     select: {
       id: true,
       userId: true,

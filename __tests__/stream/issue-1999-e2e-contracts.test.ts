@@ -281,7 +281,6 @@ describe("Issue #1999 — POST /api/meetings/[meetingId]/stage (Host & Co-Presen
           appointmentId: "appt_w1",
           userId: "attendee_42",
           status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
-          role: { not: "COLLABORATOR" },
         },
       }),
     );
@@ -305,20 +304,6 @@ describe("Issue #1999 — POST /api/meetings/[meetingId]/stage (Host & Co-Presen
 
   const onPlan = { webinar: { webinarPlan: { id: "plan-1" } } };
   const crewTarget = { targetUserId: "crew_7", action: "grant" };
-
-  it("refuses a target whose only row is their own from a collaboration that has ended", async () => {
-    // The old row is still live; Postgres returns it unless the route leaves staff rows out.
-    mockAppointmentParticipantFindFirst.mockImplementation(
-      async (args: { where: { role?: { not?: string } } }) =>
-        args.where.role?.not === "COLLABORATOR" ? null : { id: "staff-row" },
-    );
-    mockCollaboratorFindMany.mockResolvedValue([]);
-
-    const res = await callStageEndpoint("host", crewTarget, onPlan);
-
-    expect(res.status).toBe(403);
-    expect(mockUpdateUserPermissions).not.toHaveBeenCalled();
-  });
 
   it("brings a crew member to the stage on the strength of the team, not of a seat", async () => {
     mockAppointmentParticipantFindFirst.mockResolvedValue(null);
