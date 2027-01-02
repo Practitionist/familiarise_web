@@ -31,6 +31,7 @@ vi.mock("../../../lib/novu", async () =>
 );
 vi.mock("../../../lib/stream/access-revocation", async () => ({
   revokeEndedSeatAccess: vi.fn(async () => undefined),
+  revokeRefundedSeatAccess: vi.fn(async () => undefined),
   persistSeatRevocation: vi.fn(async () => undefined),
   persistSeatRevocationInTx: (
     await vi.importActual<
