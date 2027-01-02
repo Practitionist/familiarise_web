@@ -318,14 +318,9 @@ async function refundOnePayment(
     doorRequest(body),
   );
   if (priced?.replay && !replay) throw new RefundReplayExpiredError();
-  const answered = (result: BookingRefundResult, replayed = !!replay) => ({
+  const answered = (result: BookingRefundResult) => ({
     target: refundTarget(body),
-    // A key that already has its refund moves no money: the log row says so.
-    after: {
-      ...result,
-      purpose: body.purpose ?? null,
-      ...(replayed ? { replayed } : {}),
-    },
+    after: { ...result, purpose: body.purpose ?? null },
     response: { kind: "payment", result },
   });
   let amountPaise = body.amountPaise;
@@ -335,10 +330,7 @@ async function refundOnePayment(
     try {
       assertQuoteUnchanged(cleared, await refundablePaymentPaise(paymentId));
     } catch (err) {
-      return answered(
-        await refundUnderKeyOr(err, dedupeKey, { paymentId }),
-        true,
-      );
+      return answered(await refundUnderKeyOr(err, dedupeKey, { paymentId }));
     }
     amountPaise = await fullRefundAmount(paymentId, cleared);
   }

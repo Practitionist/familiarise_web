@@ -443,6 +443,13 @@ export function withSubmittedFlag<
   return { ...rest, submitted: providerPayoutId !== null };
 }
 
+/** Only RazorpayX's own report puts a payout on its way; the stages are those of `processingPayoutStage`. */
+const TO_EARLIER_ACCOUNT: Record<ProcessingPayoutStage, string> = {
+  APPROVED: "Approved and waiting to be sent to",
+  SENDING: "Being sent to",
+  PROCESSING: "On its way to",
+};
+
 const earlierAccountWords = ({ last4 }: { last4: string | null }) =>
   ["the account you had before", last4 && `ending ${last4}`]
     .filter(Boolean)
@@ -457,11 +464,12 @@ export function derivePayoutPresentation(
     case "APPROVED":
       return UNSENT_PAYOUT_WORDS[p.status];
     case "PROCESSING": {
-      const words = UNSENT_PAYOUT_WORDS[processingPayoutStage(p)];
+      const stage = processingPayoutStage(p);
+      const words = UNSENT_PAYOUT_WORDS[stage];
       if (!p.earlierAccount) return words;
       return {
         ...words,
-        line: `On its way to ${earlierAccountWords(p.earlierAccount)}. If the bank sends it back, we pay your current account.`,
+        line: `${TO_EARLIER_ACCOUNT[stage]} ${earlierAccountWords(p.earlierAccount)}. If the bank sends it back, we pay your current account.`,
       };
     }
     case "COMPLETED": {

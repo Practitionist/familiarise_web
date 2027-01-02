@@ -121,6 +121,13 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
   );
 }
 
+/** A later payout is promised only while the money still waits for one. */
+function whereItsMoneyIs(payout: OnePayout): string {
+  if (!payout.moneyWaiting) return "Its bookings have moved on since.";
+  const to = payout.earlierAccount ? ", to your current account" : "";
+  return `The money is safe. Its bookings are Ready again, and join the next payout${to}.`;
+}
+
 /** What the reader should know about where this payout stands. */
 function Standing({
   payout,
@@ -197,9 +204,9 @@ function Standing({
         <strong className="font-semibold">
           {status === "REVERSED" ? "The bank sent this payout back." : because}
         </strong>{" "}
-        {payout.earlierAccount
-          ? "It had gone to the bank account you had before. The money is safe. Its bookings are Ready again, and join the next payout, to your current account."
-          : "The money is safe. Its bookings are Ready again, and join the next payout."}
+        {payout.earlierAccount &&
+          "It was for the bank account you had before. "}
+        {whereItsMoneyIs(payout)}
       </Note>
     );
   }
@@ -210,21 +217,21 @@ function Standing({
     return (
       <Note tone="plain">
         <strong className="font-semibold">
-          You changed your bank account while this was on its way to the one
-          before.
+          You changed your bank account after this was made for the one before.
         </strong>{" "}
         {status === "COMPLETED"
-          ? "It counts as paid. If you can’t see it there, give that bank the reference on this page."
+          ? `It counts as paid. ${
+              payout.utr
+                ? "If you can’t see it there, give that bank the reference on this page."
+                : "Its bank reference hasn’t reached us yet; if you can’t see the money there, contact support."
+            }`
           : "If it lands there, it counts as paid. If the bank sends it back, it joins the next payout, to your current account."}
       </Note>
     );
   }
   if (status === "CANCELLED") {
     return (
-      <Note tone="plain">
-        Nothing was sent. Its bookings went back to Ready, and join the next
-        payout.
-      </Note>
+      <Note tone="plain">Nothing was sent. {whereItsMoneyIs(payout)}</Note>
     );
   }
   return null;

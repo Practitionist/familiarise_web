@@ -107,15 +107,24 @@ export async function readPayoutDetail(
   const deciders = [row.approvedBy, row.dailyCapBypassedBy].flatMap((id) =>
     id && isId(id) ? [id] : [],
   );
-  const [recoveredPaise, before, controls, people] = await Promise.all([
-    clawbackRecoveredPaise(prisma, row.id),
-    readCompletedPayoutFacts(prisma, row.expertProfile.id),
-    readPayoutControls(prisma),
-    prisma.user.findMany({
-      where: { id: { in: deciders } },
-      select: { id: true, name: true },
-    }),
-  ]);
+  const [recoveredPaise, before, controls, people, waiting] = await Promise.all(
+    [
+      clawbackRecoveredPaise(prisma, row.id),
+      readCompletedPayoutFacts(prisma, row.expertProfile.id),
+      readPayoutControls(prisma),
+      prisma.user.findMany({
+        where: { id: { in: deciders } },
+        select: { id: true, name: true },
+      }),
+      prisma.expertEarnings.count({
+        where: {
+          releasedFromPayoutId: row.id,
+          status: "READY",
+          payoutId: null,
+        },
+      }),
+    ],
+  );
   /** Who decided it; null when the system did. */
   const decider = (userId: string | null) =>
     userId && isId(userId)
@@ -159,6 +168,7 @@ export async function readPayoutDetail(
     failedAt: iso(row.failedAt),
     failureReason: row.failureReason,
     gatewayUtr: row.gatewayUtr,
+    moneyWaiting: waiting > 0,
     gatewayPayoutId: row.providerPayoutId,
     gatewayStatus: row.gatewayStatus,
     sendStartedAt: iso(row.sendStartedAt),

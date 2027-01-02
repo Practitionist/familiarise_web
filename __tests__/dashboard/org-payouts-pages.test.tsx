@@ -59,6 +59,7 @@ const ONE = {
   accountChanged: false,
   earlierAccount: false,
   utr: null,
+  moneyWaiting: false,
   failedBecause: null,
   approval: { how: "press" },
   needsFamiliarise: null,
@@ -395,6 +396,47 @@ describe("deciding on a payout", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("names no bank reference for one that landed there while none has come", async () => {
+    one = {
+      ...ONE,
+      status: "COMPLETED",
+      bank: null,
+      earlierAccount: true,
+      approval: null,
+      canCancel: false,
+    };
+    payout();
+    expect(
+      await screen.findByText(
+        /It counts as paid\. Its bank reference hasn’t reached us yet/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/reference on this page/)).toBeNull();
+  });
+
+  it.each([
+    [true, /join the next payout, to your current account/],
+    [false, /Its bookings have moved on since/],
+  ])(
+    "says where the money of one sent back is, while it waits = %s",
+    async (moneyWaiting, says) => {
+      one = {
+        ...ONE,
+        status: "REVERSED",
+        bank: null,
+        earlierAccount: true,
+        moneyWaiting,
+        approval: null,
+        canCancel: false,
+      };
+      payout();
+      expect(await screen.findByText(says)).toBeInTheDocument();
+      if (!moneyWaiting) {
+        expect(screen.queryByText(/next payout/)).toBeNull();
+      }
+    },
+  );
 
   it("says we’re checking a held one, and never to cancel what can’t be cancelled", async () => {
     one = {

@@ -1455,6 +1455,7 @@ const APPROVED_PAYOUT_INCLUDE = {
 } satisfies Prisma.ExpertPayoutInclude;
 
 type PayoutDestination = {
+  id: string;
   razorpayFundAccId: string | null;
   accountType: string;
   isVerified: boolean;
@@ -2935,7 +2936,10 @@ async function holdRetriedPayoutTheGatewayHolds(
   };
 }
 
-/** Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. */
+/**
+ * Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. A
+ * payout made with no account recorded takes the one it is sent to, so a refusal or a return reaches that account.
+ */
 async function stampFirstSend(
   payouts: Pick<Tx["expertPayout"], "updateMany">,
   payoutId: string,
@@ -2946,6 +2950,7 @@ async function stampFirstSend(
     data: {
       debitAccountHash: debitAccountFingerprint() ?? undefined,
       sentFundAccountId: account.razorpayFundAccId,
+      payoutAccountId: account.id,
     },
   });
 }

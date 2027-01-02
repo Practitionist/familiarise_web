@@ -45,7 +45,10 @@ export async function moneyHeldPayouts(
       rows.map((r) => r.id),
       hold,
     );
+    // The gate's refund question also covers one a person has still to answer.
+    if (hold === "REFUND") {
+      note(await payoutsAwaitingAnswer(prisma, rail, payoutIds), hold);
+    }
   }
-  note(await payoutsAwaitingAnswer(prisma, rail, payoutIds), "REFUND");
   return held;
 }

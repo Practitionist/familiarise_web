@@ -14,6 +14,11 @@ vi.mock("@/lib/observability/report", () => ({
   reportSentryMessage: vi.fn(),
 }));
 vi.mock("@/lib/email/deliver", () => ({ deliver: vi.fn() }));
+// The flag is read when its module loads, so the suite sets it here.
+vi.mock("@/lib/feature-flags", async (original) => ({
+  ...(await original<typeof import("@/lib/feature-flags")>()),
+  ENABLE_DUNNING_SUSPEND: true,
+}));
 
 const now = vi.hoisted(() => new Date("2026-11-03T03:30:00Z"));
 const ago = vi.hoisted(() => (ms: number) => new Date(now.getTime() - ms));
@@ -198,6 +203,9 @@ beforeEach(() => {
     BETTERSTACK_DIGEST_HEARTBEAT_URL: HEARTBEAT,
     OBSERVABILITY_ALERT_EMAIL: "ops@familiarisenow.com",
   };
+  // What the settings line reads, whatever the machine that runs this has set.
+  process.env.TDS_ENGINE = "LEGACY";
+  delete process.env.PAYMENTS_LIVE_FROM;
   delete process.env.BETTERSTACK_API_KEY;
   delete process.env.UPSTASH_MANAGEMENT_API_KEY;
   global.fetch = fetchMock;
@@ -264,8 +272,8 @@ describe("daily ops digest", () => {
         `${line}: RAZORPAYX_EGRESS_PROXY_URL not configured`,
       );
       // Every setting that decides whether money moves is read out in one line.
-      expect(sentEmail().text).toMatch(
-        /ENABLE_LIVE_PAYOUTS: (true|false); PAYMENTS_LIVE_FROM: \S+; ENABLE_DUNNING_SUSPEND: false; TDS_ENGINE: unset/,
+      expect(sentEmail().text).toContain(
+        `ENABLE_LIVE_PAYOUTS: ${livePayouts}; PAYMENTS_LIVE_FROM: unset; ENABLE_DUNNING_SUSPEND: true; TDS_ENGINE: LEGACY;`,
       );
     },
   );

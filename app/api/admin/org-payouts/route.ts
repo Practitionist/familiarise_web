@@ -9,6 +9,7 @@ import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 import { orgWentToEarlierAccount } from "@/lib/dashboard/payout-failure-words";
+import { orgPayoutsWithMoneyWaiting } from "@/lib/data/org-payouts";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseRequestBody } from "@/lib/api/parse";
@@ -28,6 +29,13 @@ const WAITING_FOR_US_WHERE = {
   status: "PENDING",
   platformApprovalRequiredAt: { not: null },
 } satisfies Prisma.OrganizationPayoutWhereInput;
+
+/** A payout that paid nobody: its shares went back. */
+const CAME_TO_NOTHING: ReadonlySet<string> = new Set([
+  "FAILED",
+  "CANCELLED",
+  "REVERSED",
+]);
 
 export async function GET(req: NextRequest) {
   try {
@@ -147,12 +155,17 @@ export async function GET(req: NextRequest) {
           ),
       ),
     );
+    const waiting = await orgPayoutsWithMoneyWaiting(
+      prisma,
+      rows.filter((r) => CAME_TO_NOTHING.has(r.status)).map((r) => r.id),
+    );
     const payouts = rows.map(({ sentFundAccountId, ...r }) => ({
       ...withSettlementCurrency(r),
       earlierAccount: orgWentToEarlierAccount(
         sentFundAccountId,
         r.organization.payoutAccount,
       ),
+      moneyWaiting: waiting.has(r.id),
       organization: { name: r.organization.name, slug: r.organization.slug },
       platformReview: review.get(r.id) ?? null,
       createdByUser: person(r.createdBy),

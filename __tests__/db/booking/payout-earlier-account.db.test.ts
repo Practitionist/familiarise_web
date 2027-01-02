@@ -3,8 +3,9 @@
  * that lands there counts as paid and is never sent twice; money the bank sends back goes once to the account they use
  * now, after that account's wait. The payee and staff read which account it was, and the bank's reference.
  */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import "./harness-payout-mock-setup";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { readPayoutDetail } from "../../../lib/api/operators/payout-detail";
 import { derivePayoutPresentation } from "../../../lib/dashboard/earnings-state";
@@ -19,7 +20,9 @@ import {
   createPayoutBatch,
   mintTransientRetries,
 } from "../../../lib/payments/payouts/payout-service";
+import { GET as staffList } from "../../../app/api/admin/org-payouts/route";
 import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
+import { orgPayoutListPageSchema } from "../../../lib/backoffice/money-list-schemas";
 import { seedOrg } from "../enterprise/harness-receipt-disputes";
 import { HOUR_MS } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
@@ -31,12 +34,19 @@ import {
   mintApproved,
   payoutOf,
   seedPayee,
+  seedReadyEarning,
   seedReadyOrgShare,
   seedVerifiedAccount,
   send,
   sentPayout,
 } from "./harness-payout-failures";
 import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
+
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock(),
+);
 
 const PAID = 800_000;
 const { createPayout } = razorpayX;
@@ -81,6 +91,10 @@ async function rowLine(cp: string, payoutId: string) {
   if (!row) throw new Error("the payout is not in the list");
   return derivePayoutPresentation(row).line;
 }
+
+/** Whether the staff page says the payout's money still waits for a later one. */
+const staffSaysItWaits = async (payoutId: string) =>
+  (await readPayoutDetail(payoutId, { seesNames: false }))?.moneyWaiting;
 
 /** Nothing is minted while the current account waits; after it one payout of ₹8,000 goes there, and no second. */
 async function goesOnceToTheCurrentAccount(cp: string, currentId: string) {
@@ -138,12 +152,50 @@ it("₹8,000 the earlier account's bank sends back after it was paid goes once t
     "The bank sent back your payout of ₹8,000. The money is safe in your balance. We'll send it to your current account with the next weekly payout that account can take.";
   expect(await bellMessageFor(payout.id)).toEqual([words]);
   expect(await rowLine(cp, payout.id)).toBe(words);
+  expect(await staffSaysItWaits(payout.id)).toBe(true);
 
   await goesOnceToTheCurrentAccount(cp, current.id);
   // The money moved on, so the row promises nothing more.
   expect(await rowLine(cp, payout.id)).toBe(
     "The bank sent back your payout of ₹8,000.",
   );
+  expect(await staffSaysItWaits(payout.id)).toBe(false);
+});
+
+it("says a payout RazorpayX still queues is waiting to be sent to the earlier account, not on its way", async () => {
+  const { cp, payout, providerPayoutId } = await sentThenSwitched();
+  await prisma.expertPayout.update({
+    where: { id: payout.id },
+    data: { gatewayStatus: null },
+  });
+  await handleRazorpayPayoutWebhook("payout.queued", {
+    id: providerPayoutId,
+    status: "queued",
+  });
+
+  expect(await rowLine(cp, payout.id)).toBe(
+    "Approved and waiting to be sent to the account you had before, ending 1111. If the bank sends it back, we pay your current account.",
+  );
+});
+
+it("a payout made with no account recorded goes to the one in use, which its refusal asks the expert to check", async () => {
+  const { host, buyer, account } = await seedPayee();
+  const cp = host.expertProfileId;
+  await seedReadyEarning(cp, buyer.userId, PAID);
+  const payout = await mintApproved(cp);
+  await prisma.expertPayout.update({
+    where: { id: payout.id },
+    data: { payoutAccountId: null },
+  });
+  const providerPayoutId = await send(payout.id, createPayout);
+  expect((await payoutOf(payout.id)).payoutAccountId).toBe(account.id);
+  expect(await rowLine(cp, payout.id)).not.toMatch(/had before/);
+
+  await deliverFailure(providerPayoutId, { code: "bank_account_closed" });
+
+  const [message] = await bellMessageFor(payout.id);
+  expect(message).toMatch(/Please check your bank account/);
+  expect(await rowLine(cp, payout.id)).toBe(message);
 });
 
 it.each([
@@ -206,7 +258,15 @@ async function orgSentThenReplaced() {
       id: "00000000-0000-7000-8000-000000000000",
       role: "OWNER",
     });
-  return { orgId, payoutId, report, page };
+  /** The same payout in the staff list. */
+  const listed = async () => {
+    const res = await staffList(
+      new NextRequest(`https://x.test/api/admin/org-payouts?orgId=${orgId}`),
+    );
+    const { payouts } = orgPayoutListPageSchema.parse(await res.json());
+    return payouts.find((p) => p.id === payoutId);
+  };
+  return { orgId, payoutId, report, page, listed };
 }
 
 it("an organisation's ₹8,000 that lands in its earlier account is paid, with the bank's reference", async () => {
@@ -227,7 +287,7 @@ it("an organisation's ₹8,000 that lands in its earlier account is paid, with t
 });
 
 it("an organisation's ₹8,000 the earlier bank sends back leaves the current account payable and joins one new payout", async () => {
-  const { orgId, payoutId, report, page } = await orgSentThenReplaced();
+  const { orgId, payoutId, report, page, listed } = await orgSentThenReplaced();
   await report("processed");
   await report("reversed");
 
@@ -235,7 +295,9 @@ it("an organisation's ₹8,000 the earlier bank sends back leaves the current ac
     status: "REVERSED",
     utr: null,
     earlierAccount: true,
+    moneyWaiting: true,
   });
+  expect(await listed()).toMatchObject({ moneyWaiting: true });
   expect(
     await prisma.organizationPayoutAccount.findUniqueOrThrow({
       where: { organizationId: orgId },
@@ -255,6 +317,9 @@ it("an organisation's ₹8,000 the earlier bank sends back leaves the current ac
       select: { netPayoutPaise: true },
     }),
   ).toMatchObject({ netPayoutPaise: PAID });
+  // The old payout promises nothing more once its money is in another.
+  expect(await page()).toMatchObject({ moneyWaiting: false });
+  expect(await listed()).toMatchObject({ moneyWaiting: false });
   // All of it is in that one payout: nothing is left for another.
   expect(
     await prisma.organizationEarnings.count({

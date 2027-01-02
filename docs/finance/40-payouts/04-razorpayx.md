@@ -221,14 +221,18 @@ Before a run, `assertPayoutBalance` reads the balance once, from [`GET /v1/banki
 
 ## RazorpayX's own fee on a payout
 
-RazorpayX takes its fee and the GST on it from the same balance, and names both on the payout (`fees`, which includes `tax`) once it processes it. `bookPayoutFee` (`lib/payments/ledger/payout-fee.ts`) books them when the payout is `COMPLETED`: from the webhook, or from the status job when the webhook carried none. The platform pays the fee; the payee's amount never changes.
+RazorpayX takes its fee and the GST on it from the same balance, and names both on the payout (`fees`, which includes `tax`). `bookPayoutFee` (`lib/payments/ledger/payout-fee.ts`) books them when the payout is `COMPLETED`: from the webhook, or from a status read in the 14 days `reconcile-payout-status` keeps reading it.
 
-| Event               | Journal                             | Lines for a fee of ₹5.90                                               |
-| ------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
-| Payout completed    | `payoutfee:<RazorpayX id>`          | Dr `GATEWAY_FEE` 500, `GST_INPUT_CREDIT` 90 / Cr `CASH` 590            |
-| The bank returns it | `payoutfee:<RazorpayX id>:returned` | The same lines flipped, because RazorpayX credits the fee back as well |
+**When it leaves.** A current account pays a day's fees and GST once, as a payout of their own; RazorpayX Lite pays them with each payout ([billing](https://razorpay.com/docs/x/manage-teams/billing)). So a current account's `CASH` is below the balance until then.
 
-A failed or cancelled payout books no fee. The balance check does not add the fee, because it is known only after the payout.
+**When none is reported,** nothing is booked and nothing warns: check RazorpayX's invoice for a completed payout with no `payoutfee:` journal or no GST line; the first booking stands.
+
+| Event               | Journal                             | Lines for a fee of ₹5.90                                           |
+| ------------------- | ----------------------------------- | ------------------------------------------------------------------ |
+| Payout completed    | `payoutfee:<RazorpayX id>`          | Dr `GATEWAY_FEE` 500, `GST_INPUT_CREDIT` 90 / Cr `CASH` 590        |
+| The bank returns it | `payoutfee:<RazorpayX id>:returned` | The same lines flipped, because RazorpayX credits the fee back too |
+
+A failed or cancelled payout books no fee. The balance check omits it.
 
 ## Rules and their enforcers
 

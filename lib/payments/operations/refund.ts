@@ -268,6 +268,8 @@ export type RefundResult = {
   gatewayRefundId?: string;
   /** The owed refund this hand refund settled and cleared. */
   settledOwed?: HandSettledOwed;
+  /** The key already had its refund, which this answers: the call moved no money. */
+  replayed?: true;
   /** The seat decision stored when the refund settled; absent while it is PENDING or kept no intent. */
   endsSeat?: boolean;
   /** A SUCCEEDED row from before the seat intent was stored, with no decision: a replay decides it. */
@@ -346,6 +348,7 @@ export async function findDedupedRefund(
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
     status: answer.status === RefundStatus.SUCCEEDED ? "SUCCEEDED" : "PENDING",
+    replayed: true,
     ...(endsSeat === undefined ? {} : { endsSeat }),
     ...(legacySeat ? { legacySeat: true as const } : {}),
   };

@@ -49,6 +49,8 @@ export const payoutDetailSchema = z.object({
   failedAt: at,
   failureReason: z.string().nullable(),
   gatewayUtr: z.string().nullable(),
+  /** Earnings it released still wait for another payout. */
+  moneyWaiting: z.boolean(),
   gatewayPayoutId: z.string().nullable(),
   gatewayStatus: z.nativeEnum(GatewayPayoutStatus).nullable(),
   sendStartedAt: at,

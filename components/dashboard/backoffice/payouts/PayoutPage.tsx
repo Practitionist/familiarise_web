@@ -330,22 +330,21 @@ function WhatsInIt({
   );
 }
 
-/** What happens to money sent to an account the expert has since replaced. */
-const EARLIER_ACCOUNT_WORDS = {
-  unsent: "It was made before they changed their account.",
-  sent: "They changed it while this was on its way. If it lands there, it counts as paid; if the bank sends it back, it goes to their current account.",
-  paid: "They had changed it while this was on its way. It counts as paid: give them the bank reference, and never pay it again.",
-  back: "Nothing more is sent there. The money joins their next weekly payout, to their current account once its 48-hour wait is over.",
-} as const;
-
-function payoutStands(
-  payout: PayoutDetail,
-): keyof typeof EARLIER_ACCOUNT_WORDS {
-  if (payout.status === "COMPLETED") return "paid";
-  if (["FAILED", "CANCELLED", "REVERSED"].includes(payout.status)) {
-    return "back";
+/** What is true now of money meant for an account the expert has since replaced. */
+function earlierAccountLine(payout: PayoutDetail): string {
+  if (payout.status === "COMPLETED") {
+    return payout.gatewayUtr
+      ? "It counts as paid: give them the bank reference, and never pay it again."
+      : "It counts as paid: never pay it again. No bank reference has reached us yet.";
   }
-  return payout.sendStartedAt ? "sent" : "unsent";
+  if (["FAILED", "CANCELLED", "REVERSED"].includes(payout.status)) {
+    return payout.moneyWaiting
+      ? "Nothing more is sent there. The money joins their next weekly payout, to their current account once its 48-hour wait is over."
+      : "Nothing more is sent there. The money has moved on since.";
+  }
+  return payout.sendStartedAt
+    ? "If it lands there, it counts as paid; if the bank sends it back, it goes to their current account."
+    : "It was made before they changed their account.";
 }
 
 function GoesTo({ payout }: Readonly<{ payout: PayoutDetail }>) {
@@ -364,7 +363,7 @@ function GoesTo({ payout }: Readonly<{ payout: PayoutDetail }>) {
                 ],
             !account.isCurrent && [
               "Not their account now",
-              EARLIER_ACCOUNT_WORDS[payoutStands(payout)],
+              earlierAccountLine(payout),
             ],
             names && ["Name at the bank", names.atBank ?? "Not shared"],
             names && ["Name on their PAN", names.onPan ?? "Not given"],

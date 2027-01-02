@@ -83,6 +83,7 @@ vi.mock("../../../lib/stream/revocation-intents", async () => {
   };
 });
 
+import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 
 beforeAll(async () => {
@@ -575,3 +576,48 @@ it("with two ADMIN rows, the full ₹30,000 left on a ₹40,000 seat with ₹10,
     expect.objectContaining({ amount: 3_000_000 }),
   );
 });
+
+it.each([
+  ["the issue dialog", issue],
+  [
+    "the refunds page",
+    (body: Record<string, unknown>) =>
+      adminRefund(
+        new NextRequest("https://x.test/api/admin/refunds", {
+          method: "POST",
+          headers: { "Idempotency-Key": String(body.idempotencyKey) },
+          body: JSON.stringify({
+            paymentId: body.paymentId,
+            amountPaise: body.amountPaise,
+            reason: "goodwill for a late start",
+            confirm: "REFUND",
+          }),
+        }),
+        { params: Promise.resolve({}) },
+      ),
+  ],
+])(
+  "marks a press from %s whose key another press used a moment earlier: it moved no money",
+  async (_door, press) => {
+    const { payment } = await paidSeat();
+    const write = refundDoor.refundBookingPayment.getMockImplementation()!;
+    // The other press's refund lands after this one looked for it and before its own write.
+    refundDoor.refundBookingPayment.mockImplementationOnce(async (input) => {
+      await write(input);
+      return write(input);
+    });
+
+    const res = await press({
+      paymentId: payment.id,
+      idempotencyKey: randomUUID(),
+      amountPaise: 10_000,
+    });
+    expect(res.status).toBe(200);
+    expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+    const logged = await prisma.opsActionLog.findFirstOrThrow({
+      where: { targetId: payment.id, action: "refund.issue" },
+      select: { after: true },
+    });
+    expect(logged.after).toMatchObject({ replayed: true });
+  },
+);

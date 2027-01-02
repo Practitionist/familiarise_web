@@ -54,6 +54,7 @@ const place = {
   gatewayStatus: null,
   gatewayUtr: null,
   earlierAccount: false,
+  moneyWaiting: false,
   sendStartedAt: null,
   needsReconciliationAt: null,
 };
@@ -414,6 +415,34 @@ describe("one payout", () => {
     expect(screen.getByText(/bank reference UTR-77/)).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      { status: "COMPLETED", processedAt: "2026-12-02T04:30:00.000Z" },
+      /never pay it again\. No bank reference has reached us yet/,
+      /give them the bank reference/,
+    ],
+    [
+      { status: "REVERSED", moneyWaiting: true },
+      /The money joins their next weekly payout/,
+      /moved on/,
+    ],
+    [
+      { status: "REVERSED", moneyWaiting: false },
+      /The money has moved on since/,
+      /next weekly payout/,
+    ],
+  ])(
+    "says of the account they had before only what is true now: %o",
+    async (over, says, never) => {
+      await openPayout({
+        ...over,
+        account: { ...detail().account, isCurrent: false },
+      });
+      expect(screen.getByText(says)).toBeInTheDocument();
+      expect(screen.queryByText(never)).toBeNull();
+    },
+  );
+
   it("keeps the dialog and reads the payout again when it was decided meanwhile", async () => {
     await openPayout(
       {},
@@ -647,6 +676,38 @@ describe("payouts to organisations", () => {
     });
     expect((await row("Wipro")).getByText(says)).toBeInTheDocument();
   });
+
+  it.each([
+    [
+      { status: "COMPLETED", gatewayUtr: "UTR-77" },
+      /counts as paid: give them the bank reference, and never pay it again/,
+    ],
+    [
+      { status: "COMPLETED" },
+      /counts as paid: never pay it again\. No bank reference has reached us yet/,
+    ],
+    [{ status: "PROCESSING" }, /It goes to the bank account they had before/],
+    [
+      { status: "REVERSED", moneyWaiting: true },
+      /The money joins their next payout, to their current account/,
+    ],
+    [{ status: "REVERSED" }, /The money has moved on since/],
+  ])(
+    "says of a payout to the account they had before only what is true now: %o",
+    async (over, says) => {
+      openTab("organisations", {
+        [ORGS]: (url: URL) => ({
+          ...paged(
+            url.searchParams.has("needsReconciliation")
+              ? []
+              : [org({ earlierAccount: true, ...over })],
+          ),
+          organization: null,
+        }),
+      });
+      expect((await row("Wipro")).getByText(says)).toBeInTheDocument();
+    },
+  );
 
   it("gives our yes with APPROVE typed, and shows who the rule refuses", async () => {
     openTab("organisations", {
