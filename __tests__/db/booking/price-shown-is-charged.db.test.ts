@@ -39,7 +39,7 @@ import { resolveCheckoutAttribution } from "../../../lib/referrals/attribution";
 import { applyReferralCode } from "../../../lib/referrals/service";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
-import { seedUser } from "../seed";
+import { learnerSeat, seedUser } from "../seed";
 import { futureAt, seedHost } from "./harness";
 import { sessionUser } from "./harness-edges";
 import {
@@ -177,7 +177,12 @@ describe("a referred buyer who pays with their own card", () => {
       data: { billingAccountId: account.id },
     });
     await prisma.orgMembership.create({
-      data: { userId, organizationId: org.id, role: "MEMBER" },
+      data: {
+        userId,
+        organizationId: org.id,
+        role: "MEMBER",
+        ...(await learnerSeat(userId)),
+      },
     });
     return org.id;
   }
