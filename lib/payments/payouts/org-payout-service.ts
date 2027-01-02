@@ -51,6 +51,7 @@ import {
   recordOrgTdsReversal,
 } from "@/lib/payments/tax/tds-service";
 import { resolveEffectiveTdsRate } from "@/lib/compliance/tds";
+import { returnPayoutFee } from "@/lib/payments/ledger/payout-fee";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   clawbackRecoveredPaise,
@@ -96,8 +97,10 @@ import {
 import {
   failedForPracticeMoney,
   PRACTICE_PAYOUT_WORDS,
+  orgWentToEarlierAccount,
 } from "@/lib/dashboard/payout-failure-words";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { moneyHeldPayouts } from "./held-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
 import { followConfirmedPayout } from "@/lib/payments/operations/corrected-fault";
@@ -2031,7 +2034,7 @@ async function practiceOrgPayoutIds(
   return new Set(rows.map((r) => r.id));
 }
 
-/** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within the total its balance check summed. */
+/** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within a total its balance read covers. */
 export async function processPendingOrgPayouts(
   opts: {
     limit?: number;
@@ -2053,8 +2056,13 @@ export async function processPendingOrgPayouts(
   const practiceIds = await practiceOrgPayoutIds(pending.map((p) => p.id));
   const payable = pending.filter((p) => !practiceIds.has(p.id));
 
-  // One balance read per run, for what this run can disburse, as on the expert rail; reported once.
-  const slice = payable.slice(0, opts.limit);
+  // One balance read per run, for what this run can disburse, as on the expert rail; reported once. One the gate
+  // would hold for money owed on a payment takes no share of it, so it never keeps those behind it waiting.
+  const held = await moneyHeldPayouts(
+    "org",
+    payable.map((p) => p.id),
+  );
+  const slice = payable.filter((p) => !held.has(p.id)).slice(0, opts.limit);
   const checkedPaise = slice.reduce((s, p) => s + p.amountPaise, 0);
   const balance = await assertPayoutBalance(checkedPaise, { report: false });
   reportPayoutBalance(balance, { payoutIds: slice.map((p) => p.id) });
@@ -2066,8 +2074,9 @@ export async function processPendingOrgPayouts(
 
   // Account refusals and shortfalls are reported once per run; each payout keeps its own reason.
   const refusals = createRunFailureReporter("payments");
-  // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
+  // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the balance read.
   let claimedPaise = 0;
+  const coveredPaise = balance.balancePaise ?? checkedPaise;
   let started = 0;
   const run = [
     ...pending.filter((p) => practiceIds.has(p.id)),
@@ -2077,7 +2086,7 @@ export async function processPendingOrgPayouts(
     if (opts.signal?.aborted) break;
     const practice = practiceIds.has(p.id);
     if (!practice && opts.limit !== undefined && started >= opts.limit) break;
-    if (!practice && claimedPaise + p.amountPaise > checkedPaise) continue;
+    if (!practice && claimedPaise + p.amountPaise > coveredPaise) continue;
     try {
       const out = await processOrgPayoutClaim(p.id, opts.signal);
       if (out.claimed || out.accountRefusal) {
@@ -3159,6 +3168,35 @@ export async function markOrgPayoutFailed(
   return markOrgPayoutFailedInternal(payoutId, reason, "FAILED");
 }
 
+/**
+ * The account a returned payout was sent to stops being payable until it is verified again. Its row is edited in place,
+ * so one that now names another account never held this money and stays payable. Answers what the organisation is told.
+ */
+async function suspendReturnedAccount(
+  tx: Tx,
+  payout: {
+    orgPayoutAccountId: string | null;
+    sentFundAccountId: string | null;
+    organization: {
+      payoutAccount: { razorpayFundAccountId: string | null } | null;
+    };
+  },
+): Promise<string | null> {
+  const { orgPayoutAccountId, sentFundAccountId, organization } = payout;
+  if (orgWentToEarlierAccount(sentFundAccountId, organization.payoutAccount)) {
+    return PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG_EARLIER;
+  }
+  if (!orgPayoutAccountId) return null;
+  const suspended = await tx.organizationPayoutAccount.updateMany({
+    where: {
+      id: orgPayoutAccountId,
+      status: { in: ORG_PAYOUT_ACCOUNT_ALLOWED_FROM.SUSPENDED },
+    },
+    data: { status: "SUSPENDED" },
+  });
+  return suspended.count > 0 ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG : null;
+}
+
 export async function markOrgPayoutReversed(
   payoutId: string,
   reason: string,
@@ -3181,27 +3219,22 @@ export async function markOrgPayoutReversed(
               id: true,
               organizationId: true,
               orgPayoutAccountId: true,
+              sentFundAccountId: true,
+              organization: {
+                select: {
+                  name: true,
+                  payoutAccount: { select: { razorpayFundAccountId: true } },
+                },
+              },
+              gatewayPayoutId: true,
               netPayoutPaise: true,
               amountPaise: true,
               tdsAmountPaise: true,
-              organization: { select: { name: true } },
             },
           });
 
-          // The account this payout was sent to returned the money: it stops being payable until it is verified again.
-          const suspended = payout.orgPayoutAccountId
-            ? await tx.organizationPayoutAccount.updateMany({
-                where: {
-                  id: payout.orgPayoutAccountId,
-                  status: { in: ORG_PAYOUT_ACCOUNT_ALLOWED_FROM.SUSPENDED },
-                },
-                data: { status: "SUSPENDED" },
-              })
-            : { count: 0 };
           const noticeReason =
-            suspended.count > 0
-              ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG
-              : reason.slice(0, 200);
+            (await suspendReturnedAccount(tx, payout)) ?? reason.slice(0, 200);
 
           await returnOrgShares(tx, payoutId, "PAID");
 
@@ -3224,6 +3257,7 @@ export async function markOrgPayoutReversed(
               }),
             });
           }
+          await returnPayoutFee(tx, payout);
 
           await recordOrgTdsReversal(tx, {
             orgPayoutId: payoutId,

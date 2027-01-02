@@ -321,6 +321,22 @@ function StuckOrgPayouts() {
   );
 }
 
+/** What is true now of money meant for an account the organisation has since replaced. */
+function earlierAccountLine(row: OrgPayoutListItem): string {
+  const before = "the bank account they had before.";
+  if (row.status === "COMPLETED") {
+    return row.gatewayUtr
+      ? `It went to ${before} It counts as paid: give them the bank reference, and never pay it again.`
+      : `It went to ${before} It counts as paid: never pay it again. No bank reference has reached us yet.`;
+  }
+  if (row.status === "PROCESSING") {
+    return `It goes to ${before} If it lands there, it counts as paid; if the bank sends it back, it joins their next payout, to their current account.`;
+  }
+  return row.moneyWaiting
+    ? `It was for ${before} The money joins their next payout, to their current account.`
+    : `It was for ${before} The money has moved on since.`;
+}
+
 /** Whose move the payout is waiting on, else where its money is. */
 function rowBadge(row: OrgPayoutListItem) {
   if (needsUs(row))
@@ -354,6 +370,14 @@ function OrgPayoutRow({
           )}
           {row.failureReason && (
             <span className="block">{row.failureReason}</span>
+          )}
+          {row.status === "COMPLETED" && row.gatewayUtr && (
+            <span className="block">Bank reference {row.gatewayUtr}</span>
+          )}
+          {row.earlierAccount && (
+            <span className="block text-foreground">
+              {earlierAccountLine(row)}
+            </span>
           )}
         </>
       }

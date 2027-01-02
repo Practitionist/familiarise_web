@@ -27,6 +27,7 @@ import {
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
+  LISTED_EARNINGS,
   bucketOf,
   payoutNet,
   sanitizePayoutFailure,
@@ -35,6 +36,7 @@ import {
   type EarningBucket,
   shownToExpert,
 } from "@/lib/dashboard/earnings-state";
+import { earlierAccountOf } from "@/lib/dashboard/payout-failure-words";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   clawbackRecoveredByPayout,
@@ -218,11 +220,13 @@ function toPayoutRow(
     failureCode: _code,
     retriedBy: _retriedBy,
     payoutAccount: _account,
+    sentFundAccountId: _fundAccount,
     ...row
   } = p;
   return {
     ...shownToExpert(row),
     failureLine,
+    earlierAccount: earlierAccountOf(p),
     // As on the detail page: a released recovery shows none, even if a late completion retook it between the reads.
     recoveredPaise: RECOVERY_RELEASING_STATUSES.includes(p.status)
       ? 0
@@ -393,7 +397,11 @@ async function getExpertBucketTotals(
   const grouped = (payment: Prisma.PaymentWhereInput) =>
     prisma.expertEarnings.groupBy({
       by: ["status"],
-      where: { expertProfileId, payment: { ...inScope, AND: [payment] } },
+      where: {
+        expertProfileId,
+        ...LISTED_EARNINGS,
+        payment: { ...inScope, AND: [payment] },
+      },
       _sum: { expertSharePaise: true, refundedSharePaise: true },
       _count: true,
     });

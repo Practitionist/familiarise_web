@@ -23,6 +23,7 @@ import { SUPPORT_EMAIL } from "@/lib/company";
 import { EMAIL_BUDGET_MS, SENDERS } from "@/lib/email/config";
 import { deliver } from "@/lib/email/deliver";
 import { HELD_PRE_LAUNCH } from "@/lib/email/held";
+import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import type {
   PendingAges,
   SchedulingAges,
@@ -763,6 +764,8 @@ function settingsSection(): SectionBody {
         `EMAIL_DELIVERY_MODE: ${emailDeliveryMode()}`,
         `ENABLE_LIVE_PAYOUTS: ${process.env.ENABLE_LIVE_PAYOUTS === "true"}`,
         `PAYMENTS_LIVE_FROM: ${goLive.state === "set" ? goLive.at.toISOString() : goLive.state}`,
+        `ENABLE_DUNNING_SUSPEND: ${ENABLE_DUNNING_SUSPEND}`,
+        `TDS_ENGINE: ${process.env.TDS_ENGINE || "unset"}`,
         `PLATFORM_GSTIN set: ${yesNo(isSet("PLATFORM_GSTIN"))}`,
         `Captcha keys set: ${yesNo(isSet("TURNSTILE_SECRET_KEY") && isSet("NEXT_PUBLIC_TURNSTILE_SITE_KEY"))}`,
         `BETTERSTACK_HEARTBEAT_URL set: ${yesNo(isSet("BETTERSTACK_HEARTBEAT_URL"))}`,

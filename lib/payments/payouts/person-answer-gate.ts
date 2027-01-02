@@ -9,39 +9,51 @@ import { openCreditItemsOn } from "@/lib/payments/operations/partial-credit";
 
 type Rail = "expert" | "org";
 
-/** The payments behind a payout's earnings. */
-async function paymentsOf(
+/**
+ * Which of these payouts a person still answers a refund for, on one of their payments: a seat's, a class end's or a
+ * missed session's share, a seat's credit return, or a held top-up with money left to send. A refund answers one once it settles.
+ */
+export async function payoutsAwaitingAnswer(
   db: PrismaLike,
   rail: Rail,
-  payoutId: string,
-): Promise<string[]> {
+  payoutIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...payoutIds];
   const earnings =
     rail === "expert"
       ? await db.expertEarnings.findMany({
-          where: { payoutId },
-          select: { paymentId: true },
+          where: { payoutId: { in: ids } },
+          select: { paymentId: true, payoutId: true },
         })
-      : await db.organizationEarnings.findMany({
-          where: { orgPayoutId: payoutId },
-          select: { paymentId: true },
-        });
-  return [...new Set(earnings.map((e) => e.paymentId))];
+      : (
+          await db.organizationEarnings.findMany({
+            where: { orgPayoutId: { in: ids } },
+            select: { paymentId: true, orgPayoutId: true },
+          })
+        ).map((e) => ({ paymentId: e.paymentId, payoutId: e.orgPayoutId }));
+  const paymentIds = [...new Set(earnings.map((e) => e.paymentId))];
+  const topUps = await topUpStatuses(db, paymentIds);
+  const awaiting = new Set<string | null>([
+    ...(await holdsOfUnansweredShares(db, paymentIds)).map((h) => h.paymentId),
+    ...(await openCreditItemsOn(db, paymentIds)).map((i) => i.paymentId),
+    ...[...topUps.values()]
+      .filter((t) => t.owed > 0 || t.awaitsFigure)
+      .map((t) => t.paymentId),
+  ]);
+  return new Set(
+    earnings.flatMap((e) =>
+      e.payoutId && awaiting.has(e.paymentId) ? [e.payoutId] : [],
+    ),
+  );
 }
 
-/**
- * Whether a person still answers a refund on one of the payout's payments: a seat's, a class end's or a missed
- * session's share, a seat's credit return, or a held top-up with money left to send. A refund answers one once it settles.
- */
+/** {@link payoutsAwaitingAnswer} for the one payout the send gate asks about. */
 export async function awaitsPersonsAnswer(
   db: PrismaLike,
   rail: Rail,
   payoutId: string,
 ): Promise<boolean> {
-  const paymentIds = await paymentsOf(db, rail, payoutId);
-  if ((await holdsOfUnansweredShares(db, paymentIds)).length > 0) return true;
-  if ((await openCreditItemsOn(db, paymentIds)).length > 0) return true;
-  const topUps = await topUpStatuses(db, paymentIds);
-  return [...topUps.values()].some((t) => t.owed > 0 || t.awaitsFigure);
+  return (await payoutsAwaitingAnswer(db, rail, [payoutId])).size > 0;
 }
 
 /**
