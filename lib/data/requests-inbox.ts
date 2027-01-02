@@ -481,11 +481,16 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
   // proposal's clock is its own expiry, after which the original time stays.
   const openProposal =
     row.proposal?.status === "PENDING_REVIEW" ? row.proposal : null;
-  const timed = openProposal
-    ? { ...row, deadline: openProposal.expiresAt, requestedStartPassed: false }
-    : nextAction.kind === "ALLOCATE" && nextAction.deadline
-      ? { ...row, deadline: nextAction.deadline }
-      : row;
+  let timed = row;
+  if (openProposal) {
+    timed = {
+      ...row,
+      deadline: openProposal.expiresAt,
+      requestedStartPassed: false,
+    };
+  } else if (nextAction.kind === "ALLOCATE" && nextAction.deadline) {
+    timed = { ...row, deadline: nextAction.deadline };
+  }
   const isStrandedReschedule =
     row.kind === "consultation" &&
     bookingState.state !== "REQUESTED" &&

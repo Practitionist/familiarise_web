@@ -110,12 +110,12 @@ export default function AppointmentRescheduledEmail(
     dashboardUrl,
     unsubscribeUrl,
   } = props;
-  const title =
-    outcome === "MOVED" && props.onlySessions
-      ? `A session of your ${appointmentType} has moved`
-      : outcome === "RELEASED" && props.keepsTime
-        ? `New time asked for your ${appointmentType}`
-        : TITLES[outcome](appointmentType);
+  let title = TITLES[outcome](appointmentType);
+  if (outcome === "MOVED" && props.onlySessions) {
+    title = `A session of your ${appointmentType} has moved`;
+  } else if (outcome === "RELEASED" && props.keepsTime) {
+    title = `New time asked for your ${appointmentType}`;
+  }
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>

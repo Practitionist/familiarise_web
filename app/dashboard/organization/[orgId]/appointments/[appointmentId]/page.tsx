@@ -362,11 +362,12 @@ export default async function OrgAppointmentDetailPage({
         RESCHEDULABLE_FROM.includes(status)
           ? orgRescheduleTarget(
               // While a move is open no session is free to ask for again.
-              appointment.rescheduleRequests[0]
-                ? []
-                : appointment.occurrences.filter(
-                    (o) => o.completionStatus === "SCHEDULED" && !o.isTentative,
-                  ),
+              appointment.occurrences.filter(
+                (o) =>
+                  appointment.rescheduleRequests.length === 0 &&
+                  o.completionStatus === "SCHEDULED" &&
+                  !o.isTentative,
+              ),
               appointment.mentorship && {
                 sessionsPerWeek:
                   appointment.mentorship.mentorshipPlan.sessionsPerWeek,
