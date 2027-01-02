@@ -8,7 +8,7 @@ last-reviewed: 2027-01-01
 
 # Booking rules at a glance
 
-Every rule and its number, one table per product. Shared rules come first.
+Every rule and its number, one table per product.
 
 **Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test checks the numbers.
 
@@ -103,7 +103,7 @@ A session keeps its time until a move is accepted. Moves and the learner's refun
 | M18 | A plan starts in its expert's first week with free time; with none, not sold                         | Up to 90 days ahead                                                    | Code              | `judgePlanStart` (`lib/booking/plan-start.ts`)                              | [Plans](./16-recurring-events-journey.md)               |
 | M19 | The learner hears that the plan ends                                                                 | 7 days ahead                                                           | Code              | `ENDING_FROM_DAYS` (`lib/booking/learner-follow-ups.ts`)                    | [Plans](./16-recurring-events-journey.md)               |
 
-**M18.** Full until 7 January: starts on 8 January. Full until 1 April: not sold; the expert is told.
+**M18.** Full until 7 January: starts 8 January. Full until 1 April: not sold; the expert is told.
 
 ## 4. Webinars
 
