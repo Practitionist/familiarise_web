@@ -162,7 +162,8 @@ async function captureRailFor(
     if (claimed === "wallet_top_up" || claimed === "org_invoice") {
       return { rail: claimed, notes };
     }
-    return { rail: claimed ?? "booking" };
+    // The overage writer settles only its own row, so a capture it cannot find is the booking rail's to park.
+    return { rail: claimed === "overage" ? "booking" : (claimed ?? "booking") };
   }
   // A replaced overage order's tombstone is a parentless Payment row: the
   // booking writer refunds it as a late capture, so that pairing is no conflict.
