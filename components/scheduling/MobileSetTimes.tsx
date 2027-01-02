@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/use-toast";
-import { classProgress } from "@/lib/appointments/class-progress";
+import { classProgress, classRunLine } from "@/lib/appointments/class-progress";
 import { fullClassDays, holdsItsDay } from "@/lib/booking/class-day-counts";
 import { timingsSaved } from "@/lib/scheduling/allocationMessages";
 import { AllocationService } from "@/lib/scheduling/allocationService";
@@ -86,6 +86,13 @@ export function MobileSetTimes({
     [isClass, saved, picks, sessionMinutes],
   );
 
+  const runLine = isClass
+    ? classRunLine(
+        [...saved, ...picks].map((session) => session.startsAt),
+        dayZone,
+      )
+    : null;
+
   // A class with nothing scheduled yet is saved whole.
   const canSavePart = saved.length > 0;
   const missing = needed - picks.length;
@@ -164,6 +171,7 @@ export function MobileSetTimes({
             {`${picks.length} of ${needed} ${needed === 1 ? "time" : "times"} picked`}
           </p>
         )}
+        {runLine && <p className="text-sm text-muted-foreground">{runLine}</p>}
         {isClass && picks.length > 0 && (
           <ul aria-label="Your times" className="space-y-1.5">
             {picks.map((pick) => (
