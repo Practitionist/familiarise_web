@@ -5,6 +5,7 @@ import { GIVEN_BACK_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve
 import {
   SESSIONS_REMOVED,
   transitionOverage,
+  WAIVED_REASONS,
 } from "@/lib/payments/billing/overage-transitions";
 import { prorate } from "@/lib/payments/utils/money";
 import type { Tx } from "@/lib/prisma";
@@ -75,6 +76,8 @@ export async function splitCharge(
   partOf: ((paise: number) => number) | { paise: number } | null,
   /** Its charge has no payment of its own to name, or keeps it for what the member still pays. */
   unnamedPayment: boolean,
+  /** Why all of it is given back, one of `OFF_THE_COUNT`. */
+  reason: string = SESSIONS_REMOVED,
 ): Promise<RemovedPart> {
   const now = new Date();
   const asRead = {
@@ -85,12 +88,18 @@ export async function splitCharge(
   const changed = () =>
     new Error(`Overage ${charge.id} changed while its sessions were credited`);
   if (!partOf) {
-    const removal = { reversedAt: now, chargeFailureReason: SESSIONS_REMOVED };
+    const removal = { reversedAt: now, chargeFailureReason: reason };
     const moved =
       charge.chargeStatus === "REVERSED"
         ? (
             await tx.overageEvent.updateMany({
-              where: { ...asRead, chargeFailureReason: null },
+              where: {
+                ...asRead,
+                OR: [
+                  { chargeFailureReason: null },
+                  { chargeFailureReason: { in: WAIVED_REASONS } },
+                ],
+              },
               data: removal,
             })
           ).count

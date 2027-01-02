@@ -22,6 +22,7 @@ import {
   orgChargesOf,
   warnChargesStillBilled,
 } from "@/lib/payments/billing/overage-accrual-void";
+import { WAIVED_AFTER_REFUND } from "@/lib/payments/billing/overage-transitions";
 import {
   memberBaseReturnedKey,
   type PlanCharge,
@@ -96,7 +97,7 @@ export async function settleGivenBackSessions(
 const lockMemberPayments = (tx: Tx, bookingPaymentId: string) =>
   tx.$queryRaw`SELECT id FROM "Payment" WHERE "parentPaymentId" = ${bookingPaymentId}::uuid ORDER BY id FOR UPDATE`;
 
-/** A charge whose member was refunded by hand has nothing left to return, but its session leaves the count of extra ones. */
+/** A charge its member got back by hand, or that refunds had used up when it was waived, has nothing left to return, but its session leaves the count of extra ones. */
 async function countRefundedByHand(
   tx: Tx,
   { charge, extra }: PlanCharge,
@@ -104,7 +105,8 @@ async function countRefundedByHand(
 ): Promise<void> {
   if (
     charge.chargeStatus === "REVERSED" &&
-    charge.chargeFailureReason === null &&
+    (charge.chargeFailureReason === null ||
+      charge.chargeFailureReason === WAIVED_AFTER_REFUND) &&
     charge.overageBehavior === "CHARGE_MEMBER" &&
     target >= extra.returnedPaise
   ) {
