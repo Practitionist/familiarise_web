@@ -534,6 +534,7 @@ export function TimePicker({
           allowedEnd={allowed.end}
           lead={policy.lead}
           movingSessions={movingTimes}
+          showProposals={showExpertLegend}
           focusAt={focus.precision === "session" ? focus.at : undefined}
           value={mobilePicks}
           onChange={setMobilePicks}

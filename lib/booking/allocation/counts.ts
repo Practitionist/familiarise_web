@@ -13,7 +13,7 @@ import {
   intervalStartsOf,
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
-import { TWENTY_FOUR_HOURS_IN_MS } from "@/utils/scheduling-engine/slotTimeUtils";
+import { atomsOfRows, keptByReplan } from "@/lib/booking/kept-by-replan";
 import {
   AllocationValidationError,
   SlotShortageError,
@@ -269,24 +269,14 @@ export function resolveAllocationModeAndPastSlots(
     .flatMap((a) => a.occurrences)
     .filter((row) => isLiveConfirmedOccurrence(row)).length;
 
-  // What a re-plan leaves in place: every delivered or imminent confirmed
-  // session, once at least one has been delivered.
-  const now = new Date();
-  const imminentCutoff = new Date(now.getTime() + TWENTY_FOUR_HOURS_IN_MS);
-  const hasPastConfirmedSlots =
-    !isReschedule &&
-    confirmedIntervalsOf(
-      existingAppointments,
-      (slot) => new Date(slot.endsAt) <= now,
-    ) > 0;
-  const keptByReplan = hasPastConfirmedSlots
-    ? confirmedIntervalsOf(
-        existingAppointments,
-        (slot) =>
-          new Date(slot.endsAt) <= now ||
-          new Date(slot.startsAt) < imminentCutoff,
-      )
-    : 0;
+  const keptAtoms = isReschedule
+    ? 0
+    : atomsOfRows(
+        keptByReplan(
+          existingAppointments.flatMap((a) => a.occurrences),
+          new Date(),
+        ),
+      );
 
   // A class sized by its plan total or its period, holding confirmed sessions.
   const classPlanAtoms =
@@ -307,7 +297,7 @@ export function resolveAllocationModeAndPastSlots(
     classSaveAdds({
       savedSessions: existingConfirmedSessionCount,
       planAtoms: classPlanAtoms,
-      replanAtoms: classPlanAtoms - keptByReplan,
+      replanAtoms: classPlanAtoms - keptAtoms,
       slotsPerCall: classSave.slotsPerCall,
       pickedAtoms: classSave.pickedAtoms,
     });
@@ -321,7 +311,7 @@ export function resolveAllocationModeAndPastSlots(
         isReschedule,
       ));
 
-  const pastConfirmedSlotCount = isTopUp ? 0 : keptByReplan;
+  const pastConfirmedSlotCount = isTopUp ? 0 : keptAtoms;
   const isInProgressReallocation =
     !isReschedule &&
     !isTopUp &&

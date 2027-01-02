@@ -1383,6 +1383,15 @@ Nothing is renamed and nothing is removed. Each object in these answers that hol
 
 `scripts/ci/check-amount-currency.ts` fails CI when a new answer sends an amount without a currency.
 
+### 6.52 Times proposed for a move (`claude/expert-calendar-tells-the-truth`)
+
+Nothing is renamed. Only the owning expert and platform staff receive the key; for anyone else the parameter changes nothing.
+
+| Route                                                         | Dir | Old    | New                                                                                                         |
+| ------------------------------------------------------------- | --- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| `GET /api/scheduling/availability-with-allocation/[expertId]` | qry | absent | `proposals=1`                                                                                               |
+| `GET /api/scheduling/availability-with-allocation/[expertId]` | res | absent | `proposals[]` of `startsAt`, `endsAt`, `title` and `with` (the learner's name or null), only when asked for |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

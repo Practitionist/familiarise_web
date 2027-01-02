@@ -104,6 +104,7 @@ export function TrialRescheduleClient({
         zone={zone.zone}
         theme="light"
         audience="buyer"
+        proposals
         purpose="reschedule"
         value={picked}
         onChange={setPicked}
