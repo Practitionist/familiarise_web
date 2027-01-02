@@ -3,6 +3,8 @@
  * it ends once those were placed, or with its period, which pays back exactly the ones never placed, once. ₹1,000 a
  * session, the real completion job, seat doors and accrual.
  */
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
@@ -10,7 +12,10 @@ import prisma from "../../../lib/prisma";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { toPresentationInput } from "../../../lib/appointments/presentation-input";
-import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
+import {
+  readAppointmentDetail,
+  scopeAppointmentDetail,
+} from "../../../lib/data/appointment-detail";
 import { readHostedSessions } from "../../../lib/enterprise/hosted-sessions";
 import { seedOrgWithExpert } from "../enterprise/harness-org";
 import { accrue, expertRows, rulesHeld } from "./harness-class-pay";
@@ -27,13 +32,32 @@ vi.mock("../../../lib/payments/index", async () =>
   ).orderGatewayMock(),
 );
 
+/** What the invoice page would print; the supplier gate, the cache and the PDF itself are not under test. */
+const printed = vi.hoisted(() => ({ description: null as string | null }));
+vi.mock("../../../lib/pdf/serve-consumer-pdf", () => ({
+  serveConsumerPdf: async (args: {
+    load: () => Promise<unknown>;
+    render: (doc: unknown) => Promise<unknown>;
+  }) => args.render(await args.load()),
+}));
+vi.mock("../../../lib/pdf/invoice-renderer", () => ({
+  renderConsumerInvoicePdf: async (data: { description: string | null }) => {
+    printed.description = data.description;
+    return new Response();
+  },
+}));
+
+import { GET as invoicePdf } from "../../../app/api/payments/[paymentId]/invoice/pdf/route";
 import {
   driveRefundOwed,
   markerFromRow,
   REFUND_OWED_SELECT,
 } from "../../../lib/payments/operations/refund-owed";
 import { addClassSessions } from "../../../lib/booking/class-session-add";
-import { previewClassEndEarly } from "../../../lib/booking/class-end-early";
+import {
+  endClassEarly,
+  previewClassEndEarly,
+} from "../../../lib/booking/class-end-early";
 import { readHostedClass } from "../../../lib/booking/class-sessions";
 
 refundOnRowsEachTest();
@@ -306,5 +330,208 @@ describe("the exit right of a class sold as 40 sessions", () => {
 
   it("and when the plan grew", async () => {
     expect(await leave(await longClass(6, 80))).not.toBeNull();
+  });
+});
+
+describe("a learner's own page of a class others bought more of", () => {
+  /** The class page as the server answers it for one learner. */
+  async function pageOf(world: World, seat: World["seats"][number]) {
+    const detail = await readAppointmentDetail(world.cls.appointmentId);
+    const scoped = scopeAppointmentDetail(detail!, {
+      userId: seat.userId,
+      managesGroupPlan: false,
+    });
+    expect(scoped.appointment.participants.map((p) => p.userId)).toEqual([
+      seat.userId,
+    ]);
+    return toPresentationInput(scoped, {
+      viewerId: seat.userId,
+      names: { payer: "Priya", expert: "Rohan" },
+      sponsorOrgName: null,
+    }).series;
+  }
+
+  it("offers the exit right only where the door gives it: 21 sold, three missed, and they bought 20", async () => {
+    const world = await soldClass({
+      held: 21,
+      sold: [numbers(1, 21), numbers(1, 20)],
+      planned: 21,
+    });
+    for (const [i, missed] of [20, 0, 1].entries()) {
+      await prisma.appointmentOccurrence.update({
+        where: { id: world.cls.occurrenceIds[missed] },
+        data: {
+          completionStatus: "CANCELLED",
+          hostCancelledAt: daysAgo(10 + 31 * i),
+          seatsSettledAt: daysAgo(5),
+        },
+      });
+    }
+    const [, late] = world.seats;
+    expect(await pageOf(world, late)).toMatchObject({
+      misses: 3,
+      N: 21,
+      exitRight: false,
+    });
+    await expect(
+      leaveAsShown({
+        kind: "class",
+        eventId: world.cls.classId,
+        userId: late.userId,
+        exit: true,
+      }),
+    ).rejects.toMatchObject({ code: "EXIT_NOT_AVAILABLE" });
+  });
+
+  it("counts a paid seat still marked held, and never one at checkout", async () => {
+    const world = await soldClass({
+      held: 4,
+      sold: [numbers(1, 4), numbers(1, 6), numbers(1, 8)],
+      planned: 4,
+    });
+    const [viewer, paidHeld, atCheckout] = world.seats;
+    await prisma.appointmentParticipant.updateMany({
+      where: { id: { in: [paidHeld.seatId, atCheckout.seatId] } },
+      data: { status: "HELD" },
+    });
+    await prisma.payment.update({
+      where: { id: atCheckout.paymentId },
+      data: { paymentStatus: "PENDING" },
+    });
+    expect((await pageOf(world, viewer))?.N).toBe(6);
+  });
+});
+
+describe("sessions 4 to 6 held first, and only a buyer of 1 to 3 still in", () => {
+  it("may be ended, with their three paid back, and 3 of 6 is what ran", async () => {
+    const world = await soldClass({
+      held: 6,
+      sold: [numbers(1, 6), numbers(1, 3)],
+      planned: 6,
+    });
+    const [left] = world.seats;
+    await prisma.appointmentParticipant.update({
+      where: { id: left.seatId },
+      data: { status: "CANCELLED" },
+    });
+    for (const [i, id] of world.cls.occurrenceIds.slice(0, 3).entries()) {
+      await prisma.appointmentOccurrence.update({
+        where: { id },
+        data: {
+          completionStatus: "SCHEDULED",
+          startsAt: daysAgo(-5 - i),
+          endsAt: new Date(daysAgo(-5 - i).getTime() + HOUR_MS),
+        },
+      });
+    }
+    const hosted = await readHostedClass(world.cls.appointmentId);
+    if (!hosted.found) throw new Error("class not seeded");
+    expect(await previewClassEndEarly(hosted)).toMatchObject({
+      held: 3,
+      sold: 6,
+      refusal: null,
+      refundPaise: 3 * UNIT,
+    });
+
+    const ended = await endClassEarly({
+      hosted,
+      actorUserId: world.host.userId,
+      byExpert: true,
+      expectedRefundPaise: 3 * UNIT,
+    });
+    expect(ended).toMatchObject({ held: 3, sold: 6 });
+    expect(await statusOf(world)).toBe("COMPLETED");
+    expect(await refunded(world)).toEqual([0, 3 * UNIT]);
+  });
+});
+
+describe("an invoice names the class as it was when its seat was sold", () => {
+  const seatSold = (world: World, list: number[], ago: number) =>
+    paidSeat(world.cls, list.length * UNIT, list, ago);
+
+  /** An eight-session class made 30 days ago, whose session 8 was cancelled and settled 15 days ago. */
+  async function eightSettled() {
+    const world = await soldClass({ held: 8, sold: [], planned: 8 });
+    await prisma.appointmentOccurrence.updateMany({
+      where: { appointmentId: world.cls.appointmentId },
+      data: { createdAt: daysAgo(30) },
+    });
+    await prisma.appointmentOccurrence.update({
+      where: { id: world.cls.occurrenceIds[7] },
+      data: {
+        completionStatus: "CANCELLED",
+        hostCancelledAt: daysAgo(18),
+        seatsSettledAt: daysAgo(15),
+      },
+    });
+    return world;
+  }
+
+  async function lineOf(seat: { paymentId: string; userId: string }) {
+    await prisma.consumerInvoice.upsert({
+      where: { paymentId: seat.paymentId },
+      update: {},
+      create: {
+        paymentId: seat.paymentId,
+        userId: seat.userId,
+        invoiceNumber: `T${randomUUID().slice(0, 12)}`,
+        fiscalYear: 2026,
+        supplierName: "Supplier",
+        supplierGstin: "06AAFCF1234Q1ZN",
+        supplierAddress: "Address",
+        supplierStateCode: "06",
+        buyerName: "Buyer",
+        buyerEmail: "buyer@db-tier.example.invalid",
+        placeOfSupplySource: "DECLARED_AT_CHECKOUT",
+        taxableValuePaise: BigInt(UNIT),
+        totalPaise: BigInt(UNIT),
+        suppliedAt: new Date(),
+        issuedAt: new Date(),
+      },
+    });
+    await invoicePdf(new NextRequest("http://localhost/x"), {
+      params: Promise.resolve({ paymentId: seat.paymentId }),
+    });
+    return printed.description?.split(" — ")[1];
+  }
+
+  it("when session 8 was settled before this buyer joined, with an earlier buyer of all eight since gone", async () => {
+    const world = await eightSettled();
+    const early = await seatSold(world, numbers(1, 8), 20);
+    const late = await seatSold(world, numbers(1, 7), 10);
+    await prisma.appointmentParticipant.update({
+      where: { id: early.seatId },
+      data: { status: "CANCELLED" },
+    });
+    expect(await lineOf(late)).toBe("Sessions 1–7 of 8");
+  });
+
+  it("when session 8 was settled before anyone had joined", async () => {
+    const world = await eightSettled();
+    expect(await lineOf(await seatSold(world, numbers(1, 7), 10))).toBe(
+      "Sessions 1–7 of 8",
+    );
+  });
+
+  it("and keeps it when the class grows and someone buys more", async () => {
+    const world = await eightSettled();
+    const early = await seatSold(world, numbers(1, 7), 10);
+    await prisma.classPlan.updateMany({
+      where: { classes: { some: { id: world.cls.classId } } },
+      data: { totalSessions: 12 },
+    });
+    await prisma.appointmentOccurrence.createMany({
+      data: numbers(9, 12).map((ordinal) => ({
+        appointmentId: world.cls.appointmentId,
+        ordinal,
+        startsAt: daysAgo(-ordinal),
+        endsAt: new Date(daysAgo(-ordinal).getTime() + HOUR_MS),
+        createdAt: daysAgo(5),
+        expertProfileId: world.host.expertProfileId,
+      })),
+    });
+    const later = await seatSold(world, numbers(9, 12), 2);
+    expect(await lineOf(early)).toBe("Sessions 1–7 of 8");
+    expect(await lineOf(later)).toBe("Sessions 9–12 of 12");
   });
 });

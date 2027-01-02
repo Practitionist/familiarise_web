@@ -20,7 +20,7 @@ import {
 } from "@/lib/pdf/invoice-renderer";
 import { serveConsumerPdf } from "@/lib/pdf/serve-consumer-pdf";
 import { sessionsBoughtLabel } from "@/lib/booking/class-enrolment";
-import { soldClassSize } from "@/lib/booking/class-sold";
+import { classSizeWhenSold } from "@/lib/booking/class-sold";
 
 export async function GET(
   _req: NextRequest,
@@ -71,7 +71,7 @@ export async function GET(
                   class: {
                     select: {
                       classPlan: {
-                        select: { title: true, totalSessions: true },
+                        select: { title: true },
                       },
                     },
                   },
@@ -79,7 +79,12 @@ export async function GET(
               },
               appointmentParticipants: {
                 where: { sessionsSold: { isEmpty: false } },
-                select: { sessionsSold: true },
+                select: {
+                  sessionsSold: true,
+                  appointmentId: true,
+                  holdStartedAt: true,
+                  createdAt: true,
+                },
                 orderBy: { id: "asc" },
                 take: 1,
               },
@@ -87,7 +92,13 @@ export async function GET(
           },
         },
       });
-      return invoice ? { ...invoice, ownerUserId: invoice.userId } : null;
+      return invoice
+        ? {
+            ...invoice,
+            ownerUserId: invoice.userId,
+            classLine: await classLineDescription(invoice.payment),
+          }
+        : null;
     },
     render: (invoice) => {
       // Rendered from the row's own stored snapshot, not from live supplier or
@@ -111,7 +122,7 @@ export async function GET(
         paidPaise: invoice.payment.amountPaise,
         placeOfSupply: invoice.placeOfSupply,
         placeOfSupplySource: invoice.placeOfSupplySource,
-        description: classLineDescription(invoice.payment),
+        description: invoice.classLine,
         supplier: {
           name: invoice.supplierName,
           gstin: invoice.supplierGstin,
@@ -138,17 +149,19 @@ export async function GET(
 
 type InvoicePaymentLine = {
   appointment: {
-    class: { classPlan: { title: string; totalSessions: number } } | null;
+    class: { classPlan: { title: string } } | null;
   } | null;
-  appointmentParticipants: { sessionsSold: number[] }[];
+  appointmentParticipants: Parameters<typeof classSizeWhenSold>[1][];
 };
 
 /** "Yoga basics — Sessions 3–8 of 8", from the sessions the seat stores; null keeps the generic supply line. */
-function classLineDescription(payment: InvoicePaymentLine): string | null {
+async function classLineDescription(
+  payment: InvoicePaymentLine,
+): Promise<string | null> {
   const plan = payment.appointment?.class?.classPlan;
-  const bought = payment.appointmentParticipants[0]?.sessionsSold;
-  if (!plan || !bought?.length) return null;
-  // The class as it was sold, which a later edit of its plan does not change.
-  const size = soldClassSize([{ sessionsSold: bought }], plan.totalSessions);
-  return `${plan.title} — ${sessionsBoughtLabel(bought, size)}`;
+  const [seat] = payment.appointmentParticipants;
+  if (!plan || !seat?.sessionsSold.length) return null;
+  // The class of the sale: no later edit, leave or larger sale changes an invoice.
+  const size = await classSizeWhenSold(prisma, seat);
+  return `${plan.title} — ${sessionsBoughtLabel(seat.sessionsSold, size)}`;
 }

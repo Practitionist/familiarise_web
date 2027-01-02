@@ -2,22 +2,12 @@
 import { expect, it } from "vitest";
 
 import { classMayBeFinished } from "@/lib/booking/class-completion";
-import { soldClassSizeOf } from "@/lib/booking/class-sold";
+import { soldClassSize } from "@/lib/booking/class-sold";
 
-const seat = (sessionsSold: number[], status = "CONFIRMED") => ({
-  role: "LEARNER",
-  status,
-  sessionsSold,
-});
-
-it("runs to the last number sold, a late joiner's own page included", () => {
-  expect(soldClassSizeOf([seat([5, 6, 7, 8], "ATTENDED")], 4)).toBe(8);
-  expect(soldClassSizeOf([seat([1, 2, 3, 4])], 8)).toBe(4);
-});
-
-it("runs as planned while the only seats are the host's or still at checkout", () => {
-  const host = { ...seat([1, 2, 3]), role: "EXPERT" };
-  expect(soldClassSizeOf([host, seat([1, 2], "HELD")], 6)).toBe(6);
+it("runs to the last number sold, and as planned while nothing is sold", () => {
+  expect(soldClassSize([{ sessionsSold: [5, 6, 7, 8] }], 4)).toBe(8);
+  expect(soldClassSize([{ sessionsSold: [1, 2, 3, 4] }], 8)).toBe(4);
+  expect(soldClassSize([], 6)).toBe(6);
 });
 
 it("the cohort's cheap answer never rules out a class whose sold sessions are all placed", () => {

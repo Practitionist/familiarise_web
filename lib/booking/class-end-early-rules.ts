@@ -28,6 +28,7 @@ export interface EndEarlySession {
 export interface EndEarlyState {
   /** Session numbers that were held. */
   held: number;
+  /** {@link classSessionsInAll}. */
   sold: number;
   /** Sessions still ahead, which the end cancels. */
   aheadIds: string[];
@@ -49,9 +50,16 @@ export const heldWhenEnded = (
   countsAsHeld(session.completionStatus) ||
   (session.voidedAt !== null && session.voidedAt > endedAt);
 
+/** The sessions of "x of y ran": one that was held counts in y, also when only a learner who left had bought it. */
+export const classSessionsInAll = (
+  size: number,
+  heldNumbers: Iterable<number>,
+): number => Math.max(size, ...heldNumbers);
+
 export function endEarlyState(
   sessions: readonly EndEarlySession[],
-  sold: number,
+  /** The numbers the live paid seats bought, and the class's size by them, or its plan's with no such seat. */
+  sold: { numbers: ReadonlySet<number>; size: number },
   now: Date,
   /** A past session is parked for a person to decide. */
   awaitsReview: boolean,
@@ -90,14 +98,19 @@ export function endEarlyState(
     if (undecided) {
       return "We're still confirming what happened in a session of this class. You can end the class once that's settled.";
     }
-    if (heldNumbers.size >= sold) {
+    // By number: sessions held early may be ones only a learner who left had bought.
+    const allHeld =
+      sold.numbers.size > 0
+        ? [...sold.numbers].every((number) => heldNumbers.has(number))
+        : heldNumbers.size >= sold.size;
+    if (allHeld) {
       return "Every session of this class was held, so there is nothing left to end. It closes by itself.";
     }
     return null;
   };
   return {
     held: heldNumbers.size,
-    sold,
+    sold: classSessionsInAll(sold.size, heldNumbers),
     aheadIds: ahead.map((s) => s.id),
     missedIds: missed.map((s) => s.id),
     refusal: refusal(),

@@ -26,7 +26,14 @@ export async function detailPrismaModule(): Promise<object> {
   };
   const findUnique = (args: Row) =>
     Promise.resolve(projectRow(detailWorld.stored, args));
-  return { __esModule: true, default: { appointment: { findUnique } } };
+  return {
+    __esModule: true,
+    default: {
+      appointment: { findUnique },
+      // The stored seats name no session, so a class is as long as its plan.
+      appointmentParticipant: { findMany: async () => [] },
+    },
+  };
 }
 
 /** `@tanstack/react-query`: the page's query already answered, every other read empty, no mutation running. */

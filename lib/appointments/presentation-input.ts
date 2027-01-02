@@ -17,7 +17,6 @@ import { isSponsoredPayment } from "./payment-display";
 import { isSoldPlan } from "./mentorship-progress";
 import { normalizeOccurrences, type TimedRow } from "./normalize";
 import { seriesLedgerFrom } from "@/lib/booking/class-series";
-import { soldClassSizeOf } from "@/lib/booking/class-sold";
 import { isSessionOnTheMove } from "@/lib/appointments/open-move";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import {
@@ -297,7 +296,7 @@ export function toPresentationInput(
     planSold: a.mentorship ? isSoldPlan(a.mentorship.status, [a]) : undefined,
     names: args.names,
     entitlement: entitlementSummary(bookingEntitlement(a)),
-    series: classSeriesSummary(a),
+    series: classSeriesSummary(a, detail.classSize),
   };
 }
 
@@ -323,11 +322,10 @@ function openReschedule(
 }
 
 /** #1780 E-5 — a class's misses and exit right, from the detail's sessions. */
-function classSeriesSummary(a: Detail): BookingPresentationInput["series"] {
-  const N = soldClassSizeOf(
-    a.participants,
-    a.class?.classPlan?.totalSessions ?? 0,
-  );
+function classSeriesSummary(
+  a: Detail,
+  N: number | null,
+): BookingPresentationInput["series"] {
   if (!a.class || !N) return null;
   const ledger = seriesLedgerFrom({
     N,

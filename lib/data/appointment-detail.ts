@@ -19,6 +19,7 @@ import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { liveParticipant } from "@/lib/booking/participants";
+import { readSoldClassSize } from "@/lib/booking/class-sold";
 import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
 import {
@@ -406,6 +407,10 @@ async function loadAppointmentDetail(appointmentId: string) {
       : new Set<string>();
   const hostIsPublic = !!host && isPublicExpertProfile(host);
   const detail = toPlain({
+    // Worked out before the seats are narrowed to the viewer's own.
+    classSize: cls
+      ? await readSoldClassSize(prisma, row.id, cls.classPlan.totalSessions)
+      : null,
     reminderExpiresAt: reminder?.expiresAt.toISOString() ?? null,
     expertProfileIsPublic: hostIsPublic,
     // Only what `/explore/experts/<id>` shows, and only while it is served.
